@@ -4,7 +4,7 @@
 <dict>
 	<key>com.apple.developer.parent-application-identifiers</key>
 	<array>
-		<string>$(AppIdentifierPrefix)org.localsend.localsendApp</string>
+		<string>$(AppIdentifierPrefix)$(LOCALSEND_BUNDLE_ID)</string>
 	</array>
 	<key>com.apple.developer.networking.HotspotConfiguration</key>
 	<true/>

@@ -14,7 +14,7 @@
 	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.org.localsend.localsendApp</string>
+		<string>group.$(LOCALSEND_BUNDLE_ID)</string>
 	</array>
 </dict>
 </plist>
