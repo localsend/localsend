@@ -1,6 +1,7 @@
 package org.localsend.localsend_app.appclip
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import java.nio.charset.StandardCharsets
@@ -23,6 +24,15 @@ class Type4NdefTagTest {
         assertArrayEquals(hex("9000"), tag.process(hex("00a4000c02e104")))
         assertArrayEquals(hex("001cd101189000"), tag.process(hex("00b0000005")))
         assertArrayEquals(hex("5500687474709000"), tag.process(hex("00b0000506")))
+    }
+
+    @Test
+    fun advertisesAndServes250ByteReads() {
+        assertArrayEquals(hex("000f2000fa00fa0406e1047fff00ff"), Type4NdefTag.CAPABILITY_CONTAINER)
+        val tag = Type4NdefTag("https://localsend.org/c?" + "a".repeat(400))
+        assertArrayEquals(hex("9000"), tag.process(hex("00a4040007d2760000850101")))
+        assertArrayEquals(hex("9000"), tag.process(hex("00a4000c02e104")))
+        assertEquals(250 + 2, tag.process(hex("00b00000fa")).size)
     }
 
     @Test
