@@ -15,6 +15,7 @@ use crate::storage::Identity;
 use localsend::discovery::{
     DEFAULT_DISCOVERY_TIMEOUT, DeviceIdentity, DiscoveryConfig, DiscoveryEvent, DiscoveryHandle,
 };
+use localsend::model::discovery::ProtocolType;
 use localsend::multicast::{DEFAULT_MULTICAST_GROUP, DEFAULT_MULTICAST_GROUP_V6, DEFAULT_PORT};
 use localsend::util::interface::InterfaceFilter;
 use std::sync::Arc;
@@ -47,8 +48,9 @@ impl Discovery {
 }
 
 /// Starts the multicast discovery, plus the HTTP register requests that
-/// answer the announcements of other devices.
-pub async fn start_discovery(identity: &Identity) -> Discovery {
+/// answer the announcements of other devices. `protocol` is what peers are
+/// told to dial this device with.
+pub async fn start_discovery(identity: &Identity, protocol: ProtocolType) -> Discovery {
     let (event_tx, events) = mpsc::channel::<DiscoveryEvent>(64);
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
     let handle = Arc::new(
@@ -58,7 +60,7 @@ pub async fn start_discovery(identity: &Identity) -> Discovery {
                 group_v6: Some(DEFAULT_MULTICAST_GROUP_V6),
                 port: DEFAULT_PORT,
                 interface_filter: InterfaceFilter::default(),
-                device: identity.multicast_device(),
+                device: identity.multicast_device(protocol),
                 identity: DeviceIdentity {
                     cert_pem: identity.cert_pem.clone(),
                     private_key_pem: identity.key_pem.clone(),

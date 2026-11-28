@@ -197,6 +197,9 @@ impl App {
         let _ = tokio::time::timeout(Duration::from_secs(3), self.server.wait_stopped()).await;
 
         let identity = &self.storage.identity;
+        // A restarted server keeps the PIN the CLI was given, or the web link
+        // toggle would silently remove the protection.
+        let pin = self.pin.clone();
         let tls_config = match web_mode {
             CoreWebMode::Disabled => Some(identity.tls_config()),
             _ => None,
@@ -208,7 +211,7 @@ impl App {
             identity.client_info(),
             None,
             Some(ServerConfigV2 {
-                pin: None,
+                pin,
                 verify_checksums: true,
                 event_tx: self.server_tx.clone(),
             }),

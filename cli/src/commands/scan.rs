@@ -34,7 +34,7 @@ pub struct Options {
 
 pub async fn run(storage: Repository, options: Options) -> anyhow::Result<()> {
     let identity = storage.identity.clone();
-    let mut discovery = start_discovery(&identity).await;
+    let mut discovery = start_discovery(&identity, ProtocolType::Https).await;
     // Answering stays on: the answer to a peer's announcement is a register
     // request of our own, and its reply is what tells the store who the peer
     // is. Turning this off makes the device deaf to announcements instead of
@@ -149,12 +149,12 @@ async fn probe_and_listen(
         // then covers the devices that do not announce at all.
         let _ = handle.discover_known_http_channels(known_channels).await;
         tokio::time::sleep(Duration::from_secs(1)).await;
-        futures_util::future::join_all(
-            interface_ips
-                .into_iter()
-                .map(|ip| handle.scan_subnet(ip, port, ProtocolType::Https)),
-        )
-        .await;
+        // Only one scan runs per interface at a time, so the two protocols
+        // take turns: an HTTP-only peer answers the second pass.
+        for ip in interface_ips {
+            let _ = handle.scan_subnet(ip, port, ProtocolType::Https).await;
+            let _ = handle.scan_subnet(ip, port, ProtocolType::Http).await;
+        }
     });
 
     let deadline = tokio::time::sleep(Duration::from_secs(timeout.max(1)));
@@ -245,9 +245,22 @@ async fn probe_and_listen(
     devices
 }
 
+/// `HOST:PORT`, with an IPv6 host bracketed: `fe80::1%3:53317` would read as
+/// one IPv6 literal instead of an address and a port.
+fn endpoint(host: &str, port: u16) -> String {
+    match host.contains(':') {
+        true => format!("[{host}]:{port}"),
+        false => format!("{host}:{port}"),
+    }
+}
+
 fn address_of(device: &localsend::discovery::DiscoveredDevice) -> String {
     match device.http() {
-        Some(http) => format!("{}:{} ({})", http.host, http.port, http.protocol.as_str()),
+        Some(http) => format!(
+            "{} ({})",
+            endpoint(&http.host, http.port),
+            http.protocol.as_str()
+        ),
         None => "unknown address".to_string(),
     }
 }
@@ -326,7 +339,7 @@ fn print_devices(devices: &[StatefulDevice], json: bool) {
             device
                 .device
                 .http()
-                .map(|http| format!("{}:{}", http.host, http.port))
+                .map(|http| endpoint(&http.host, http.port))
                 .unwrap_or_else(|| "unknown address".to_string()),
             device
                 .device

@@ -74,7 +74,7 @@ pub enum Command {
         show: bool,
 
         /// Set a key to a value (alias, port, destination); repeatable
-        #[arg(long, value_name = "KEY=VALUE")]
+        #[arg(long, value_name = "KEY=VALUE", conflicts_with = "reset")]
         set: Vec<String>,
 
         /// Delete the configuration file and fall back to the defaults
@@ -316,6 +316,16 @@ mod tests {
     fn rejects_show_together_with_set() {
         assert!(
             Args::try_parse_from(["localsend-cli", "config", "--show", "--set", "port=1"]).is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_reset_together_with_set() {
+        // `--reset` deletes the file, so a `--set` next to it would be silently
+        // dropped: the combination is an error instead.
+        assert!(
+            Args::try_parse_from(["localsend-cli", "config", "--reset", "--set", "port=1"])
+                .is_err()
         );
     }
 

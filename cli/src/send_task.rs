@@ -187,7 +187,10 @@ async fn send_inner(
             return false;
         }
         Err(err) => {
-            log(format!("{alias}: {err}")).await;
+            // A transport error can quote the dialed URL, and the URL carries
+            // the PIN: it must not reach the log or the discovery channel.
+            let text = sanitize::single_line(&sanitize::redact_pin(&err.to_string()));
+            log(format!("{alias}: {text}")).await;
             return false;
         }
     };
@@ -343,7 +346,9 @@ fn channel_outcome<T>(result: &Result<T, ClientError>) -> Option<Result<(), Stri
     match result {
         // The request got no response: the connection could not be
         // established (refused, timed out, failed TLS handshake) or broke.
-        Err(err) if err.is_unreachable() => Some(Err(ErrorChain(err).to_string())),
+        Err(err) if err.is_unreachable() => Some(Err(sanitize::single_line(
+            &sanitize::redact_pin(&ErrorChain(err).to_string()),
+        ))),
 
         // Any other transport error means the response arrived, only its
         // body could not be read or parsed.
