@@ -32,7 +32,8 @@ final class AppClipReverseDownloadServer {
     private var startContinuation: CheckedContinuation<UInt16, Error>?
     private var completionContinuation: CheckedContinuation<Void, Error>?
     private var completionResult: Result<Void, Error>?
-    var onProgress: ((UInt64, UInt64) -> Void)?
+    /// (sent bytes, total bytes, per-file sent bytes, finished file ids) — feeds the per-file progress list.
+    var onProgress: ((UInt64, UInt64, [String: UInt64], Set<String>) -> Void)?
 
     init(files: [AppClipStagedFile], alias: String, pin: String) throws {
         guard !files.isEmpty, files.count <= 100,
@@ -233,22 +234,25 @@ final class AppClipReverseDownloadServer {
             completionContinuation = nil
         }
         lock.unlock()
-        emitProgress(fileID: file.id, bytes: file.size)
+        // Always notify on completion so small files flip to "Done" without waiting for the next 1 MB step.
+        emitProgress(fileID: file.id, bytes: file.size, force: true)
         continuation?.resume()
     }
 
-    private func emitProgress(fileID: String, bytes: UInt64) {
-        let callback: ((UInt64, UInt64) -> Void)?
+    private func emitProgress(fileID: String, bytes: UInt64, force: Bool = false) {
+        let callback: ((UInt64, UInt64, [String: UInt64], Set<String>) -> Void)?
         let shouldNotify: Bool
         lock.lock()
         progress[fileID] = min(bytes, files[fileID]?.size ?? 0)
         let sent = progress.values.reduce(0, +)
         let total = totalBytes
-        shouldNotify = sent == total || sent >= lastProgressNotification + 1_048_576
+        let perFile = progress
+        let finished = completed
+        shouldNotify = force || sent == total || sent >= lastProgressNotification + 1_048_576
         if shouldNotify { lastProgressNotification = sent }
         callback = onProgress
         lock.unlock()
-        if shouldNotify { callback?(sent, total) }
+        if shouldNotify { callback?(sent, total, perFile, finished) }
     }
 
     private func manifestJSON() throws -> Data {

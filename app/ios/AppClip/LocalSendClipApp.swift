@@ -19,6 +19,9 @@ struct LocalSendClipApp: App {
                     ProgressView("Opening LocalSend…")
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(AppClipTheme.surface.ignoresSafeArea())
+            .tint(AppClipTheme.primary)
             .onOpenURL(perform: handle)
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                 guard let url = activity.webpageURL else {
