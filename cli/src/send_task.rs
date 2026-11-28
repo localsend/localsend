@@ -64,8 +64,19 @@ pub async fn run_send(
     progress: Arc<AtomicU64>,
     cancel: SendCancel,
     events: mpsc::Sender<AppEvent>,
+    pin: Option<String>,
 ) {
-    let success = send_inner(identity, device, files, sources, progress, cancel, &events).await;
+    let success = send_inner(
+        identity,
+        device,
+        files,
+        sources,
+        progress,
+        cancel,
+        &events,
+        pin.as_deref(),
+    )
+    .await;
     let _ = events.send(AppEvent::SendEnded { success }).await;
 }
 
@@ -77,6 +88,7 @@ async fn send_inner(
     progress: Arc<AtomicU64>,
     cancel: SendCancel,
     events: &mpsc::Sender<AppEvent>,
+    pin: Option<&str>,
 ) -> bool {
     let alias = sanitize::single_line(&device.device.alias);
     let log = |text: String| {
@@ -132,7 +144,7 @@ async fn send_inner(
             http.port,
             None,
             payload,
-            None,
+            pin,
             cancel.token.clone(),
         )
         .await;
@@ -157,7 +169,10 @@ async fn send_inner(
         }
         Err(ClientError::StatusCode(err)) => {
             let reason = match err.status {
-                401 => "PIN required (not supported by the CLI)".to_string(),
+                401 => match pin {
+                    Some(_) => "PIN rejected".to_string(),
+                    None => "PIN required (use --pin)".to_string(),
+                },
                 403 => "Declined".to_string(),
                 409 => "Blocked by another session".to_string(),
                 429 => "Too many requests".to_string(),
