@@ -341,6 +341,7 @@ class _Actions extends StatelessWidget {
       children: [
         Focus(
           autofocus: true,
+          skipTraversal: true,
           onKeyEvent: (node, event) {
             final keyboard = HardwareKeyboard.instance;
             if (event is! KeyDownEvent || keyboard.isControlPressed || keyboard.isShiftPressed || keyboard.isAltPressed || keyboard.isMetaPressed) {
@@ -353,6 +354,10 @@ class _Actions extends StatelessWidget {
               // Only while no button is focused, so that Enter still activates the focused button.
               case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when node.hasPrimaryFocus:
                 onAccept?.call();
+                return KeyEventResult.handled;
+              // The focused row spans both buttons, so geometric traversal can't enter it from either side.
+              case LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.arrowRight when node.hasPrimaryFocus:
+                node.traversalDescendants.firstOrNull?.requestFocus();
                 return KeyEventResult.handled;
             }
             return KeyEventResult.ignored;
