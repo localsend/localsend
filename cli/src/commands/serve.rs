@@ -21,11 +21,11 @@ use crate::storage::{PairedChannel, Repository};
 use crate::util;
 use anyhow::Context;
 use localsend::discovery::DiscoveryHandle;
-use localsend::http::dto_v2::RegisterDtoV2;
 use localsend::http::server::common::save::FileUploadTarget;
 use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2, SessionEndReasonV2};
 use localsend::http::server::web::{WebConfig, WebMode};
 use localsend::http::server::{ServerConfigV2, ServerHandle, start_with_port};
+use localsend::model::discovery::ProtocolType;
 use localsend::model::transfer::FileDto;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, IsTerminal, Write};
@@ -69,9 +69,9 @@ struct Incoming {
     alias: String,
     files: usize,
     total_bytes: u64,
-    received: usize,
-    failed: usize,
-    received_bytes: u64,
+    /// One entry per requested file: its size, and whether it landed. A retry
+    /// replaces the entry, so a file is never counted twice.
+    outcomes: HashMap<String, (u64, bool)>,
     /// Files of this session being written right now: the summary waits for
     /// their per-file outcome.
     in_flight: usize,
@@ -83,20 +83,27 @@ struct Incoming {
 enum ServeEvent {
     FileResult {
         session_id: String,
+        file_id: String,
         name: String,
         size: u64,
         result: Result<(), String>,
     },
 }
 
-/// An incoming request, as the server event carries it.
+/// An incoming request, as the server event carries it: what a decision needs.
 struct Requested {
     session_id: String,
-    ip: String,
-    info: RegisterDtoV2,
-    sender_fingerprint: Option<String>,
     files: HashMap<String, FileDto>,
     decision_tx: oneshot::Sender<PrepareUploadDecisionV2>,
+}
+
+/// A request waiting for the operator's answer on stdin. The event loop keeps
+/// draining the server meanwhile, so Ctrl+C is still handled.
+struct Pending {
+    request: Requested,
+    alias: String,
+    fingerprint: String,
+    verified: bool,
 }
 
 pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()> {
@@ -141,7 +148,14 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
         .await?,
     );
 
-    let mut discovery = start_discovery(&identity).await;
+    let mut discovery = start_discovery(
+        &identity,
+        match options.web {
+            true => ProtocolType::Http,
+            false => ProtocolType::Https,
+        },
+    )
+    .await;
     if let Some(error) = discovery.handle.multicast_error() {
         eprintln!("Multicast unavailable: {error:#}");
     }
@@ -155,7 +169,11 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
     }
 
     let (results_tx, mut results_rx) = mpsc::channel::<ServeEvent>(16);
+    // The answers to the prompts: the read itself runs in its own task, so a
+    // pending question does not stop the loop.
+    let (choices_tx, mut choices_rx) = mpsc::channel::<(String, Choice)>(8);
     let mut sessions: HashMap<String, Incoming> = HashMap::new();
+    let mut pending: HashMap<String, Pending> = HashMap::new();
     let mut announce_tick = tokio::time::interval(Duration::from_secs(30));
     announce_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -178,25 +196,99 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                     if decision_tx.is_closed() {
                         continue;
                     }
-                    let requested = Requested {
-                        session_id,
-                        ip: ip.to_string(),
-                        info,
-                        sender_fingerprint,
+                    let alias = sanitize::single_line(&info.alias);
+                    // Only a fingerprint proven by a client certificate may be
+                    // matched against the paired devices: over plain HTTP it
+                    // is a self-reported value that anyone can claim.
+                    let verified = !options.web && sender_fingerprint.is_some();
+                    if verified {
+                        device_confirmed(
+                            &discovery.handle,
+                            &identity.fingerprint,
+                            ip.to_string(),
+                            info.clone(),
+                        );
+                    }
+                    let fingerprint = sender_fingerprint
+                        .clone()
+                        .unwrap_or_else(|| info.fingerprint.clone());
+                    let paired = verified && storage.paired.contains(&fingerprint);
+
+                    // A message carries its text in the request: accepting no
+                    // file ends the session right away and nothing is
+                    // transferred. It goes through the policy all the same: a
+                    // receiver that declines everyone must not take text from
+                    // a stranger either.
+                    if let Some(message) = message_of(&files) {
+                        match paired || policy != Policy::Decline {
+                            true => {
+                                let _ = decision_tx
+                                    .send(PrepareUploadDecisionV2::Accept(HashSet::new()));
+                                println!("\n{alias}: message\n{}", sanitize::multi_line(message));
+                            }
+                            false => {
+                                let _ = decision_tx.send(PrepareUploadDecisionV2::Decline);
+                                println!(
+                                    "{alias}: message declined (no terminal to ask; use --auto-accept)"
+                                );
+                            }
+                        }
+                        continue;
+                    }
+
+                    let request = Requested {
+                        session_id: session_id.clone(),
                         files,
                         decision_tx,
                     };
-                    if let Some((session_id, session)) = answer_request(
-                        &mut storage,
-                        &discovery.handle,
-                        &options,
-                        policy,
-                        &identity.fingerprint,
-                        requested,
-                    )
-                    .await
-                    {
-                        sessions.insert(session_id, session);
+                    match (paired || policy == Policy::Accept, policy) {
+                        (true, _) => {
+                            if let Some((session_id, session)) = apply_choice(
+                                &mut storage,
+                                &discovery.handle,
+                                &fingerprint,
+                                request,
+                                alias,
+                                verified,
+                                Choice::Accept,
+                            ) {
+                                sessions.insert(session_id, session);
+                            }
+                        }
+                        (false, Policy::Ask) => {
+                            // The blocking read is moved off this loop so the
+                            // server keeps answering, and Ctrl+C still works,
+                            // while the prompt waits.
+                            let prompt_files = request.files.clone();
+                            let choices = choices_tx.clone();
+                            let prompt_alias = alias.clone();
+                            pending.insert(
+                                session_id.clone(),
+                                Pending {
+                                    request,
+                                    alias,
+                                    fingerprint,
+                                    verified,
+                                },
+                            );
+                            tokio::spawn(async move {
+                                let choice = ask(&prompt_alias, &prompt_files, verified).await;
+                                let _ = choices.send((session_id, choice)).await;
+                            });
+                        }
+                        (false, _) => {
+                            if let Some((session_id, session)) = apply_choice(
+                                &mut storage,
+                                &discovery.handle,
+                                &fingerprint,
+                                request,
+                                alias,
+                                verified,
+                                Choice::Decline,
+                            ) {
+                                sessions.insert(session_id, session);
+                            }
+                        }
                     }
                 }
                 ServerEventV2::FileUpload {
@@ -206,9 +298,12 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                     target_tx,
                 } => {
                     match sessions.get_mut(&session_id) {
-                        Some(session) => start_upload(
+                        // A upload offered after the session ended is not
+                        // written: dropping the responder fails it in the core.
+                        Some(session) if session.ended.is_none() => start_upload(
                             session,
                             &session_id,
+                            &file_id,
                             &storage.destination,
                             file,
                             target_tx,
@@ -216,7 +311,7 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                         ),
                         // An unknown session: dropping the responder fails the
                         // upload instead of writing an untracked file.
-                        None => drop((file_id, target_tx)),
+                        _ => drop((file_id, target_tx)),
                     }
                 }
                 ServerEventV2::SessionEnd { session_id, reason } => {
@@ -226,7 +321,7 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                     finish_if_done(&mut sessions, &session_id);
                 }
                 ServerEventV2::PrepareUploadAborted { session_id } => {
-                    if !sessions.contains_key(&session_id) {
+                    if pending.remove(&session_id).is_none() && !sessions.contains_key(&session_id) {
                         println!("A sender aborted its request");
                     }
                 }
@@ -235,14 +330,36 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                     break Err(anyhow::anyhow!("Server stopped: {error}"));
                 }
             },
+            Some((session_id, choice)) = choices_rx.recv() => {
+                if let Some(pending) = pending.remove(&session_id) {
+                    let Pending {
+                        request,
+                        alias,
+                        fingerprint,
+                        verified,
+                    } = pending;
+                    if let Some((session_id, session)) = apply_choice(
+                        &mut storage,
+                        &discovery.handle,
+                        &fingerprint,
+                        request,
+                        alias,
+                        verified,
+                        choice,
+                    ) {
+                        sessions.insert(session_id, session);
+                    }
+                }
+            }
             Some(event) = results_rx.recv() => {
                 let ServeEvent::FileResult {
                     session_id,
+                    file_id,
                     name,
                     size,
                     result,
                 } = event;
-                apply_file_result(&mut sessions, &session_id, &name, size, result);
+                apply_file_result(&mut sessions, &session_id, &file_id, &name, size, result);
                 finish_if_done(&mut sessions, &session_id);
             }
             Some(event) = discovery.events.recv() => {
@@ -302,8 +419,10 @@ fn print_banner(storage: &Repository, server: &ServerHandle, options: &Options, 
     println!("{:<14}{}", "Destination:", storage.destination.display());
     println!("{:<14}{}", "Config:", storage.dir.display());
     println!("{:<14}{}", "Fingerprint:", storage.identity.fingerprint);
-    if let Some(pin) = &options.pin {
-        println!("{:<14}{pin}", "PIN:");
+    // Whether a PIN is set, never which one: the banner is also what ends up
+    // in a service's log.
+    if options.pin.is_some() {
+        println!("{:<14}enabled (the sender passes it as --pin)", "PIN:");
     }
     println!("Listening on:");
     match banner::listening_lines(&server.local_addresses(), scheme) {
@@ -331,95 +450,72 @@ fn print_banner(storage: &Repository, server: &ServerHandle, options: &Options, 
     println!("Press Ctrl+C to stop.\n");
 }
 
-/// Decides an incoming request, answers the sender and returns the session
-/// to track when it was accepted.
-///
-/// Only a fingerprint proven by a client certificate may be paired or matched
-/// against the paired devices: over plain HTTP it is a self-reported value
-/// that anyone can claim.
-async fn answer_request(
+/// Answers an incoming request and returns the session to track when it was
+/// accepted. The decision is taken here: telling the sender first, and
+/// persisting the pairing only if that succeeded.
+fn apply_choice(
     storage: &mut Repository,
     discovery: &Arc<DiscoveryHandle>,
-    options: &Options,
-    policy: Policy,
-    own_fingerprint: &str,
+    fingerprint: &str,
     request: Requested,
+    alias: String,
+    verified: bool,
+    choice: Choice,
 ) -> Option<(String, Incoming)> {
     let Requested {
         session_id,
-        ip,
-        info,
-        sender_fingerprint,
         files,
         decision_tx,
     } = request;
-    let verified = !options.web && sender_fingerprint.is_some();
-    if verified {
-        device_confirmed(discovery, own_fingerprint, ip, info.clone());
-    }
 
-    let alias = sanitize::single_line(&info.alias);
-
-    // A message carries its text in the request: accepting no file ends the
-    // session right away and nothing is transferred.
-    if let Some(message) = message_of(&files) {
-        let _ = decision_tx.send(PrepareUploadDecisionV2::Accept(HashSet::new()));
-        println!("\n{alias}: message\n{}", sanitize::multi_line(message));
+    if choice == Choice::Decline {
+        let _ = decision_tx.send(PrepareUploadDecisionV2::Decline);
+        println!("{alias}: declined");
         return None;
     }
 
-    let fingerprint = sender_fingerprint.unwrap_or_else(|| info.fingerprint.clone());
-    let paired = verified && storage.paired.contains(&fingerprint);
-    let choice = match (paired || policy == Policy::Accept, policy) {
-        (true, _) => Choice::Accept,
-        (false, Policy::Ask) => ask(&alias, &files, verified).await,
-        (false, _) => {
-            println!("{alias}: declined (no terminal to ask; use --auto-accept)");
-            Choice::Decline
-        }
+    // The sizes are added up before the sender is told: an overflowing total
+    // is a request that cannot be accounted for, so it is declined instead.
+    let Some(total_bytes) = files
+        .values()
+        .try_fold(0u64, |total, file| total.checked_add(file.size))
+    else {
+        let _ = decision_tx.send(PrepareUploadDecisionV2::Decline);
+        println!("{alias}: declined (the declared sizes do not add up)");
+        return None;
     };
 
-    match choice {
-        Choice::Decline => {
-            let _ = decision_tx.send(PrepareUploadDecisionV2::Decline);
-            println!("{alias}: declined");
-            None
-        }
-        Choice::Accept | Choice::Pair => {
-            if choice == Choice::Pair && verified {
-                pair(storage, discovery, &fingerprint, &alias);
-            }
-            let ids: HashSet<String> = files.keys().cloned().collect();
-            if decision_tx
-                .send(PrepareUploadDecisionV2::Accept(ids))
-                .is_err()
-            {
-                println!("{alias}: the request already ended");
-                return None;
-            }
-            let total_bytes = files.values().map(|file| file.size).sum();
-            println!(
-                "{alias}: accepting {} file{} ({})",
-                files.len(),
-                if files.len() == 1 { "" } else { "s" },
-                util::format_bytes(total_bytes),
-            );
-            Some((
-                session_id,
-                Incoming {
-                    alias,
-                    files: files.len(),
-                    total_bytes,
-                    received: 0,
-                    failed: 0,
-                    received_bytes: 0,
-                    in_flight: 0,
-                    started: Instant::now(),
-                    ended: None,
-                },
-            ))
-        }
+    let ids: HashSet<String> = files.keys().cloned().collect();
+    if decision_tx
+        .send(PrepareUploadDecisionV2::Accept(ids))
+        .is_err()
+    {
+        println!("{alias}: the request already ended");
+        return None;
     }
+    // The decision is delivered, so the pairing can be written: a request that
+    // ended before its answer is not a device worth remembering.
+    if choice == Choice::Pair && verified {
+        pair(storage, discovery, fingerprint, &alias);
+    }
+    println!(
+        "{alias}: accepting {} file{} ({})",
+        files.len(),
+        if files.len() == 1 { "" } else { "s" },
+        util::format_bytes(total_bytes),
+    );
+    Some((
+        session_id,
+        Incoming {
+            alias,
+            files: files.len(),
+            total_bytes,
+            outcomes: HashMap::new(),
+            in_flight: 0,
+            started: Instant::now(),
+            ended: None,
+        },
+    ))
 }
 
 /// Asks on stdin. The blocking read runs off the runtime: while it waits, the
@@ -433,24 +529,38 @@ async fn ask(alias: &str, files: &HashMap<String, FileDto>, verified: bool) -> C
         .collect();
     listed.sort_by(|left, right| right.1.cmp(&left.1));
     let total: u64 = listed.iter().map(|(_, size)| size).sum();
+    let count = listed.len();
     // A short list is what a decision needs; a long one only drowns it.
-    if listed.len() > 20 {
+    let mut omitted = 0;
+    if count > 20 {
         listed.truncate(20);
+        omitted = count - 20;
     }
-    tokio::task::spawn_blocking(move || prompt(&alias, &listed, total, verified))
+    tokio::task::spawn_blocking(move || prompt(&alias, &listed, count, total, omitted, verified))
         .await
         .unwrap_or(Choice::Decline)
 }
 
-fn prompt(alias: &str, listed: &[(String, u64)], total: u64, verified: bool) -> Choice {
+fn prompt(
+    alias: &str,
+    listed: &[(String, u64)],
+    count: usize,
+    total: u64,
+    omitted: usize,
+    verified: bool,
+) -> Choice {
+    // The count is the request's, not the shortened list's: the answer
+    // applies to everything the sender asked to send.
     println!(
-        "\n{alias} wants to send {} file{} ({})",
-        listed.len(),
-        if listed.len() == 1 { "" } else { "s" },
+        "\n{alias} wants to send {count} file{} ({})",
+        if count == 1 { "" } else { "s" },
         util::format_bytes(total),
     );
     for (name, size) in listed {
         println!("  {name} ({})", util::format_bytes(*size));
+    }
+    if omitted > 0 {
+        println!("  ... and {omitted} more, not listed");
     }
     print!(
         "{}",
@@ -497,6 +607,7 @@ fn pair(
 fn start_upload(
     session: &mut Incoming,
     session_id: &str,
+    file_id: &str,
     destination: &Path,
     file: FileDto,
     target_tx: oneshot::Sender<FileUploadTarget>,
@@ -524,6 +635,7 @@ fn start_upload(
 
     let results_tx = results_tx.clone();
     let session_id = session_id.to_string();
+    let file_id = file_id.to_string();
     tokio::spawn(async move {
         let result = match result_rx.await {
             Ok(result) => result,
@@ -533,6 +645,7 @@ fn start_upload(
         let _ = results_tx
             .send(ServeEvent::FileResult {
                 session_id,
+                file_id,
                 name,
                 size,
                 result,
@@ -544,6 +657,7 @@ fn start_upload(
 fn apply_file_result(
     sessions: &mut HashMap<String, Incoming>,
     session_id: &str,
+    file_id: &str,
     name: &str,
     size: u64,
     result: Result<(), String>,
@@ -554,17 +668,18 @@ fn apply_file_result(
     session.in_flight = session.in_flight.saturating_sub(1);
     match result {
         Ok(()) => {
-            session.received += 1;
-            session.received_bytes += size;
             println!(
                 "{}: received {name} ({})",
                 session.alias,
                 util::format_bytes(size)
             );
+            session.outcomes.insert(file_id.to_string(), (size, true));
         }
         Err(err) => {
-            session.failed += 1;
             println!("{}: failed to receive {name}: {err}", session.alias);
+            // A later retry of the same file replaces this outcome instead of
+            // counting as a second file.
+            session.outcomes.insert(file_id.to_string(), (size, false));
         }
     }
 }
@@ -584,26 +699,36 @@ fn finish_if_done(sessions: &mut HashMap<String, Incoming>, session_id: &str) {
     let Some(reason) = session.ended else {
         return;
     };
+    // Counted from the per-file outcomes, so a file that was retried is one
+    // file and its last attempt is what counts.
+    let received = session.outcomes.values().filter(|(_, ok)| *ok).count();
+    let failed = session.outcomes.len() - received;
+    let received_bytes: u64 = session
+        .outcomes
+        .values()
+        .filter(|(_, ok)| *ok)
+        .map(|(size, _)| size)
+        .sum();
     match reason {
         SessionEndReasonV2::Finished => {
             let mut text = format!(
                 "{}: received {} of {} file{} ({} of {}, took {})",
                 session.alias,
-                session.received,
+                received,
                 session.files,
                 if session.files == 1 { "" } else { "s" },
-                util::format_bytes(session.received_bytes),
+                util::format_bytes(received_bytes),
                 util::format_bytes(session.total_bytes),
                 util::format_duration(session.started.elapsed()),
             );
-            if session.failed > 0 {
-                text.push_str(&format!(", {} failed", session.failed));
+            if failed > 0 {
+                text.push_str(&format!(", {failed} failed"));
             }
             println!("{text}");
         }
         SessionEndReasonV2::Cancelled => println!(
             "{}: cancelled by the sender ({} of {} files received)",
-            session.alias, session.received, session.files,
+            session.alias, received, session.files,
         ),
     }
 }

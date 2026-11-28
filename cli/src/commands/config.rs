@@ -64,11 +64,12 @@ fn set(path: &Path, assignments: &[String]) -> anyhow::Result<()> {
         let (key, value) = assignment
             .split_once('=')
             .with_context(|| format!("Expected KEY=VALUE, got {assignment:?}"))?;
+        // The key and the typed values are trimmed; a destination is a path
+        // and is kept as it was written, spaces included.
         let key = key.trim();
-        let value = value.trim();
         let stored = store_value(key, value)?;
         table.insert(key.to_string(), stored);
-        println!("{key} = {value}");
+        println!("{key} = {}", value.trim());
     }
     write_table(path, &table)
 }
@@ -84,19 +85,24 @@ fn read_table(path: &Path) -> anyhow::Result<toml::Table> {
 }
 
 fn store_value(key: &str, value: &str) -> anyhow::Result<toml::Value> {
-    anyhow::ensure!(!value.is_empty(), "{key} cannot be empty");
+    let trimmed = value.trim();
+    anyhow::ensure!(!trimmed.is_empty(), "{key} cannot be empty");
     match key {
         "alias" => {
-            anyhow::ensure!(!value.contains(['\n', '\r']), "alias must be a single line");
-            Ok(toml::Value::String(value.to_string()))
+            anyhow::ensure!(
+                !trimmed.contains(['\n', '\r']),
+                "alias must be a single line"
+            );
+            Ok(toml::Value::String(trimmed.to_string()))
         }
         "port" => {
-            let port: u16 = value
+            let port: u16 = trimmed
                 .parse()
-                .with_context(|| format!("{value:?} is not a port number"))?;
+                .with_context(|| format!("{trimmed:?} is not a port number"))?;
             anyhow::ensure!(port > 0, "port must not be 0");
             Ok(toml::Value::Integer(port as i64))
         }
+        // Verbatim: a path may legitimately begin or end with a space.
         "destination" => Ok(toml::Value::String(value.to_string())),
         key => anyhow::bail!("Unknown key {key:?}; supported keys: {}", KEYS.join(", ")),
     }
@@ -124,4 +130,36 @@ fn reset(path: &Path) -> anyhow::Result<()> {
     }
     println!("The defaults apply on the next run.");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::store_value;
+
+    #[test]
+    fn trims_a_typed_value() {
+        assert_eq!(
+            store_value("alias", "  Desk ").unwrap(),
+            toml::Value::String("Desk".to_string())
+        );
+        assert_eq!(
+            store_value("port", " 53318 ").unwrap(),
+            toml::Value::Integer(53318)
+        );
+    }
+
+    #[test]
+    fn keeps_a_destination_verbatim() {
+        assert_eq!(
+            store_value("destination", " /srv/ incoming ").unwrap(),
+            toml::Value::String(" /srv/ incoming ".to_string())
+        );
+    }
+
+    #[test]
+    fn rejects_an_empty_or_unknown_value() {
+        assert!(store_value("alias", "   ").is_err());
+        assert!(store_value("port", "not-a-port").is_err());
+        assert!(store_value("timestamp", "1").is_err());
+    }
 }

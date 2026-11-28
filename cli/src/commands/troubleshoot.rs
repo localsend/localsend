@@ -4,6 +4,7 @@
 
 use crate::commands::start_discovery;
 use crate::storage::Repository;
+use localsend::model::discovery::ProtocolType;
 use localsend::multicast::{DEFAULT_MULTICAST_GROUP, DEFAULT_PORT};
 use localsend::util::interface::{InterfaceFilter, local_interface_addresses};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
@@ -62,7 +63,7 @@ fn list_addresses(port: u16) {
 async fn check_multicast(storage: &Repository) {
     println!("\nMulticast:");
     println!("  group {DEFAULT_MULTICAST_GROUP}, port {DEFAULT_PORT}");
-    let discovery = start_discovery(&storage.identity).await;
+    let discovery = start_discovery(&storage.identity, ProtocolType::Https).await;
     match discovery.handle.multicast_error() {
         Some(error) => println!("  cannot bind: {error:#}"),
         None => println!("  sockets bound"),
@@ -82,9 +83,9 @@ fn print_hints(port: u16) {
     );
     println!(
         "      netsh advfirewall firewall add rule name=\"LocalSend UDP\" dir=in action=allow \
-         protocol=UDP localport={port}"
+         protocol=UDP localport={DEFAULT_PORT}"
     );
-    println!("  - Linux: ufw allow {port}/tcp && ufw allow {port}/udp");
+    println!("  - Linux: ufw allow {port}/tcp && ufw allow {DEFAULT_PORT}/udp");
     println!("  - macOS: allow incoming connections for the terminal in the firewall settings");
     println!(
         "  - with multicast filtered, HTTP discovery still works: `localsend-cli scan` \

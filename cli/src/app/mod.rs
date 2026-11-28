@@ -225,7 +225,10 @@ async fn start_network(
                 group_v6: Some(DEFAULT_MULTICAST_GROUP_V6),
                 port: DEFAULT_PORT,
                 interface_filter: InterfaceFilter::default(),
-                device: identity.multicast_device(),
+                // HTTPS: the interactive server is encrypted except while a
+                // web link is active, and the announcement cannot follow that
+                // switch (the device it carries is fixed at startup).
+                device: identity.multicast_device(ProtocolType::Https),
                 identity: DeviceIdentity {
                     cert_pem: identity.cert_pem.clone(),
                     private_key_pem: identity.key_pem.clone(),
