@@ -246,18 +246,6 @@ class Translations$appClip$en {
   /// en: 'Reading the file offer…'
   String get preparing => 'Reading the file offer…';
 
-  /// en: '{name} wants to send {count} file(s).'
-  String offer({required Object name, required Object count}) => '${name} wants to send ${count} file(s).';
-
-  /// en: 'Receiving files…'
-  String get receiving => 'Receiving files…';
-
-  /// en: 'All files were received.'
-  String get completed => 'All files were received.';
-
-  /// en: 'Retry failed files'
-  String get retryFailed => 'Retry failed files';
-
   /// en: 'Receive from iPhone is unavailable on this device.'
   String get unavailable => 'Receive from iPhone is unavailable on this device.';
 

@@ -68,6 +68,13 @@ class ReceiveController {
   /// The Rust server already checked the PIN and enforces that only one
   /// session can be active at a time.
   Future<void> onPrepareUpload(HttpServerPrepareUploadEvent event) async {
+    if (server.ref.notifier(serverProvider).hasExternalReceiveSession) {
+      // An external transfer (e.g. from an iOS App Clip) owns the receive slot:
+      // refuse this request instead of replacing the running transfer.
+      server.ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: null));
+      return;
+    }
+
     if (server.getStateOrNull()?.session != null) {
       // The Rust server is the authority on the single-session invariant:
       // a new request means the old session is over (e.g. finished but still

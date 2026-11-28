@@ -3,10 +3,13 @@ import 'dart:io';
 
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
 import 'package:localsend_app/model/state/server/web_share_state.dart';
+import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/network/server/controller/receive_controller.dart';
 import 'package:localsend_app/provider/network/server/controller/send_controller.dart';
+import 'package:localsend_app/provider/network/server/external_receive_session.dart';
 import 'package:localsend_app/provider/network/server/server_utils.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
@@ -14,6 +17,7 @@ import 'package:localsend_app/util/native/web_pages_loader.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/dto/multicast_dto.dart';
+import 'package:localsend_isolates/model/session_status.dart';
 import 'package:localsend_isolates/rust/api/server.dart' show WebI18n, WebMode, WebParams;
 import 'package:localsend_isolates/util/rust.dart';
 import 'package:logging/logging.dart';
@@ -72,6 +76,9 @@ class ServerService extends Notifier<ServerState?> {
 
   late final _receiveController = ReceiveController(_serverUtils);
   late final _sendController = SendController(_serverUtils);
+
+  /// A receive session not served by the HTTP server (see [ExternalReceiveSession]).
+  ExternalReceiveSession? _externalSession;
 
   StreamSubscription<HttpServerEvent>? _subscription;
 
@@ -250,11 +257,66 @@ class ServerService extends Notifier<ServerState?> {
     return await startServer(alias: alias, port: port, https: https, web: web);
   }
 
+  /// Whether an [ExternalReceiveSession] currently owns the single receive slot.
+  bool get hasExternalReceiveSession {
+    final external = _externalSession;
+    return external != null && state?.session?.sessionId == external.sessionId;
+  }
+
+  /// Shows [session] in the regular receive and progress pages and routes the user's
+  /// decisions to [owner]. Returns false when the server is offline or a transfer is active.
+  bool startExternalReceiveSession(ReceiveSessionState session, ExternalReceiveSession owner) {
+    final current = state?.session;
+    if (state == null || hasExternalReceiveSession) {
+      return false;
+    }
+    if (current != null) {
+      if (current.status == SessionStatus.waiting || current.status == SessionStatus.sending) {
+        return false;
+      }
+      // A finished session that is still displayed.
+      closeSession();
+    }
+    _externalSession = owner;
+    state = state!.copyWith(session: session);
+    return true;
+  }
+
+  /// Updates the session of [owner]; ignored once [owner] no longer owns the receive slot.
+  void updateExternalReceiveSession(ExternalReceiveSession owner, ReceiveSessionState Function(ReceiveSessionState session) update) {
+    final session = state?.session;
+    if (!identical(_externalSession, owner) || session == null || session.sessionId != owner.sessionId) {
+      return;
+    }
+    state = state!.copyWith(session: update(session));
+  }
+
+  /// Releases the receive slot held by [owner] and clears its session.
+  void endExternalReceiveSession(ExternalReceiveSession owner) {
+    if (!identical(_externalSession, owner)) {
+      return;
+    }
+    final sessionId = owner.sessionId;
+    _externalSession = null;
+    if (state?.session?.sessionId == sessionId) {
+      state = state!.copyWith(session: null);
+    }
+    ref.notifier(fileTransferProvider).removeSession(sessionId);
+  }
+
   Future<void> acceptFileRequest(Map<String, String> fileNameMap) async {
+    if (hasExternalReceiveSession) {
+      await _externalSession!.accept(fileNameMap);
+      return;
+    }
     await _receiveController.acceptFileRequest(fileNameMap);
   }
 
   void declineFileRequest() {
+    if (hasExternalReceiveSession) {
+      _externalSession!.decline();
+      return;
+    }
     _receiveController.declineFileRequest();
   }
 
@@ -270,11 +332,19 @@ class ServerService extends Notifier<ServerState?> {
 
   /// In addition to [closeSession], this method also cancels incoming requests.
   void cancelSession() {
+    if (hasExternalReceiveSession) {
+      _externalSession!.cancel();
+      return;
+    }
     _receiveController.cancelSession();
   }
 
   /// Clears the session.
   void closeSession() {
+    if (hasExternalReceiveSession) {
+      _externalSession!.close();
+      return;
+    }
     _receiveController.closeSession();
   }
 
