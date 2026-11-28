@@ -587,12 +587,13 @@ fn finish_if_done(sessions: &mut HashMap<String, Incoming>, session_id: &str) {
     match reason {
         SessionEndReasonV2::Finished => {
             let mut text = format!(
-                "{}: received {} of {} file{} ({}, took {})",
+                "{}: received {} of {} file{} ({} of {}, took {})",
                 session.alias,
                 session.received,
                 session.files,
                 if session.files == 1 { "" } else { "s" },
                 util::format_bytes(session.received_bytes),
+                util::format_bytes(session.total_bytes),
                 util::format_duration(session.started.elapsed()),
             );
             if session.failed > 0 {
@@ -605,5 +606,4 @@ fn finish_if_done(sessions: &mut HashMap<String, Incoming>, session_id: &str) {
             session.alias, session.received, session.files,
         ),
     }
-    let _ = session.total_bytes;
 }
