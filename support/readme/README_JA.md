@@ -13,7 +13,7 @@
 
 [ホームページ][homepage] • [Discord][discord] • [GitHub][github] • [Codeberg][codeberg]
 
-[English (Default)](README.md) • [中文](/support/readme/README_ZH.md) • [日本語](/support/readme/README_JA.md)
+[English (Default)](/README.md) • [中文](/support/readme/README_ZH.md) • [日本語](/support/readme/README_JA.md)
 
 [homepage]: https://localsend.org
 [discord]: https://discord.gg/GSRWmQNP87
@@ -147,13 +147,13 @@ LocalSendプロトコルの詳細については、[ドキュメント](https://
 
 ## 依存関係の階層
 
-![依存関係の階層](support/docs/dependency-hierarchy.svg)
+![依存関係の階層](/support/docs/dependency-hierarchy.svg)
 
 ## はじめに
 
 ソースコードからLocalSendをコンパイルするには、次の手順に従ってください。
 
-1. Flutterを[直接](https://flutter.dev)インストールするか、[fvm](https://fvm.app) を使用してインストールします（[必要なバージョン](.fvmrc)を参照）
+1. Flutterを[直接](https://flutter.dev)インストールするか、[fvm](https://fvm.app) を使用してインストールします（[必要なバージョン](/.fvmrc)を参照）
 2. [Rust](https://www.rust-lang.org/tools/install) をインストールします
 3. `LocalSend` リポジトリをクローンします
 4. `cd app` を実行してアプリディレクトリに移動します
@@ -161,7 +161,7 @@ LocalSendプロトコルの詳細については、[ドキュメント](https://
 6. `flutter run` を実行してアプリを起動します
 
 > [!NOTE]
-> LocalSendは現在、やや古いバージョンのFlutter（[.fvmrc](.fvmrc) で指定）を必要とするため、必要なバージョンと（システム全体に）インストールされているFlutterバージョンの不一致によってビルドエラーが発生する場合があります。  
+> LocalSendは現在、やや古いバージョンのFlutter（[.fvmrc](/.fvmrc) で指定）を必要とするため、必要なバージョンと（システム全体に）インストールされているFlutterバージョンの不一致によってビルドエラーが発生する場合があります。  
 > 開発環境の一貫性を保つため、LocalSendでは [fvm](https://fvm.app) を使用してプロジェクトのFlutterバージョンを管理しています。
 > `fvm` をインストールしたあとは、`flutter` の代わりに `fvm flutter` を実行してください。
 
@@ -225,7 +225,7 @@ LocalSendの他言語への翻訳にご協力いただけます。翻訳の管�
 
 あるいは、このリポジトリをフォークして手動で翻訳を追加することで貢献することもできます。
 
-翻訳ファイルは [app/assets/i18n](https://github.com/localsend/localsend/tree/main/app/assets/i18n) ディレクトリにあります。翻訳の追加や更新を行うには、`_missing_translations_<locale>.json` または `strings_<locale>.i18n.json` ファイルを編集してください。
+翻訳ファイルは [app/assets/i18n](https://github.com/localsend/localsend/tree/main/app/assets/i18n) ディレクトリにあります。翻訳を追加するには `_missing_translations_<locale>.json` を、既存の日本語翻訳を修正するには `ja.json`（他言語は `<locale>.json`）を編集してください。
 
 <a href="https://hosted.weblate.org/engage/localsend/">
 <img src="https://hosted.weblate.org/widget/localsend/app/multi-auto.svg" alt="翻訳状況" />
