@@ -122,28 +122,42 @@ fn write_table(path: &Path, table: &toml::Table) -> anyhow::Result<()> {
     );
     contents.push_str(&toml::to_string(table).context("Could not serialize the configuration")?);
 
-    let temporary = path.with_extension("toml.tmp");
-    std::fs::write(&temporary, contents)
-        .with_context(|| format!("Could not write {}", temporary.display()))?;
-    let replaced = std::fs::rename(&temporary, path).or_else(|err| {
-        // Unix replaces the destination in one step; Windows cannot, so the
-        // old file goes first — the gap is one syscall wide, and the previous
-        // configuration is still intact if the write above failed.
-        match err.kind() {
-            ErrorKind::AlreadyExists | ErrorKind::PermissionDenied if cfg!(windows) => {
-                std::fs::remove_file(path)?;
-                std::fs::rename(&temporary, path)
-            }
-            _ => Err(err),
-        }
-    });
-    match replaced {
-        Ok(()) => Ok(()),
-        Err(err) => {
-            let _ = std::fs::remove_file(&temporary);
-            Err(err).with_context(|| format!("Could not replace {}", path.display()))
-        }
+    // The staged file is unique to this write: two overlapping `config --set`
+    // runs must not share one name, or one process could move the other's
+    // half-written contents over the real file.
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "config.toml".to_string());
+    let temporary = path.with_file_name(format!("{name}.{}.tmp", std::process::id()));
+
+    let result = write_and_replace(&temporary, path, contents.as_bytes());
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
     }
+    result
+}
+
+/// Stages the new contents in `temporary` and moves it over `path` once the
+/// whole file is on disk.
+///
+/// There is deliberately no "remove, then rename" fallback: Windows `rename`
+/// replaces an existing file, and a replacement error leaves the previous
+/// configuration intact instead of destroying it.
+fn write_and_replace(temporary: &Path, path: &Path, contents: &[u8]) -> anyhow::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(temporary)
+        .with_context(|| format!("Could not create {}", temporary.display()))?;
+    file.write_all(contents)
+        .with_context(|| format!("Could not write {}", temporary.display()))?;
+    file.sync_all()
+        .with_context(|| format!("Could not flush {}", temporary.display()))?;
+    drop(file);
+    std::fs::rename(temporary, path)
+        .with_context(|| format!("Could not replace {}", path.display()))
 }
 
 fn reset(path: &Path) -> anyhow::Result<()> {
@@ -160,7 +174,36 @@ fn reset(path: &Path) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::store_value;
+    use super::{store_value, write_table};
+
+    #[test]
+    fn replaces_an_existing_file_and_leaves_no_temporary() {
+        let dir = std::env::temp_dir().join(format!("localsend-cli-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "alias = \"Old\"\n").unwrap();
+        let mut table = toml::Table::new();
+        table.insert("alias".to_string(), toml::Value::String("Desk".to_string()));
+
+        write_table(&path, &table).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("alias = \"Desk\""),
+            "the file was not replaced: {text}"
+        );
+        let temporary: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(
+            temporary.is_empty(),
+            "a staged file was left behind: {temporary:?}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn trims_a_typed_value() {
