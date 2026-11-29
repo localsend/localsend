@@ -149,11 +149,16 @@ async fn probe_and_listen(
         // then covers the devices that do not announce at all.
         let _ = handle.discover_known_http_channels(known_channels).await;
         tokio::time::sleep(Duration::from_secs(1)).await;
-        // Only one scan runs per interface at a time, so the two protocols
-        // take turns: an HTTP-only peer answers the second pass.
+        // One scan per interface at a time, but the interfaces scan in
+        // parallel: a silent subnet must not eat the window before the next
+        // interface is even probed. Inside a worker the two protocols take
+        // turns, so an HTTP-only peer answers the second pass.
         for ip in interface_ips {
-            let _ = handle.scan_subnet(ip, port, ProtocolType::Https).await;
-            let _ = handle.scan_subnet(ip, port, ProtocolType::Http).await;
+            let handle = handle.clone();
+            tokio::spawn(async move {
+                let _ = handle.scan_subnet(ip, port, ProtocolType::Https).await;
+                let _ = handle.scan_subnet(ip, port, ProtocolType::Http).await;
+            });
         }
     });
 

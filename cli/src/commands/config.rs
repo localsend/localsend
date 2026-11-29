@@ -110,6 +110,10 @@ fn store_value(key: &str, value: &str) -> anyhow::Result<toml::Value> {
 
 /// Writes the table with a short header: the template's comments are lost,
 /// but the file stays valid and readable.
+///
+/// The replacement is written next to the original and moved over it only once
+/// the whole file is on disk: a failed write leaves the previous configuration
+/// untouched instead of truncating it.
 fn write_table(path: &Path, table: &toml::Table) -> anyhow::Result<()> {
     let mut contents = String::from(
         "# LocalSend CLI configuration.\n\
@@ -117,7 +121,29 @@ fn write_table(path: &Path, table: &toml::Table) -> anyhow::Result<()> {
          # LOCALSEND_DESTINATION, LOCALSEND_PIN) take precedence.\n\n",
     );
     contents.push_str(&toml::to_string(table).context("Could not serialize the configuration")?);
-    std::fs::write(path, contents).with_context(|| format!("Could not write {}", path.display()))
+
+    let temporary = path.with_extension("toml.tmp");
+    std::fs::write(&temporary, contents)
+        .with_context(|| format!("Could not write {}", temporary.display()))?;
+    let replaced = std::fs::rename(&temporary, path).or_else(|err| {
+        // Unix replaces the destination in one step; Windows cannot, so the
+        // old file goes first — the gap is one syscall wide, and the previous
+        // configuration is still intact if the write above failed.
+        match err.kind() {
+            ErrorKind::AlreadyExists | ErrorKind::PermissionDenied if cfg!(windows) => {
+                std::fs::remove_file(path)?;
+                std::fs::rename(&temporary, path)
+            }
+            _ => Err(err),
+        }
+    });
+    match replaced {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            let _ = std::fs::remove_file(&temporary);
+            Err(err).with_context(|| format!("Could not replace {}", path.display()))
+        }
+    }
 }
 
 fn reset(path: &Path) -> anyhow::Result<()> {

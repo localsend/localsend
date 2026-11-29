@@ -99,11 +99,22 @@ struct Requested {
 
 /// A request waiting for the operator's answer on stdin. The event loop keeps
 /// draining the server meanwhile, so Ctrl+C is still handled.
-struct Pending {
-    request: Requested,
-    alias: String,
-    fingerprint: String,
-    verified: bool,
+enum Pending {
+    /// Files, plus possibly the preview text of a message.
+    Files {
+        request: Requested,
+        alias: String,
+        fingerprint: String,
+        verified: bool,
+    },
+
+    /// A message alone: nothing is transferred, the answer decides whether its
+    /// text is shown at all.
+    Message {
+        alias: String,
+        text: String,
+        decision_tx: oneshot::Sender<PrepareUploadDecisionV2>,
+    },
 }
 
 pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()> {
@@ -218,15 +229,33 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                     // file ends the session right away and nothing is
                     // transferred. It goes through the policy all the same: a
                     // receiver that declines everyone must not take text from
-                    // a stranger either.
+                    // a stranger either, and one that asks must ask.
                     if let Some(message) = message_of(&files) {
-                        match paired || policy != Policy::Decline {
-                            true => {
+                        let text = sanitize::multi_line(message);
+                        match (paired || policy == Policy::Accept, policy) {
+                            (true, _) => {
                                 let _ = decision_tx
                                     .send(PrepareUploadDecisionV2::Accept(HashSet::new()));
-                                println!("\n{alias}: message\n{}", sanitize::multi_line(message));
+                                println!("\n{alias}: message\n{text}");
                             }
-                            false => {
+                            (false, Policy::Ask) => {
+                                let choices = choices_tx.clone();
+                                let prompt_alias = alias.clone();
+                                let preview = text.clone();
+                                pending.insert(
+                                    session_id.clone(),
+                                    Pending::Message {
+                                        alias,
+                                        text,
+                                        decision_tx,
+                                    },
+                                );
+                                tokio::spawn(async move {
+                                    let choice = ask_message(&prompt_alias, &preview).await;
+                                    let _ = choices.send((session_id, choice)).await;
+                                });
+                            }
+                            (false, _) => {
                                 let _ = decision_tx.send(PrepareUploadDecisionV2::Decline);
                                 println!(
                                     "{alias}: message declined (no terminal to ask; use --auto-accept)"
@@ -264,7 +293,7 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                             let prompt_alias = alias.clone();
                             pending.insert(
                                 session_id.clone(),
-                                Pending {
+                                Pending::Files {
                                     request,
                                     alias,
                                     fingerprint,
@@ -331,24 +360,31 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                 }
             },
             Some((session_id, choice)) = choices_rx.recv() => {
-                if let Some(pending) = pending.remove(&session_id) {
-                    let Pending {
+                match pending.remove(&session_id) {
+                    Some(Pending::Files {
                         request,
                         alias,
                         fingerprint,
                         verified,
-                    } = pending;
-                    if let Some((session_id, session)) = apply_choice(
-                        &mut storage,
-                        &discovery.handle,
-                        &fingerprint,
-                        request,
-                        alias,
-                        verified,
-                        choice,
-                    ) {
-                        sessions.insert(session_id, session);
+                    }) => {
+                        if let Some((session_id, session)) = apply_choice(
+                            &mut storage,
+                            &discovery.handle,
+                            &fingerprint,
+                            request,
+                            alias,
+                            verified,
+                            choice,
+                        ) {
+                            sessions.insert(session_id, session);
+                        }
                     }
+                    Some(Pending::Message {
+                        alias,
+                        text,
+                        decision_tx,
+                    }) => apply_message_choice(&alias, &text, decision_tx, choice),
+                    None => {}
                 }
             }
             Some(event) = results_rx.recv() => {
@@ -516,6 +552,58 @@ fn apply_choice(
             ended: None,
         },
     ))
+}
+
+/// Answers a message request: nothing is written, and the text is shown only
+/// when the operator took it.
+fn apply_message_choice(
+    alias: &str,
+    text: &str,
+    decision_tx: oneshot::Sender<PrepareUploadDecisionV2>,
+    choice: Choice,
+) {
+    if choice == Choice::Decline {
+        let _ = decision_tx.send(PrepareUploadDecisionV2::Decline);
+        println!("{alias}: message declined");
+        return;
+    }
+    if decision_tx
+        .send(PrepareUploadDecisionV2::Accept(HashSet::new()))
+        .is_err()
+    {
+        println!("{alias}: the request already ended");
+        return;
+    }
+    println!("\n{alias}: message\n{text}");
+}
+
+/// Asks about a message on stdin, off the runtime like [`ask`].
+async fn ask_message(alias: &str, text: &str) -> Choice {
+    let alias = alias.to_string();
+    // A prompt is a decision aid, not a reader: the preview is cut, and the
+    // accepted message is printed in full afterwards.
+    let mut preview: String = text.chars().take(500).collect();
+    if text.chars().count() > 500 {
+        preview.push_str(" ...");
+    }
+    tokio::task::spawn_blocking(move || prompt_message(&alias, &preview))
+        .await
+        .unwrap_or(Choice::Decline)
+}
+
+fn prompt_message(alias: &str, preview: &str) -> Choice {
+    println!("\n{alias} wants to send a message:\n{preview}");
+    print!("Accept? y/N ");
+    let _ = std::io::stdout().flush();
+
+    let mut line = String::new();
+    match std::io::stdin().lock().read_line(&mut line) {
+        Ok(0) | Err(_) => Choice::Decline,
+        Ok(_) => match line.trim().to_ascii_lowercase().as_str() {
+            "y" | "yes" => Choice::Accept,
+            _ => Choice::Decline,
+        },
+    }
 }
 
 /// Asks on stdin. The blocking read runs off the runtime: while it waits, the

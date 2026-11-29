@@ -237,6 +237,8 @@ localsend-cli serve --web                        # browser upload page, plain HT
 An incoming request is accepted silently when the sender is a paired device (its
 certificate proves the fingerprint); otherwise `serve` asks, and `p` accepts and
 pairs. Without a terminal, requests are declined unless `--auto-accept` is given.
+A text message follows the same rule: the same decision decides whether its text
+is shown at all.
 
 `--web` serves the browser upload page at `/` over plain HTTP, because browsers
 cannot present a client certificate: the receiver runs without encryption while
@@ -269,7 +271,8 @@ localsend-cli config --set alias=Desk --set destination=~/Downloads
 localsend-cli troubleshoot                            # port, addresses, multicast, firewall hints
 ```
 
-`--pin` also applies to `send`: it is the PIN of the receiver.
+`--pin` also applies to `send`: it is the PIN of the receiver. It is a global
+flag, so it is accepted before or after the subcommand.
 
 ## Contributing
 
