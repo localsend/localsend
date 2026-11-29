@@ -103,7 +103,13 @@ pub struct Args {
     pub destination: Option<PathBuf>,
 
     /// PIN protecting the receiver, or the PIN of the receiver to send to
-    #[arg(long, env = "LOCALSEND_PIN", value_name = "PIN")]
+    #[arg(
+        long,
+        env = "LOCALSEND_PIN",
+        value_name = "PIN",
+        global = true,
+        hide_env_values = true
+    )]
     pub pin: Option<String>,
 
     #[command(subcommand)]
@@ -251,6 +257,24 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn accepts_a_pin_after_the_subcommand() {
+        // The flag is global: `send --to X --pin 4321 file` must parse too.
+        let args = Args::try_parse_from([
+            "localsend-cli",
+            "send",
+            "--to",
+            "Phone",
+            "--pin",
+            "4321",
+            "a.txt",
+        ])
+        .unwrap();
+
+        assert_eq!(args.pin.as_deref(), Some("4321"));
+        assert!(matches!(args.command, Some(Command::Send { .. })));
     }
 
     #[test]
