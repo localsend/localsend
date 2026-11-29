@@ -13,7 +13,7 @@
 
 [主页][homepage] • [Discord][discord] • [GitHub][github] • [Codeberg][codeberg]
 
-[English (Default)](/README.md) • [中文](README_ZH.md)
+[English (Default)](/README.md) • [中文](README_ZH.md)• [日本語](/support/readme/README_JA.md)
 
 > 注意：中文文档更新可能不够及时，请以英文文档为准。
 
