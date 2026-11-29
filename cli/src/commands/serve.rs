@@ -95,6 +95,10 @@ struct Requested {
     session_id: String,
     files: HashMap<String, FileDto>,
     decision_tx: oneshot::Sender<PrepareUploadDecisionV2>,
+    /// The verified channel the request arrived on. The discovery store is
+    /// updated in a spawned task, so it may not know the device yet when the
+    /// pairing is written: this is what the pairing falls back to.
+    channel: Option<PairedChannel>,
 }
 
 /// A request waiting for the operator's answer on stdin. The event loop keeps
@@ -269,6 +273,14 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                         session_id: session_id.clone(),
                         files,
                         decision_tx,
+                        channel: match verified {
+                            true => Some(PairedChannel {
+                                host: ip.to_string(),
+                                port: info.port,
+                                protocol: info.protocol,
+                            }),
+                            false => None,
+                        },
                     };
                     match (paired || policy == Policy::Accept, policy) {
                         (true, _) => {
@@ -502,6 +514,7 @@ fn apply_choice(
         session_id,
         files,
         decision_tx,
+        channel,
     } = request;
 
     if choice == Choice::Decline {
@@ -532,7 +545,7 @@ fn apply_choice(
     // The decision is delivered, so the pairing can be written: a request that
     // ended before its answer is not a device worth remembering.
     if choice == Choice::Pair && verified {
-        pair(storage, discovery, fingerprint, &alias);
+        pair(storage, discovery, fingerprint, &alias, channel.as_ref());
     }
     println!(
         "{alias}: accepting {} file{} ({})",
@@ -676,11 +689,19 @@ fn pair(
     discovery: &Arc<DiscoveryHandle>,
     fingerprint: &str,
     alias: &str,
+    current: Option<&PairedChannel>,
 ) {
-    let channels = discovery
+    let mut channels = discovery
         .device_by_fingerprint(fingerprint)
         .map(|stored| PairedChannel::channels_of(&stored))
         .unwrap_or_default();
+    // The channel of the request is proven by its client certificate, so it is
+    // kept even when the discovery update for it has not run yet — otherwise
+    // the pairing would be saved without any address to rediscover.
+    match current {
+        Some(channel) if !channels.contains(channel) => channels.insert(0, channel.clone()),
+        _ => {}
+    }
     match storage
         .paired
         .insert(fingerprint.to_string(), alias.to_string(), channels)
