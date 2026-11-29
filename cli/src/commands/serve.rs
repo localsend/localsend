@@ -72,6 +72,10 @@ struct Incoming {
     /// One entry per requested file: its size, and whether it landed. A retry
     /// replaces the entry, so a file is never counted twice.
     outcomes: HashMap<String, (u64, bool)>,
+    /// The attempt each file is on. A retried file can have two writes in
+    /// flight at once, and the older result may reach the loop last: only the
+    /// latest attempt is allowed to set the outcome.
+    attempts: HashMap<String, u32>,
     /// Files of this session being written right now: the summary waits for
     /// their per-file outcome.
     in_flight: usize,
@@ -84,6 +88,7 @@ enum ServeEvent {
     FileResult {
         session_id: String,
         file_id: String,
+        attempt: u32,
         name: String,
         size: u64,
         result: Result<(), String>,
@@ -128,9 +133,8 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
             storage.destination.display()
         )
     })?;
-    let identity = storage.identity.clone();
+    let mut identity = storage.identity.as_ref().clone();
     let policy = acceptance_policy(&options);
-
     let (server_tx, mut server_rx) = mpsc::channel::<ServerEventV2>(16);
     let (server_stop_tx, server_stop_rx) = oneshot::channel::<()>();
     // The web pages are opened in a browser, which cannot present a client
@@ -162,6 +166,9 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
         )
         .await?,
     );
+    // `--port 0` binds an ephemeral port: what is announced and printed has to
+    // be the bound one, or peers dial a port nobody listens on.
+    identity.port = server.port();
 
     let mut discovery = start_discovery(
         &identity,
@@ -245,7 +252,6 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                             (false, Policy::Ask) => {
                                 let choices = choices_tx.clone();
                                 let prompt_alias = alias.clone();
-                                let preview = text.clone();
                                 pending.insert(
                                     session_id.clone(),
                                     Pending::Message {
@@ -255,7 +261,7 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                                     },
                                 );
                                 tokio::spawn(async move {
-                                    let choice = ask_message(&prompt_alias, &preview).await;
+                                    let choice = ask_message(&prompt_alias).await;
                                     let _ = choices.send((session_id, choice)).await;
                                 });
                             }
@@ -403,11 +409,20 @@ pub async fn run(mut storage: Repository, options: Options) -> anyhow::Result<()
                 let ServeEvent::FileResult {
                     session_id,
                     file_id,
+                    attempt,
                     name,
                     size,
                     result,
                 } = event;
-                apply_file_result(&mut sessions, &session_id, &file_id, &name, size, result);
+                apply_file_result(
+                    &mut sessions,
+                    &session_id,
+                    &file_id,
+                    attempt,
+                    &name,
+                    size,
+                    result,
+                );
                 finish_if_done(&mut sessions, &session_id);
             }
             Some(event) = discovery.events.recv() => {
@@ -463,7 +478,7 @@ fn print_banner(storage: &Repository, server: &ServerHandle, options: &Options, 
     };
     println!("LocalSend CLI {} — receiving", env!("CARGO_PKG_VERSION"));
     println!("{:<14}{}", "Alias:", storage.identity.alias);
-    println!("{:<14}{}", "Port:", storage.identity.port);
+    println!("{:<14}{}", "Port:", server.port());
     println!("{:<14}{}", "Destination:", storage.destination.display());
     println!("{:<14}{}", "Config:", storage.dir.display());
     println!("{:<14}{}", "Fingerprint:", storage.identity.fingerprint);
@@ -560,6 +575,7 @@ fn apply_choice(
             files: files.len(),
             total_bytes,
             outcomes: HashMap::new(),
+            attempts: HashMap::new(),
             in_flight: 0,
             started: Instant::now(),
             ended: None,
@@ -591,21 +607,18 @@ fn apply_message_choice(
 }
 
 /// Asks about a message on stdin, off the runtime like [`ask`].
-async fn ask_message(alias: &str, text: &str) -> Choice {
+///
+/// The text is not shown here: a stranger's message must not be displayed
+/// before it is accepted, and the prompt is a decision aid, not a reader.
+async fn ask_message(alias: &str) -> Choice {
     let alias = alias.to_string();
-    // A prompt is a decision aid, not a reader: the preview is cut, and the
-    // accepted message is printed in full afterwards.
-    let mut preview: String = text.chars().take(500).collect();
-    if text.chars().count() > 500 {
-        preview.push_str(" ...");
-    }
-    tokio::task::spawn_blocking(move || prompt_message(&alias, &preview))
+    tokio::task::spawn_blocking(move || prompt_message(&alias))
         .await
         .unwrap_or(Choice::Decline)
 }
 
-fn prompt_message(alias: &str, preview: &str) -> Choice {
-    println!("\n{alias} wants to send a message:\n{preview}");
+fn prompt_message(alias: &str) -> Choice {
+    println!("\n{alias} wants to send a message (its text is shown only if accepted).");
     print!("Accept? y/N ");
     let _ = std::io::stdout().flush();
 
@@ -728,6 +741,8 @@ fn start_upload(
     // it can neither escape the destination directory nor collide with an
     // existing file.
     let path = util::unique_path(destination, &file.file_name);
+    let attempt = session.attempts.get(file_id).copied().unwrap_or(0) + 1;
+    session.attempts.insert(file_id.to_string(), attempt);
     session.in_flight += 1;
     println!(
         "{}: receiving {name} ({})",
@@ -755,6 +770,7 @@ fn start_upload(
             .send(ServeEvent::FileResult {
                 session_id,
                 file_id,
+                attempt,
                 name,
                 size,
                 result,
@@ -767,6 +783,7 @@ fn apply_file_result(
     sessions: &mut HashMap<String, Incoming>,
     session_id: &str,
     file_id: &str,
+    attempt: u32,
     name: &str,
     size: u64,
     result: Result<(), String>,
@@ -775,6 +792,12 @@ fn apply_file_result(
         return;
     };
     session.in_flight = session.in_flight.saturating_sub(1);
+    // A retried file can still have its older attempt reporting now. That
+    // result is stale: applying it would overwrite the newer one, so a
+    // successful retry could end up counted as a failure.
+    if session.attempts.get(file_id).copied().unwrap_or(0) != attempt {
+        return;
+    }
     match result {
         Ok(()) => {
             println!(

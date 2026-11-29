@@ -235,10 +235,13 @@ localsend-cli serve --web                        # browser upload page, plain HT
 ```
 
 An incoming request is accepted silently when the sender is a paired device (its
-certificate proves the fingerprint); otherwise `serve` asks, and `p` accepts and
-pairs. Without a terminal, requests are declined unless `--auto-accept` is given.
-A text message follows the same rule: the same decision decides whether its text
-is shown at all.
+certificate proves the fingerprint) — with or without a terminal, and without
+`--auto-accept`. Everything else is asked with `y/n/p`, where `p` accepts and
+pairs; without a terminal those requests are declined unless `--auto-accept` is
+given. A text message follows the same rule: the decision alone says whether its
+text is printed, and the prompt shows only the alias. `--web` runs the receiver
+over plain HTTP, so no sender can prove a fingerprint and the paired-device
+exception does not apply.
 
 `--web` serves the browser upload page at `/` over plain HTTP, because browsers
 cannot present a client certificate: the receiver runs without encryption while
