@@ -11,6 +11,7 @@ import 'package:localsend_app/pages/web_share_page.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_app/util/favorites.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
@@ -336,11 +337,25 @@ class _Actions extends StatelessWidget {
     }
 
     final onAccept = selectedFiles.isEmpty ? null : vm.onAccept;
+    final isTv = context.watch(tvProvider);
+    final colors = Theme.of(context).colorScheme;
+    final declineForeground = colorMode == ColorMode.yaru ? colors.onSurface : colors.onError;
+
+    WidgetStateProperty<BorderSide?>? focusOutline(Color color) {
+      if (!isTv) {
+        return null;
+      }
+      return WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.focused) ? BorderSide(color: color, width: 3) : null,
+      );
+    }
 
     return Column(
       children: [
         Focus(
-          autofocus: true,
+          // Directional traversal on TV must start from a button's bounds.
+          autofocus: !isTv,
+          canRequestFocus: !isTv,
           onKeyEvent: (node, event) {
             final keyboard = HardwareKeyboard.instance;
             if (event is! KeyDownEvent || keyboard.isControlPressed || keyboard.isShiftPressed || keyboard.isAltPressed || keyboard.isMetaPressed) {
@@ -361,11 +376,12 @@ class _Actions extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               ElevatedButton.icon(
+                autofocus: isTv,
                 style: ElevatedButton.styleFrom(
                   elevation: colorMode == ColorMode.yaru ? 0 : null,
-                  backgroundColor: colorMode == ColorMode.yaru ? Theme.of(context).colorScheme.surface : Theme.of(context).colorScheme.error,
-                  foregroundColor: colorMode == ColorMode.yaru ? Theme.of(context).colorScheme.onSurface : Theme.of(context).colorScheme.onError,
-                ),
+                  backgroundColor: colorMode == ColorMode.yaru ? colors.surface : colors.error,
+                  foregroundColor: declineForeground,
+                ).copyWith(side: focusOutline(declineForeground)),
                 onPressed: decline,
                 icon: const Icon(Icons.close),
                 label: Text(t.general.decline),
@@ -373,9 +389,9 @@ class _Actions extends StatelessWidget {
               const SizedBox(width: 20),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Theme.of(context).colorScheme.primary,
-                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                ),
+                  backgroundColor: colors.primary,
+                  foregroundColor: colors.onPrimary,
+                ).copyWith(side: focusOutline(colors.onPrimary)),
                 onPressed: onAccept,
                 icon: const Icon(Icons.check_circle),
                 label: Text(t.general.accept),
