@@ -33,6 +33,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use target::TargetSelector;
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::task::TaskTracker;
 
 /// Everything that can happen to the application.
 pub enum AppEvent {
@@ -283,6 +284,11 @@ struct App {
 
     pending: Option<PendingReceive>,
     receive: Option<ReceiveSession>,
+
+    /// The uploads being received, including those of a cancelled session that
+    /// still have to remove their incomplete file.
+    uploads: TaskTracker,
+
     send: Option<SendState>,
     overlay: Overlay,
 
@@ -356,6 +362,7 @@ async fn run_interactive(
         storage,
         pending: None,
         receive: None,
+        uploads: TaskTracker::new(),
         send: None,
         overlay: Overlay::None,
         preselected,
@@ -397,6 +404,8 @@ async fn run_interactive(
         discovery_stop_tx,
     )
     .await;
+    app.uploads.close();
+    let _ = tokio::time::timeout(Duration::from_secs(1), app.uploads.wait()).await;
     match app.exit_error.take() {
         Some(error) => Err(error),
         None => Ok(()),
