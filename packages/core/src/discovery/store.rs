@@ -411,6 +411,7 @@ impl DeviceChannel {
                 // Strip the scope of a link-local address like `fe80::1%3`.
                 let host = http.host.split('%').next().unwrap_or(&http.host);
                 match host.parse::<IpAddr>() {
+                    Ok(ip) if ip.is_loopback() => 0,
                     Ok(IpAddr::V4(_)) => 1,
                     Ok(IpAddr::V6(address)) if address.to_ipv4_mapped().is_some() => 1,
                     Ok(IpAddr::V6(address)) => {
@@ -532,7 +533,12 @@ impl DeviceStore {
         let known = devices
             .iter_mut()
             .find(|known| known.device.fingerprint == fingerprint)?;
-        if known.ignores(&channel) {
+        // A transfer may outlive a local proxy. Its late result cannot
+        // restore a loopback channel that discovery has withdrawn.
+        if (channel.http().is_some_and(|http| http.host == "127.0.0.1")
+            && !known.channels.contains_key(&channel))
+            || known.ignores(&channel)
+        {
             return Some(None);
         }
 
@@ -545,6 +551,30 @@ impl DeviceStore {
             Err(error) => Observation::Failed(error),
         };
         Some(Some(known.apply(device, observation, timestamp)))
+    }
+
+    pub(super) fn forget_channel(&self, channel: &DeviceChannel) -> Vec<DiscoveryEvent> {
+        let mut devices = self.devices.lock().unwrap();
+        let mut events = Vec::new();
+        devices.retain_mut(|known| {
+            if known.channels.remove(channel).is_none() {
+                return true;
+            }
+            let Some(replacement) = known.get_best_channel() else {
+                events.push(DiscoveryEvent::Removed {
+                    fingerprint: known.device.fingerprint.clone(),
+                });
+                return false;
+            };
+            known.device.channel = replacement.clone();
+            if known.confirmed {
+                events.push(DiscoveryEvent::Updated {
+                    device: known.device.clone(),
+                });
+            }
+            true
+        });
+        events
     }
 
     /// All confirmed devices in the order they were first observed.

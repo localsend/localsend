@@ -133,7 +133,7 @@ class _SendPageState extends State<SendPage> with Refena {
                           ),
                           const SizedBox(height: 20),
                           Hero(
-                            tag: 'device-${targetDevice.ip}',
+                            tag: 'device-${targetDevice.fingerprint}',
                             child: DeviceListTile(
                               device: targetDevice,
                               nameOverride: targetFavoriteEntry?.alias,
