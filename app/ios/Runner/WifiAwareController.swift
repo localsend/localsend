@@ -354,6 +354,7 @@ private final class WifiAwareTransport {
   }
 
   private func publishPorts() {
+    guard browser != nil else { return }
     onPortsChanged(proxies.values.compactMap(\.port).sorted())
   }
 
