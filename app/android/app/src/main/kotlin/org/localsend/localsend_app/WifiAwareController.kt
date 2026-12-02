@@ -73,6 +73,8 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
     private var port: Int? = null
     private var receiverRegistered = false
     private var generation = 0
+    private var retryEpoch: Int? = null
+    private var lastStatus: String? = null
     private var aware: WifiAwareSession? = null
     private var publisher: PublishDiscoverySession? = null
     private var subscriber: SubscribeDiscoverySession? = null
@@ -147,6 +149,7 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
     private fun start(serverPort: Int) {
         if (port == serverPort) return
         port = serverPort
+        lastStatus = null
         if (!receiverRegistered) {
             val filter = IntentFilter(WifiAwareManager.ACTION_WIFI_AWARE_STATE_CHANGED)
             if (Build.VERSION.SDK_INT >= 33) {
@@ -188,7 +191,12 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
     private fun reconnect() {
         closeSessions()
         val serverPort = port ?: return
-        val manager = manager?.takeIf { it.isAvailable } ?: return
+        val manager = manager?.takeIf { it.isAvailable }
+        if (manager == null) {
+            reportStatus("unavailable")
+            return
+        }
+        reportStatus("waiting")
         val epoch = generation
         try {
             manager.attach(object : AttachCallback() {
@@ -204,6 +212,7 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
                     } catch (e: SecurityException) {
                         Log.w(TAG, "Wi-Fi Aware access was revoked", e)
                         closeSessions()
+                        reportStatus("unavailable")
                     }
                 }
 
@@ -211,11 +220,25 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
             }, handler)
         } catch (e: SecurityException) {
             Log.w(TAG, "Wi-Fi Aware access was revoked", e)
+            reportStatus("unavailable")
         }
     }
 
     private fun retry(epoch: Int) {
+        if (generation != epoch || retryEpoch == epoch) return
+        retryEpoch = epoch
+        reportStatus("unavailable")
         handler.postDelayed({ if (generation == epoch) reconnect() }, 5000)
+    }
+
+    private fun reportStatus(status: String) {
+        if (port == null || lastStatus == status) return
+        lastStatus = status
+        channel.invokeMethod("status", status)
+    }
+
+    private fun reportReady() {
+        if (publisher != null && subscriber != null && retryEpoch != generation) reportStatus("ready")
     }
 
     @SuppressLint("MissingPermission")
@@ -225,7 +248,12 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
         val config = PublishConfig.Builder().setServiceName(SERVICE).setServiceSpecificInfo(key.toByteArray()).build()
         aware.publish(config, object : DiscoverySessionCallback() {
             override fun onPublishStarted(session: PublishDiscoverySession) {
-                if (generation == epoch) publisher = session else session.close()
+                if (generation == epoch) {
+                    publisher = session
+                    reportReady()
+                } else {
+                    session.close()
+                }
             }
 
             override fun onSessionConfigFailed() = retry(epoch)
@@ -252,7 +280,12 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
             .build()
         aware.subscribe(config, object : DiscoverySessionCallback() {
             override fun onSubscribeStarted(session: SubscribeDiscoverySession) {
-                if (generation == epoch) subscriber = session else session.close()
+                if (generation == epoch) {
+                    subscriber = session
+                    reportReady()
+                } else {
+                    session.close()
+                }
             }
 
             override fun onSessionConfigFailed() = retry(epoch)

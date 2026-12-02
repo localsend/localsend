@@ -12,13 +12,24 @@ import 'package:refena_flutter/refena_flutter.dart';
 
 final wifiAwareProvider = NotifierProvider<WifiAwareService, WifiAwareState>((ref) => WifiAwareService());
 
-enum WifiAwareState { unsupported, off, changing, on }
+enum WifiAwareState {
+  unsupported,
+  off,
+  changing,
+  waiting,
+  ready,
+  unavailable
+  ;
+
+  bool get enabled => this == waiting || this == ready || this == unavailable;
+}
 
 class WifiAwareService extends Notifier<WifiAwareState> {
   static const _channel = MethodChannel('org.localsend/wifi_aware');
   static final _logger = Logger('WifiAware');
 
   int? _port;
+  WifiAwareState _nativeStatus = WifiAwareState.waiting;
   Set<HttpChannel> _endpoints = const {};
 
   Set<HttpChannel> get endpoints => _endpoints;
@@ -51,7 +62,20 @@ class WifiAwareService extends Notifier<WifiAwareState> {
   }
 
   Future<void> _handleCall(MethodCall call) async {
-    if (call.method == 'endpoints' && _port != null) {
+    if (_port == null) {
+      return;
+    }
+
+    if (call.method == 'status') {
+      _nativeStatus = switch (call.arguments) {
+        'ready' => WifiAwareState.ready,
+        'unavailable' => WifiAwareState.unavailable,
+        _ => WifiAwareState.waiting,
+      };
+      if (state.enabled) {
+        state = _nativeStatus;
+      }
+    } else if (call.method == 'endpoints') {
       final arguments = call.arguments;
       if (arguments is! List) {
         return;
@@ -84,12 +108,13 @@ class WifiAwareService extends Notifier<WifiAwareState> {
       if (server == null || !server.https || server.port == 0) {
         return false;
       }
+      _nativeStatus = WifiAwareState.waiting;
       _port = server.port;
       if (await _channel.invokeMethod<bool>('start', {'port': server.port}) != true || _port == null) {
         _port = null;
         return false;
       }
-      state = WifiAwareState.on;
+      state = _nativeStatus;
       return true;
     } catch (error) {
       _port = null;

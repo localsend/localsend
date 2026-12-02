@@ -55,9 +55,11 @@ final class WifiAwareController {
     if #available(iOS 26.0, *), isSupported, port != 0 {
       if let current = transport as? WifiAwareTransport, current.port == port { return true }
       stop()
-      let current = WifiAwareTransport(port: port) { [weak self] ports in
-        self?.channel.invokeMethod("endpoints", arguments: ports)
-      }
+      let current = WifiAwareTransport(
+        port: port,
+        onPortsChanged: { [weak self] ports in self?.channel.invokeMethod("endpoints", arguments: ports) },
+        onStatusChanged: { [weak self] status in self?.channel.invokeMethod("status", arguments: status) }
+      )
       transport = current
       current.start()
       return true
@@ -153,6 +155,10 @@ private final class WifiAwareTransport {
     case unknown
   }
 
+  private enum SessionState {
+    case waiting, ready, unavailable
+  }
+
   private static let maxConnections = 40
   // The Rust server sees incoming Aware connections as loopback and applies
   // its total limit there. Enforce the same per-peer limit as on LAN here.
@@ -160,17 +166,35 @@ private final class WifiAwareTransport {
 
   let port: UInt16
   private let onPortsChanged: ([UInt16]) -> Void
+  private let onStatusChanged: (String) -> Void
+  private var lastStatus: String?
+  private var publishState = SessionState.waiting { didSet { publishStatus() } }
+  private var browseState = SessionState.waiting { didSet { publishStatus() } }
   private let queue = DispatchQueue(label: "org.localsend.wifi-aware")
   private var publisher: Task<Void, Never>?
   private var browser: Task<Void, Never>?
   private var visibleEndpoints = Set<WAEndpoint>()
   private var proxies = [WAEndpoint: Proxy]()
-  private var bridges = [UUID: NWConnection]()
+  private var bridges = [UUID: Task<Void, Never>]()
   private var incomingConnections = [IncomingPeer: Int]()
 
-  init(port: UInt16, onPortsChanged: @escaping ([UInt16]) -> Void) {
+  init(port: UInt16, onPortsChanged: @escaping ([UInt16]) -> Void, onStatusChanged: @escaping (String) -> Void) {
     self.port = port
     self.onPortsChanged = onPortsChanged
+    self.onStatusChanged = onStatusChanged
+  }
+
+  private func publishStatus() {
+    guard publisher != nil, browser != nil else { return }
+    let status: String
+    switch (publishState, browseState) {
+    case (.ready, .ready): status = "ready"
+    case (.unavailable, _), (_, .unavailable): status = "unavailable"
+    default: status = "waiting"
+    }
+    guard status != lastStatus else { return }
+    lastStatus = status
+    onStatusChanged(status)
   }
 
   func start() {
@@ -179,12 +203,23 @@ private final class WifiAwareTransport {
     publisher = Task {
       while !Task.isCancelled {
         do {
-          let listener = try NetworkListener(for: .wifiAware(.connecting(to: service, from: .allPairedDevices))) { TCP() }
-          try await listener.run { connection in
+          let listener = try NetworkListener(for: .wifiAware(.connecting(to: service, from: .allPairedDevices))) {
+            TCP().keepalive(idleTimeInSeconds: 30, count: 3, intervalInSeconds: 10)
+          }
+          listener.onStateUpdate { @MainActor [weak self] _, state in
+            switch state {
+            case .ready: self?.publishState = .ready
+            case .failed, .cancelled: self?.publishState = .unavailable
+            case .setup, .waiting: self?.publishState = .waiting
+            @unknown default: self?.publishState = .unavailable
+            }
+          }
+          try await listener.run { @MainActor connection in
             await self.accept(connection)
           }
         } catch {
           if !Task.isCancelled {
+            self.publishState = .unavailable
             NSLog("LocalSend Wi-Fi Aware publisher: %@", String(describing: error))
           }
         }
@@ -195,11 +230,20 @@ private final class WifiAwareTransport {
       while !Task.isCancelled {
         do {
           let browser = NetworkBrowser(for: .wifiAware(.connecting(to: .allPairedDevices, from: subscription)))
-          try await browser.run { (endpoints: [WAEndpoint]) in
+          browser.onStateUpdate { @MainActor [weak self] _, state in
+            switch state {
+            case .ready: self?.browseState = .ready
+            case .failed, .cancelled: self?.browseState = .unavailable
+            case .setup, .waiting: self?.browseState = .waiting
+            @unknown default: self?.browseState = .unavailable
+            }
+          }
+          try await browser.run { @MainActor endpoints in
             if !Task.isCancelled { self.updateProxies(endpoints) }
           }
         } catch {
           if !Task.isCancelled {
+            self.browseState = .unavailable
             NSLog("LocalSend Wi-Fi Aware browser: %@", String(describing: error))
           }
         }
@@ -207,6 +251,7 @@ private final class WifiAwareTransport {
         try? await Task.sleep(for: .seconds(5))
       }
     }
+    publishStatus()
   }
 
   func stop() {
@@ -215,7 +260,7 @@ private final class WifiAwareTransport {
     browser?.cancel()
     browser = nil
     updateProxies([])
-    for connection in bridges.values { connection.cancel() }
+    for bridge in bridges.values { bridge.cancel() }
   }
 
   private func accept(_ connection: NetworkConnection<TCP>) async {
@@ -265,7 +310,9 @@ private final class WifiAwareTransport {
             local.cancel()
             return
           }
-          let remote = NetworkConnection(to: endpoint) { TCP() }.start()
+          let remote = NetworkConnection(to: endpoint) {
+            TCP().connectionTimeout(8).keepalive(idleTimeInSeconds: 30, count: 3, intervalInSeconds: 10)
+          }
           await self.bridge(local, to: remote)
         }
       }
@@ -316,31 +363,56 @@ private final class WifiAwareTransport {
       return
     }
     let id = UUID()
-    bridges[id] = local
-    defer {
-      local.cancel()
-      bridges.removeValue(forKey: id)
+    remote.onStateUpdate { @MainActor [weak self] _, state in
+      switch state {
+      case .failed, .cancelled: self?.bridges[id]?.cancel()
+      default: break
+      }
+    }
+    local.stateUpdateHandler = { [weak self] state in
+      if case .failed = state {
+        Task { @MainActor in self?.bridges[id]?.cancel() }
+      }
     }
 
-    local.start(queue: queue)
+    let task = Task {
+      defer {
+        local.cancel()
+        self.bridges.removeValue(forKey: id)
+      }
+      guard !Task.isCancelled else { return }
+      local.start(queue: self.queue)
+      await Self.copyStreams(local: local, remote: remote)
+    }
+    bridges[id] = task
+    await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
+    }
+  }
+
+  private nonisolated static func copyStreams(local: NWConnection, remote: NetworkConnection<TCP>) async {
     await withTaskCancellationHandler {
       await withThrowingTaskGroup(of: Void.self) { group in
         group.addTask {
-          while !Task.isCancelled {
-            let message = try await remote.receive(atLeast: 1, atMost: 64 * 1024)
-            let ended = message.content.isEmpty
-            try await Self.send(message.content, final: ended, on: local)
-            if ended { return }
+          while true {
+            try Task.checkCancellation()
+            let (data, metadata) = try await remote.receive(atLeast: 1, atMost: 64 * 1024)
+            try await send(data, final: metadata.endOfStream, on: local)
+            if metadata.endOfStream { return }
           }
         }
         group.addTask {
-          while !Task.isCancelled {
-            let (data, ended) = try await Self.receive(on: local)
+          while true {
+            try Task.checkCancellation()
+            let (data, ended) = try await receive(on: local)
             try await remote.send(data, endOfStream: ended)
             if ended { return }
           }
         }
         do {
+          // Drain the other direction after a graceful half-close.
           while let _ = try await group.next() {}
         } catch {
           local.cancel()

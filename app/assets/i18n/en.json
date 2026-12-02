@@ -44,6 +44,8 @@
     "title": "Wi-Fi Aware",
     "description": "Connect without joining the same Wi-Fi network. Enable Wi-Fi Aware on two Android devices or on two iPhones or iPads.",
     "requiresEncryption": "Start the LocalSend server with encryption enabled to use Wi-Fi Aware.",
+    "waiting": "Waiting for Wi-Fi Aware to become ready.",
+    "retrying": "Wi-Fi Aware is temporarily unavailable. Check that Wi-Fi is on.",
     "startFailed": "Wi-Fi Aware is unavailable. Check that Wi-Fi is on and LocalSend has permission to find nearby devices.",
     "pair": "Pair devices",
     "pairingInstructions": "On the receiving device, choose Make this device discoverable. On the sending device, choose Find a device.",

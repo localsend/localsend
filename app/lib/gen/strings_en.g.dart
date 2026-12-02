@@ -216,6 +216,12 @@ class Translations$wifiAware$en {
   /// en: 'Start the LocalSend server with encryption enabled to use Wi-Fi Aware.'
   String get requiresEncryption => 'Start the LocalSend server with encryption enabled to use Wi-Fi Aware.';
 
+  /// en: 'Waiting for Wi-Fi Aware to become ready.'
+  String get waiting => 'Waiting for Wi-Fi Aware to become ready.';
+
+  /// en: 'Wi-Fi Aware is temporarily unavailable. Check that Wi-Fi is on.'
+  String get retrying => 'Wi-Fi Aware is temporarily unavailable. Check that Wi-Fi is on.';
+
   /// en: 'Wi-Fi Aware is unavailable. Check that Wi-Fi is on and LocalSend has permission to find nearby devices.'
   String get startFailed => 'Wi-Fi Aware is unavailable. Check that Wi-Fi is on and LocalSend has permission to find nearby devices.';
 

@@ -17,7 +17,7 @@ class WifiAwareButton extends StatelessWidget {
     }
 
     final label = t.wifiAware.title;
-    final icon = Icon(state == WifiAwareState.on ? Icons.wifi_tethering : Icons.wifi_tethering_off);
+    final icon = Icon(state.enabled ? Icons.wifi_tethering : Icons.wifi_tethering_off);
     return OutlinedButton.icon(
       onPressed: () async => showDialog<void>(context: context, builder: (_) => const _WifiAwareDialog()),
       icon: icon,
@@ -51,7 +51,7 @@ class _WifiAwareDialogState extends State<_WifiAwareDialog> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(t.wifiAware.title),
-            value: state == WifiAwareState.on,
+            value: state.enabled,
             onChanged: serverReady && state != WifiAwareState.changing
                 ? (enabled) async {
                     if (enabled) {
@@ -60,13 +60,16 @@ class _WifiAwareDialogState extends State<_WifiAwareDialog> {
                         setState(() => _failed = !started);
                       }
                     } else {
+                      setState(() => _failed = false);
                       await service.disable();
                     }
                   }
                 : null,
           ),
+          if (state == WifiAwareState.waiting) Text(t.wifiAware.waiting),
+          if (state == WifiAwareState.unavailable) Text(t.wifiAware.retrying),
           if (_failed) Text(t.wifiAware.startFailed, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          if (Platform.isIOS && state == WifiAwareState.on)
+          if (Platform.isIOS && state.enabled)
             TextButton(
               onPressed: () async {
                 final paired = await service.pair();
