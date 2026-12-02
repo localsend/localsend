@@ -54,7 +54,7 @@ static const guint kRenderCheckSeconds = 3;
 
 // Returns the directory next to the executable in portable mode (settings.json
 // next to the executable, see shared_preferences_portable.dart), otherwise the
-// app's data directory (~/.local/share/org.localsend.localsend_app).
+// same app data directory as path_provider_linux.
 static gchar* get_state_dir() {
   g_autofree gchar* exe = g_file_read_link("/proc/self/exe", nullptr);
   if (exe != nullptr) {
@@ -66,7 +66,25 @@ static gchar* get_state_dir() {
     }
     g_free(exe_dir);
   }
-  return g_build_filename(g_get_user_data_dir(), APPLICATION_ID, nullptr);
+
+  const gchar* data_home = g_get_user_data_dir();
+  g_autofree gchar* app_dir =
+      g_build_filename(data_home, APPLICATION_ID, nullptr);
+  if (exe != nullptr && !g_file_test(app_dir, G_FILE_TEST_IS_DIR)) {
+    // Use the existing legacy directory before the render check can create
+    // the app-ID directory and hide the legacy settings from Flutter.
+    g_autofree gchar* exe_name = g_path_get_basename(exe);
+    gchar* extension = strrchr(exe_name, '.');
+    if (extension != nullptr && extension != exe_name) {
+      *extension = '\0';
+    }
+    g_autofree gchar* legacy_dir =
+        g_build_filename(data_home, exe_name, nullptr);
+    if (g_file_test(legacy_dir, G_FILE_TEST_IS_DIR)) {
+      return g_steal_pointer(&legacy_dir);
+    }
+  }
+  return g_steal_pointer(&app_dir);
 }
 
 static bool state_file_exists(MyApplication* self, const char* name) {
