@@ -171,15 +171,26 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                       return;
                     }
 
+                    // Discovery may have refreshed this favorite's address while
+                    // the dialog was open. Build the update from the live stored
+                    // record so an alias-only edit does not revert a freshly
+                    // discovered address, and only overwrite ip/port when the
+                    // user actually edited them.
+                    final currentFavorite = ref.read(favoritesProvider).where((e) => e.id == existingFavorite.id).firstOrNull ?? existingFavorite;
+                    final userEditedAddress = _ipController.text != existingFavorite.ip || port != existingFavorite.port;
+
                     await ref
                         .redux(favoritesProvider)
                         .dispatchAsync(
                           UpdateFavoriteAction(
-                            existingFavorite.copyWith(
-                              ip: _ipController.text,
-                              port: port,
+                            currentFavorite.copyWith(
                               alias: trimmedNewAlias,
-                              customAlias: existingFavorite.customAlias || trimmedNewAlias != existingFavorite.alias,
+                              customAlias: currentFavorite.customAlias || trimmedNewAlias != currentFavorite.alias,
+                              ip: userEditedAddress ? _ipController.text : currentFavorite.ip,
+                              port: userEditedAddress ? port : currentFavorite.port,
+                              // Once the user types an address by hand, discovery must not
+                              // overwrite it (e.g. for a peer reached over a pinned route/VPN).
+                              customIp: currentFavorite.customIp || userEditedAddress,
                             ),
                           ),
                         );
@@ -207,6 +218,12 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                           );
 
                       final name = _aliasController.text.trim();
+                      // Pin the address only when the user changed it from the
+                      // prefilled observed address (or typed it from scratch),
+                      // so a favorite that was just discovered still auto-refreshes
+                      // its ip/port on later rediscovery.
+                      final prefilled = widget.prefilledDevice;
+                      final customIp = prefilled == null || _ipController.text != prefilled.ip || port != prefilled.port;
 
                       await ref
                           .redux(favoritesProvider)
@@ -217,6 +234,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                                 ip: _ipController.text,
                                 port: port,
                                 alias: name.isEmpty ? response.body.alias : name,
+                                customIp: customIp,
                               ),
                             ),
                           );
