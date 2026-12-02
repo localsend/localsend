@@ -16,6 +16,7 @@ class DeviceListTile extends StatelessWidget {
   final String? info;
   final double? progress;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final VoidCallback? onDetailsTap;
 
   const DeviceListTile({
@@ -25,6 +26,7 @@ class DeviceListTile extends StatelessWidget {
     this.info,
     this.progress,
     this.onTap,
+    this.onLongPress,
     this.onDetailsTap,
   });
 
@@ -83,6 +85,7 @@ class DeviceListTile extends StatelessWidget {
         ],
       ),
       onTap: onTap,
+      onLongPress: onLongPress,
     );
   }
 }

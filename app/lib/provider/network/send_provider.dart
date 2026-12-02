@@ -247,20 +247,50 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     );
 
     rust_http.PrepareUploadResult? response;
-    bool invalidPin;
+    // Repeats the preparation loop: on a wrong PIN (ask again) or when the
+    // dialed address was unreachable and a fallback channel exists.
+    bool retry;
     bool pinFirstAttempt = true;
 
     String? pin;
     final prepareUploadCancelToken = rust_cancel.createCancellationToken();
     _prepareUploadCancelTokens[sessionId] = prepareUploadCancelToken;
+
+    // The device may be reachable on more than one address (e.g. Wi-Fi + LAN).
+    // If the dialed address is unreachable, fall through to the next channel of
+    // the same device before giving up. The client is pinned to the device
+    // fingerprint, so dialing another address of the same device is safe.
+    var dialTarget = target;
+    final triedAddresses = <String>{};
+    HttpChannel? nextFallbackChannel() {
+      for (final channel in target.channels.whereType<HttpChannel>()) {
+        if (channel.outbound == ChannelOutbound.failed) {
+          continue;
+        }
+        // An HTTPS target must not fall back to a plain-HTTP channel: the
+        // pinned client only verifies the peer certificate during a TLS
+        // handshake, so a downgrade would send the request (metadata, PIN and
+        // later the files) to an unauthenticated address.
+        if (target.https && !channel.https) {
+          continue;
+        }
+        final address = '${channel.host}:${channel.port}';
+        if (triedAddresses.contains(address) || (channel.host == dialTarget.ip && channel.port == dialTarget.port)) {
+          continue;
+        }
+        return channel;
+      }
+      return null;
+    }
+
     try {
       do {
-        invalidPin = false;
+        retry = false;
         try {
           response = await client.prepareUpload(
-            protocol: target.getProtocolType(),
-            ip: target.ip!,
-            port: target.port,
+            protocol: dialTarget.getProtocolType(),
+            ip: dialTarget.ip!,
+            port: dialTarget.port,
             payload: requestDto,
             // The peer is already verified during the TLS handshake by the
             // fingerprint the client is pinned to.
@@ -270,13 +300,13 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           );
           // Every answered request is reported: a failure observed in the
           // meantime (e.g. while the PIN dialog was open) must be overwritten.
-          _reportOutbound(target);
+          _reportOutbound(dialTarget);
         } on rust_http.RsHttpClientError_StatusCode catch (e) {
           // Declined, busy, wrong PIN, ...: the peer answered, so it was reached.
-          _reportOutbound(target);
+          _reportOutbound(dialTarget);
           switch (e.status) {
             case 401:
-              invalidPin = true;
+              retry = true;
 
               // wait until animation is finished
               await sleepAsync(500);
@@ -348,10 +378,21 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           if (e is rust_http.RsHttpClientError_Unreachable) {
             // Only a request without any response says that the address
             // cannot be dialed; a canceled request does not.
-            _reportOutbound(target, error: e.field0);
+            _reportOutbound(dialTarget, error: e.field0);
+            triedAddresses.add('${dialTarget.ip}:${dialTarget.port}');
+            final fallback = nextFallbackChannel();
+            if (fallback != null) {
+              _logger.info(
+                '${target.alias} unreachable at ${dialTarget.ip}:${dialTarget.port}, '
+                'falling back to ${fallback.host}:${fallback.port}',
+              );
+              dialTarget = target.copyWith(ip: fallback.host, port: fallback.port, https: fallback.https);
+              retry = true;
+              continue;
+            }
           } else if (e is rust_http.RsHttpClientError_Reqwest) {
             // The peer answered, its response just could not be read.
-            _reportOutbound(target);
+            _reportOutbound(dialTarget);
           }
           state = state.updateSession(
             sessionId: sessionId,
@@ -362,7 +403,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           );
           return;
         }
-      } while (invalidPin);
+      } while (retry);
     } finally {
       _prepareUploadCancelTokens.remove(sessionId);
     }
@@ -376,9 +417,18 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       // so the session the receiver just created must be canceled as well.
       final remoteSessionId = response.response?.sessionId;
       if (remoteSessionId != null) {
-        unawaited(_notifyReceiverCancel(target, remoteSessionId));
+        unawaited(_notifyReceiverCancel(dialTarget, remoteSessionId));
       }
       return;
+    }
+
+    // If we fell back to another address, remember it so the file upload and
+    // later cancel requests use the address that actually answered.
+    if (dialTarget != target) {
+      state = state.updateSession(
+        sessionId: sessionId,
+        state: (s) => s?.copyWith(target: dialTarget),
+      );
     }
 
     final Map<String, String> fileMap;
