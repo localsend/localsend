@@ -144,9 +144,15 @@ struct DiscoveryState {
     /// running for, see [`dial_back`].
     dialing_back: std::sync::Mutex<HashSet<(String, DeviceChannel)>>,
 
-    /// Number of confirmations in this run, on which
-    /// [`DiscoveryHandle::discover_staged`] decides whether to escalate.
-    confirmations: AtomicU64,
+    /// Number of requests of this device that were answered in this run, on
+    /// which [`DiscoveryHandle::discover_staged`] decides whether to escalate.
+    ///
+    /// Only the outbound direction counts. A peer that reaches this device
+    /// says nothing about the way back: behind a NAT, a VPN or a VPN exit node
+    /// the source address of its request can be another device (e.g. the
+    /// router), so scanning the local subnets may still be the only way to
+    /// find the address the peer is actually reachable at.
+    dial_confirmations: AtomicU64,
 }
 
 impl DiscoveryState {
@@ -217,8 +223,8 @@ impl DiscoveryState {
         observation: Observation,
         announcement: Option<Announcement>,
     ) -> (bool, StatefulDevice) {
-        if !matches!(observation, Observation::Failed(_)) {
-            self.confirmations.fetch_add(1, Ordering::Relaxed);
+        if matches!(observation, Observation::Reached) {
+            self.dial_confirmations.fetch_add(1, Ordering::Relaxed);
         }
         let (event, merged) =
             self.store
@@ -339,9 +345,13 @@ impl DiscoveryHandle {
     /// falls back to scanning the `/24` subnets of the local interface
     /// addresses `interface_ips`, for networks that do not carry multicast.
     ///
-    /// The fallback only runs when nothing was confirmed until `grace` after
-    /// the known channels have been probed: any confirmation — a new device
-    /// or a known one — proves that the cheap stages work on this network.
+    /// The fallback only runs when no request sent by this device was answered
+    /// until `grace` after the known channels have been probed: an answered
+    /// request — to a new device or to a known one — proves that the cheap
+    /// stages work on this network. Being reached by a peer does not count:
+    /// the source address of its request may be a NAT, a VPN or a VPN exit node
+    /// rather than the peer, so the scan may still be needed to find the
+    /// address that can be dialed.
     ///
     /// The found devices are put into the store (and emitted) as they answer;
     /// returns once every stage has finished, including the whole
@@ -354,12 +364,12 @@ impl DiscoveryHandle {
         protocol: ProtocolType,
         grace: Duration,
     ) -> Result<(), ClientError> {
-        let confirmations = self.state.confirmations.load(Ordering::Relaxed);
+        let confirmations = self.state.dial_confirmations.load(Ordering::Relaxed);
         let escalate = async {
             self.discover_known_http_channels(known_channels).await?;
             tokio::time::sleep(grace).await;
 
-            if self.state.confirmations.load(Ordering::Relaxed) == confirmations {
+            if self.state.dial_confirmations.load(Ordering::Relaxed) == confirmations {
                 futures_util::future::try_join_all(
                     interface_ips
                         .into_iter()
@@ -576,7 +586,7 @@ pub async fn start(config: DiscoveryConfig, stop_rx: oneshot::Receiver<()>) -> D
         answering: AtomicBool::new(true),
         scanning: std::sync::Mutex::new(HashSet::new()),
         dialing_back: std::sync::Mutex::new(HashSet::new()),
-        confirmations: AtomicU64::new(0),
+        dial_confirmations: AtomicU64::new(0),
     });
 
     // Ends once discovery is stopped: the multicast side then drops its
@@ -723,13 +733,18 @@ async fn dial(
                 device.alias,
             );
             if !err.is_unreachable() {
-                // The device answered, just not with its registration.
-                // A device dialed back already confirmed itself with its
-                // request, so the answer shows the channel works outbound.
-                // An announcing device stays unconfirmed: nothing it
+                // Something at the address answered, but not with a
+                // registration. That answer does not identify the peer — a
+                // router, a captive portal or a NAT that rewrote the source of
+                // the dial-back (a VPN exit node, for example) may have sent it
+                // — so it must not mark the channel as reachable: doing so
+                // would promote that address over the peer's real one.
+                // The channel a peer reached us from therefore becomes
+                // `Failed`, which ranks it last and stops the dial-back
+                // retries. An announcing device stays unconfirmed: nothing it
                 // claimed is verified.
                 if announcement.is_none() {
-                    state.observed(device, Observation::Reached, None);
+                    state.observed(device, Observation::Failed(error), None);
                 }
                 return;
             }
