@@ -88,6 +88,8 @@ pub struct DiscoveryConfig {
 /// kept in [`StatefulDevice::channels`].
 #[derive(Clone, Debug)]
 pub enum DiscoveryEvent {
+    /// The last channel for a device was withdrawn.
+    Removed { fingerprint: String },
     /// A device was confirmed over one of its channels for the first time
     /// in this run.
     Discovered {
@@ -166,12 +168,12 @@ impl DiscoveryState {
     /// A client accepting any valid certificate, for peers whose fingerprint
     /// is not known before they answer. The fingerprint is then read off the
     /// handshake and pinned by connections that transfer data.
-    fn unpinned_client(&self) -> Result<LsHttpClientV2, ClientError> {
+    fn unpinned_client(&self, timeout: Duration) -> Result<LsHttpClientV2, ClientError> {
         LsHttpClientV2::try_new(
             &self.identity.private_key_pem,
             &self.identity.cert_pem,
             None,
-            Some(self.timeout),
+            Some(timeout),
         )
     }
 
@@ -300,8 +302,33 @@ impl DiscoveryHandle {
         port: u16,
         protocol: ProtocolType,
     ) -> Result<Option<StatefulDevice>, ClientError> {
-        let client = self.state.unpinned_client()?;
+        self.discover_with_timeout(host, port, protocol, self.state.timeout)
+            .await
+    }
+
+    /// Discovers a device on a transport that needs more time to connect.
+    pub async fn discover_with_timeout(
+        &self,
+        host: &str,
+        port: u16,
+        protocol: ProtocolType,
+        timeout: Duration,
+    ) -> Result<Option<StatefulDevice>, ClientError> {
+        let client = self.state.unpinned_client(timeout)?;
         self.state.probe(&client, host, port, protocol).await
+    }
+
+    /// Withdraws a channel that its transport can no longer provide.
+    pub async fn forget_channel(&self, channel: HttpChannel) {
+        let events = self.state.store.forget_channel(&DeviceChannel::Http(channel));
+        if let Some(sender) = &self.state.event_tx {
+            // A withdrawal may be the last event a device sends.
+            for event in events {
+                if sender.send(event).await.is_err() {
+                    break;
+                }
+            }
+        }
     }
 
     /// Discovers devices at known addresses, e.g. the favorites, by sending
@@ -314,7 +341,7 @@ impl DiscoveryHandle {
         &self,
         channels: Vec<HttpChannel>,
     ) -> Result<Vec<StatefulDevice>, ClientError> {
-        let client = self.state.unpinned_client()?;
+        let client = self.state.unpinned_client(self.state.timeout)?;
 
         let state = &self.state;
         let client = &client;
@@ -394,7 +421,7 @@ impl DiscoveryHandle {
             interface_ip,
         };
 
-        let client = self.state.unpinned_client()?;
+        let client = self.state.unpinned_client(self.state.timeout)?;
         let base = interface_ip.octets();
 
         let state = &self.state;
