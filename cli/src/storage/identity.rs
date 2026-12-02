@@ -14,6 +14,7 @@ use std::path::Path;
 /// fingerprint identifies the device. The certificate is persisted as
 /// `identity.pem` so the fingerprint — and thereby pairings, on both
 /// sides — survives restarts.
+#[derive(Clone)]
 pub struct Identity {
     pub alias: String,
     pub port: u16,
@@ -128,7 +129,10 @@ impl Identity {
         }
     }
 
-    pub fn multicast_device(&self) -> MulticastDevice {
+    /// The device a peer learns from an announcement. `protocol` is the one
+    /// peers can actually dial: HTTPS normally, HTTP while the web pages are
+    /// served unencrypted.
+    pub fn multicast_device(&self, protocol: ProtocolType) -> MulticastDevice {
         MulticastDevice {
             alias: self.alias.clone(),
             version: PROTOCOL_VERSION_V2.to_string(),
@@ -136,7 +140,7 @@ impl Identity {
             device_type: Some(DeviceType::Headless),
             fingerprint: self.fingerprint.clone(),
             port: self.port,
-            protocol: ProtocolType::Https,
+            protocol,
             download: false,
         }
     }

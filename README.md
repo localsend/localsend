@@ -223,6 +223,60 @@ Directories are collected recursively. Their selected root names and nested path
 are preserved on the receiver. Empty directories are not sent because LocalSend
 transfers file entries rather than directory entries.
 
+### Receiving without the UI
+
+`serve` keeps the receiver running until Ctrl+C, with the same server, save rules and
+checksum verification as the interactive mode:
+
+```shell
+localsend-cli serve                              # asks y/n/p before accepting
+localsend-cli --pin 1234 serve --auto-accept     # unattended, PIN-protected
+localsend-cli serve --web                        # browser upload page, plain HTTP
+```
+
+An incoming request is accepted silently when the sender is a paired device (its
+certificate proves the fingerprint) — with or without a terminal, and without
+`--auto-accept`. Everything else is asked with `y/n/p`, where `p` accepts and
+pairs; without a terminal those requests are declined unless `--auto-accept` is
+given. A text message follows the same rule: the decision alone says whether its
+text is printed, and the prompt shows only the alias. `--web` runs the receiver
+over plain HTTP, so no sender can prove a fingerprint and the paired-device
+exception does not apply.
+
+`--web` serves the browser upload page at `/` over plain HTTP, because browsers
+cannot present a client certificate: the receiver runs without encryption while
+that page is offered, like the app does for "share via link".
+
+### Discovering devices
+
+`scan` announces once, listens for the reply and probes the paired addresses and the
+local subnets, so it also works where multicast is filtered:
+
+```shell
+localsend-cli scan                   # a table, printed after 5 seconds
+localsend-cli scan -t 15 --json      # the same as JSON, for scripts
+localsend-cli scan --ip 10.0.0.9     # one address, e.g. across subnets
+```
+
+The JSON output is a flat array of `{ alias, version, deviceModel, deviceType,
+fingerprint, host, port, protocol, confirmed }`. Progress lines go to stderr, so
+stdout stays parseable.
+
+### Configuration and diagnostics
+
+The settings live in `config.toml` in the CLI's config directory (`info` prints the
+path); flags and `LOCALSEND_*` environment variables take precedence.
+
+```shell
+localsend-cli info
+localsend-cli config                                  # show the file and the settings in effect
+localsend-cli config --set alias=Desk --set destination=~/Downloads
+localsend-cli troubleshoot                            # port, addresses, multicast, firewall hints
+```
+
+`--pin` also applies to `send`: it is the PIN of the receiver. It is a global
+flag, so it is accepted before or after the subcommand.
+
 ## Contributing
 
 We welcome contributions from anyone interested in helping improve LocalSend. If you'd like to contribute, there are a few ways to get involved:
