@@ -13,7 +13,7 @@
 
 [Homepage][homepage] • [Discord][discord] • [GitHub][github] • [Codeberg][codeberg]
 
-[English (Default)](README.md) • [中文](/support/readme/README_ZH.md)
+[English (Default)](README.md) • [中文](/support/readme/README_ZH.md) • [日本語](/support/readme/README_JA.md)
 
 [homepage]: https://localsend.org
 [discord]: https://discord.gg/GSRWmQNP87
