@@ -113,12 +113,19 @@ class RemoveTransportEndpointsAction extends ReduxAction<NearbyDevicesService, N
 
 /// Clears LAN results for a fresh scan. Direct connections have a separate lifetime.
 class ClearFoundDevicesAction extends ReduxAction<NearbyDevicesService, NearbyDevicesState> {
+  final Set<HttpChannel> transportEndpoints;
+
+  ClearFoundDevicesAction({this.transportEndpoints = const {}});
+
   @override
   NearbyDevicesState reduce() {
     return state.copyWith(
       devices: {
         for (final entry in state.devices.entries)
-          if (entry.value.channels.whereType<HttpChannel>().any((channel) => channel.host == '127.0.0.1')) entry.key: entry.value,
+          if (entry.value.channels.whereType<HttpChannel>().any(
+            (channel) => transportEndpoints.contains(HttpChannel(host: channel.host, port: channel.port, https: channel.https)),
+          ))
+            entry.key: entry.value,
       },
     );
   }

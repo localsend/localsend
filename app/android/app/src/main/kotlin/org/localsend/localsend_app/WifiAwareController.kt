@@ -36,6 +36,7 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.ByteBuffer
 import java.security.SecureRandom
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
@@ -48,8 +49,10 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
         private const val SERVICE = "localsend-aware-v1"
         private const val TAG = "LocalSendWifiAware"
         private const val MAX_PATHS_PER_ROLE = 8
-        private val CONNECT = byteArrayOf(1)
-        private val READY = byteArrayOf(2)
+        private const val MAX_DISCOVERED_PEERS = 32
+        private const val CONNECT: Byte = 1
+        private const val READY: Byte = 2
+        private val serviceKeyPattern = Regex("[0-9a-f]{32}")
     }
 
     private val channel = MethodChannel(messenger, "org.localsend/wifi_aware")
@@ -75,7 +78,7 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
     private var subscriber: SubscribeDiscoverySession? = null
     private val outgoing = mutableMapOf<PeerHandle, Path>()
     private val incoming = mutableMapOf<PeerHandle, Path>()
-    private val advertisedKeys = mutableMapOf<PeerHandle, String>()
+    private val advertisedKeys = linkedMapOf<PeerHandle, String>()
     private val pending = mutableMapOf<PeerHandle, Int>()
     private var nextMessage = 0
     private val socketSlots = Semaphore(40)
@@ -195,8 +198,13 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
                         return
                     }
                     aware = session
-                    publish(session, serverPort, epoch)
-                    subscribe(session, epoch)
+                    try {
+                        publish(session, serverPort, epoch)
+                        subscribe(session, epoch)
+                    } catch (e: SecurityException) {
+                        Log.w(TAG, "Wi-Fi Aware access was revoked", e)
+                        closeSessions()
+                    }
                 }
 
                 override fun onAttachFailed() = retry(epoch)
@@ -224,13 +232,14 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
             override fun onSessionTerminated() = retry(epoch)
 
             override fun onMessageReceived(peer: PeerHandle, message: ByteArray) {
-                if (generation != epoch || !message.contentEquals(CONNECT)) return
+                if (generation != epoch) return
+                val requestId = decodeMessage(message, CONNECT) ?: return
                 val session = publisher ?: return
                 if (peer !in incoming) {
                     if (incoming.size >= MAX_PATHS_PER_ROLE) return
                     if (!requestPath(incoming, session, peer, key, serverPort)) return
                 }
-                session.sendMessage(peer, nextMessage++, READY)
+                session.sendMessage(peer, nextMessage++, encodeMessage(READY, requestId))
             }
         }, handler)
     }
@@ -250,11 +259,11 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
             override fun onSessionTerminated() = retry(epoch)
 
             override fun onServiceDiscovered(peer: PeerHandle, info: ByteArray, matchFilter: List<ByteArray>) {
-                if (generation != epoch || info.size != 32 || (peer !in advertisedKeys && advertisedKeys.size >= 32)) return
+                if (generation != epoch || info.size != 32) return
                 val key = info.toString(Charsets.US_ASCII)
-                if (!key.matches(Regex("[0-9a-f]{32}"))) return
-                advertisedKeys[peer] = key
-                connect(peer)
+                if (!serviceKeyPattern.matches(key)) return
+                rememberPeer(peer, key)
+                fillPathSlots()
             }
 
             override fun onServiceLost(peer: PeerHandle, reason: Int) {
@@ -263,18 +272,39 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
                 pending.remove(peer)
                 // A live data path can outlast discovery. onLost owns its lifetime.
                 if (outgoing[peer]?.proxy == null) outgoing.remove(peer)?.close()
+                fillPathSlots()
             }
 
             override fun onMessageReceived(peer: PeerHandle, message: ByteArray) {
-                if (generation != epoch || !message.contentEquals(READY) || pending.remove(peer) == null) return
+                if (generation != epoch) return
+                val requestId = decodeMessage(message, READY) ?: return
+                if (pending[peer] != requestId) return
+                pending.remove(peer)
                 val key = advertisedKeys[peer] ?: return
                 val session = subscriber ?: return
-                if (outgoing.size < MAX_PATHS_PER_ROLE && !requestPath(outgoing, session, peer, key, null)) {
+                if (!requestPath(outgoing, session, peer, key, null)) {
                     retryPeer(peer, epoch)
                 }
             }
         }, handler)
     }
+
+    private fun rememberPeer(peer: PeerHandle, key: String) {
+        val previous = advertisedKeys[peer]
+        if (previous == null && advertisedKeys.size >= MAX_DISCOVERED_PEERS) {
+            // API 29 and 30 never report service loss. Old candidates must
+            // not block discovery of new peers on those versions.
+            val evicted = advertisedKeys.keys.firstOrNull { it !in outgoing && it !in pending } ?: return
+            advertisedKeys.remove(evicted)
+        } else if (previous != null && previous != key) {
+            pending.remove(peer)
+            outgoing.remove(peer)?.close()
+            publishEndpoints()
+        }
+        advertisedKeys[peer] = key
+    }
+
+    private fun fillPathSlots() = advertisedKeys.keys.forEach(::connect)
 
     private fun connect(peer: PeerHandle) {
         val session = subscriber ?: return
@@ -283,22 +313,18 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
         val messageId = nextMessage++
         pending[peer] = messageId
         val epoch = generation
-        session.sendMessage(peer, messageId, CONNECT)
+        session.sendMessage(peer, messageId, encodeMessage(CONNECT, messageId))
         handler.postDelayed({
             if (generation == epoch && pending[peer] == messageId) {
                 pending.remove(peer)
-                connect(peer)
+                retryPeer(peer, epoch)
             }
         }, 5000)
     }
 
     private fun retryPeer(peer: PeerHandle, epoch: Int) {
-        handler.postDelayed({
-            if (generation == epoch) {
-                connect(peer)
-                advertisedKeys.keys.forEach(::connect)
-            }
-        }, 5000)
+        advertisedKeys.remove(peer)?.let { advertisedKeys[peer] = it }
+        handler.postDelayed({ if (generation == epoch) fillPathSlots() }, 1000)
     }
 
     @SuppressLint("MissingPermission")
@@ -363,6 +389,14 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
             proxy?.close()
             runCatching { connectivity.unregisterNetworkCallback(this) }
         }
+    }
+
+    private fun encodeMessage(kind: Byte, requestId: Int): ByteArray =
+        ByteBuffer.allocate(1 + Int.SIZE_BYTES).put(kind).putInt(requestId).array()
+
+    private fun decodeMessage(message: ByteArray, kind: Byte): Int? {
+        if (message.size != 1 + Int.SIZE_BYTES || message[0] != kind) return null
+        return ByteBuffer.wrap(message, 1, Int.SIZE_BYTES).int
     }
 
     private fun publishEndpoints() {

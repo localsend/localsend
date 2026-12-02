@@ -19,6 +19,9 @@ class WifiAwareService extends Notifier<WifiAwareState> {
   static final _logger = Logger('WifiAware');
 
   int? _port;
+  Set<HttpChannel> _endpoints = const {};
+
+  Set<HttpChannel> get endpoints => _endpoints;
 
   @override
   WifiAwareState init() {
@@ -49,7 +52,11 @@ class WifiAwareService extends Notifier<WifiAwareState> {
 
   Future<void> _handleCall(MethodCall call) async {
     if (call.method == 'endpoints' && _port != null) {
-      final ports = (call.arguments as List).whereType<int>().where((port) => port > 0 && port <= 65535);
+      final arguments = call.arguments;
+      if (arguments is! List) {
+        return;
+      }
+      final ports = arguments.whereType<int>().where((port) => port > 0 && port <= 65535);
       _setEndpoints({
         for (final port in ports) HttpChannel(host: '127.0.0.1', port: port, https: true),
       });
@@ -57,7 +64,8 @@ class WifiAwareService extends Notifier<WifiAwareState> {
   }
 
   void _setEndpoints(Set<HttpChannel> endpoints) {
-    ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryEndpointsAction(endpoints));
+    _endpoints = Set.unmodifiable(endpoints);
+    ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryEndpointsAction(_endpoints));
   }
 
   Future<bool> enable() async {
