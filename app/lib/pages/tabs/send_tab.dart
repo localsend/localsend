@@ -12,6 +12,7 @@ import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/provider/network/wifi_aware_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/favorites.dart';
@@ -345,7 +346,9 @@ class _ScanButton extends StatelessWidget {
           reverse: true,
           child: CustomIconButton(
             onPressed: () async {
-              context.redux(nearbyDevicesProvider).dispatch(ClearFoundDevicesAction());
+              context
+                  .redux(nearbyDevicesProvider)
+                  .dispatch(ClearFoundDevicesAction(transportEndpoints: context.ref.notifier(wifiAwareProvider).endpoints));
               await context.global.dispatchAsync(StartSmartScan());
             },
             child: Icon(Icons.sync, color: iconColor),
@@ -357,7 +360,7 @@ class _ScanButton extends StatelessWidget {
     return _CircularPopupButton(
       tooltip: t.sendTab.scan,
       onSelected: (ip) async {
-        context.redux(nearbyDevicesProvider).dispatch(ClearFoundDevicesAction());
+        context.redux(nearbyDevicesProvider).dispatch(ClearFoundDevicesAction(transportEndpoints: context.ref.notifier(wifiAwareProvider).endpoints));
         await context.global.dispatchAsync(StartLegacySubnetScan(subnets: [ip]));
       },
       itemBuilder: (_) {

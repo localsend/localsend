@@ -148,6 +148,16 @@ private final class WifiAwareTransport {
     var port: UInt16?
   }
 
+  private enum IncomingPeer: Hashable {
+    case host(NWEndpoint.Host)
+    case unknown
+  }
+
+  private static let maxConnections = 40
+  // The Rust server sees incoming Aware connections as loopback and applies
+  // its total limit there. Enforce the same per-peer limit as on LAN here.
+  private static let maxIncomingConnectionsPerPeer = 8
+
   let port: UInt16
   private let onPortsChanged: ([UInt16]) -> Void
   private let queue = DispatchQueue(label: "org.localsend.wifi-aware")
@@ -156,6 +166,7 @@ private final class WifiAwareTransport {
   private var visibleEndpoints = Set<WAEndpoint>()
   private var proxies = [WAEndpoint: Proxy]()
   private var bridges = [UUID: NWConnection]()
+  private var incomingConnections = [IncomingPeer: Int]()
 
   init(port: UInt16, onPortsChanged: @escaping ([UInt16]) -> Void) {
     self.port = port
@@ -170,10 +181,7 @@ private final class WifiAwareTransport {
         do {
           let listener = try NetworkListener(for: .wifiAware(.connecting(to: service, from: .allPairedDevices))) { TCP() }
           try await listener.run { connection in
-            guard !Task.isCancelled, self.publisher != nil,
-                  let port = NWEndpoint.Port(rawValue: self.port) else { return }
-            let local = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
-            await self.bridge(local, to: connection)
+            await self.accept(connection)
           }
         } catch {
           if !Task.isCancelled {
@@ -210,6 +218,30 @@ private final class WifiAwareTransport {
     for connection in bridges.values { connection.cancel() }
   }
 
+  private func accept(_ connection: NetworkConnection<TCP>) async {
+    guard !Task.isCancelled, publisher != nil, bridges.count < Self.maxConnections,
+          let localPort = NWEndpoint.Port(rawValue: port) else { return }
+
+    let peer: IncomingPeer
+    if case let .hostPort(host, _)? = connection.remoteEndpoint {
+      peer = .host(host)
+    } else {
+      peer = .unknown
+    }
+    let count = incomingConnections[peer, default: 0]
+    guard count < Self.maxIncomingConnectionsPerPeer else { return }
+    incomingConnections[peer] = count + 1
+    defer {
+      if let remaining = incomingConnections[peer], remaining > 1 {
+        incomingConnections[peer] = remaining - 1
+      } else {
+        incomingConnections.removeValue(forKey: peer)
+      }
+    }
+    let local = NWConnection(host: "127.0.0.1", port: localPort, using: .tcp)
+    await bridge(local, to: connection)
+  }
+
   private func updateProxies(_ endpoints: [WAEndpoint]) {
     visibleEndpoints = Set(endpoints.prefix(16))
     for endpoint in Array(proxies.keys) where !visibleEndpoints.contains(endpoint) {
@@ -229,7 +261,7 @@ private final class WifiAwareTransport {
       listener.newConnectionHandler = { [weak self, weak listener] local in
         Task { @MainActor in
           guard let self, let listener, self.proxies[endpoint]?.listener === listener,
-                self.bridges.count < 40 else {
+                self.bridges.count < Self.maxConnections else {
             local.cancel()
             return
           }
@@ -279,7 +311,7 @@ private final class WifiAwareTransport {
   }
 
   private func bridge(_ local: NWConnection, to remote: NetworkConnection<TCP>) async {
-    guard bridges.count < 40, !Task.isCancelled else {
+    guard bridges.count < Self.maxConnections, !Task.isCancelled else {
       local.cancel()
       return
     }
