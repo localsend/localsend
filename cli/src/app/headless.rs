@@ -218,6 +218,7 @@ fn handle_discovery(
             discovery::log_unreachable(ui, unreachable, device, error);
             return;
         }
+        DiscoveryEvent::Removed { .. } => return,
         DiscoveryEvent::MulticastFailed => {
             ui.log(
                 Category::Discovery,

@@ -1,0 +1,352 @@
+import Flutter
+import UIKit
+
+#if canImport(WiFiAware) && canImport(DeviceDiscoveryUI)
+import DeviceDiscoveryUI
+import Network
+import SwiftUI
+import WiFiAware
+#endif
+
+@MainActor
+final class WifiAwareController {
+  private let channel: FlutterMethodChannel
+#if canImport(WiFiAware) && canImport(DeviceDiscoveryUI)
+  private var transport: Any?
+#endif
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "org.localsend/wifi_aware", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else {
+        result(false)
+        return
+      }
+      switch call.method {
+      case "supported", "requestAccess":
+        result(self.isSupported)
+      case "start":
+        let port = (call.arguments as? [String: Any])?["port"] as? Int
+        result(port.flatMap { UInt16(exactly: $0) }.map { self.start(port: $0) } ?? false)
+      case "stop":
+        self.stop()
+        result(nil)
+      case "pair":
+        result(self.pair(labels: call.arguments as? [String: String] ?? [:]))
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private var isSupported: Bool {
+#if canImport(WiFiAware) && canImport(DeviceDiscoveryUI)
+    if #available(iOS 26.0, *) {
+      return WACapabilities.supportedFeatures.contains(.wifiAware)
+        && WAPublishableService.allServices[WifiAwareTransport.serviceName] != nil
+        && WASubscribableService.allServices[WifiAwareTransport.serviceName] != nil
+    }
+#endif
+    return false
+  }
+
+  private func start(port: UInt16) -> Bool {
+#if canImport(WiFiAware) && canImport(DeviceDiscoveryUI)
+    if #available(iOS 26.0, *), isSupported, port != 0 {
+      if let current = transport as? WifiAwareTransport, current.port == port { return true }
+      stop()
+      let current = WifiAwareTransport(port: port) { [weak self] ports in
+        self?.channel.invokeMethod("endpoints", arguments: ports)
+      }
+      transport = current
+      current.start()
+      return true
+    }
+#endif
+    return false
+  }
+
+  func stop() {
+#if canImport(WiFiAware) && canImport(DeviceDiscoveryUI)
+    if #available(iOS 26.0, *) {
+      (transport as? WifiAwareTransport)?.stop()
+      transport = nil
+    }
+#endif
+  }
+
+  private func pair(labels: [String: String]) -> Bool {
+#if canImport(WiFiAware) && canImport(DeviceDiscoveryUI)
+    if #available(iOS 26.0, *), isSupported,
+       let publish = WAPublishableService.allServices[WifiAwareTransport.serviceName],
+       let subscribe = WASubscribableService.allServices[WifiAwareTransport.serviceName],
+       let root = UIApplication.shared.connectedScenes
+        .compactMap({ $0 as? UIWindowScene })
+        .filter({ $0.activationState == .foregroundActive })
+        .flatMap({ $0.windows })
+        .first(where: { $0.isKeyWindow })?.rootViewController {
+      var presenter = root
+      while let presented = presenter.presentedViewController {
+        presenter = presented
+      }
+      presenter.present(UIHostingController(rootView: WifiAwarePairingView(
+        publish: publish, subscribe: subscribe, labels: labels
+      )), animated: true)
+      return true
+    }
+#endif
+    return false
+  }
+}
+
+#if canImport(WiFiAware) && canImport(DeviceDiscoveryUI)
+@available(iOS 26.0, *)
+private struct WifiAwarePairingView: View {
+  @Environment(\.dismiss) private var dismiss
+  let publish: WAPublishableService
+  let subscribe: WASubscribableService
+  let labels: [String: String]
+
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        VStack(spacing: 24) {
+          Text(labels["instructions"] ?? "")
+            .multilineTextAlignment(.center)
+
+          DevicePairingView(.wifiAware(.connecting(to: publish, from: .userSpecifiedDevices))) {
+            Label(labels["publish"] ?? "", systemImage: "dot.radiowaves.left.and.right")
+          } fallback: {
+            Text(labels["unavailable"] ?? "")
+          }
+
+          DevicePicker(.wifiAware(.connecting(to: .userSpecifiedDevices, from: subscribe)), onSelect: { _ in dismiss() }) {
+            Label(labels["subscribe"] ?? "", systemImage: "iphone.radiowaves.left.and.right")
+          } fallback: {
+            Text(labels["unavailable"] ?? "")
+          }
+        }
+        .padding()
+      }
+      .navigationTitle(labels["title"] ?? "")
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button(labels["done"] ?? "") { dismiss() }
+        }
+      }
+    }
+  }
+}
+
+@available(iOS 26.0, *)
+@MainActor
+private final class WifiAwareTransport {
+  static let serviceName = "_localsend._tcp"
+
+  private struct Proxy {
+    let listener: NWListener
+    var port: UInt16?
+  }
+
+  let port: UInt16
+  private let onPortsChanged: ([UInt16]) -> Void
+  private let queue = DispatchQueue(label: "org.localsend.wifi-aware")
+  private var publisher: Task<Void, Never>?
+  private var browser: Task<Void, Never>?
+  private var visibleEndpoints = Set<WAEndpoint>()
+  private var proxies = [WAEndpoint: Proxy]()
+  private var bridges = [UUID: NWConnection]()
+
+  init(port: UInt16, onPortsChanged: @escaping ([UInt16]) -> Void) {
+    self.port = port
+    self.onPortsChanged = onPortsChanged
+  }
+
+  func start() {
+    guard let service = WAPublishableService.allServices[Self.serviceName],
+          let subscription = WASubscribableService.allServices[Self.serviceName] else { return }
+    publisher = Task {
+      while !Task.isCancelled {
+        do {
+          let listener = try NetworkListener(for: .wifiAware(.connecting(to: service, from: .allPairedDevices))) { TCP() }
+          try await listener.run { connection in
+            guard !Task.isCancelled, self.publisher != nil,
+                  let port = NWEndpoint.Port(rawValue: self.port) else { return }
+            let local = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
+            await self.bridge(local, to: connection)
+          }
+        } catch {
+          if !Task.isCancelled {
+            NSLog("LocalSend Wi-Fi Aware publisher: %@", String(describing: error))
+          }
+        }
+        try? await Task.sleep(for: .seconds(5))
+      }
+    }
+    browser = Task {
+      while !Task.isCancelled {
+        do {
+          let browser = NetworkBrowser(for: .wifiAware(.connecting(to: .allPairedDevices, from: subscription)))
+          try await browser.run { (endpoints: [WAEndpoint]) in
+            if !Task.isCancelled { self.updateProxies(endpoints) }
+          }
+        } catch {
+          if !Task.isCancelled {
+            NSLog("LocalSend Wi-Fi Aware browser: %@", String(describing: error))
+          }
+        }
+        updateProxies([])
+        try? await Task.sleep(for: .seconds(5))
+      }
+    }
+  }
+
+  func stop() {
+    publisher?.cancel()
+    publisher = nil
+    browser?.cancel()
+    browser = nil
+    updateProxies([])
+    for connection in bridges.values { connection.cancel() }
+  }
+
+  private func updateProxies(_ endpoints: [WAEndpoint]) {
+    visibleEndpoints = Set(endpoints.prefix(16))
+    for endpoint in Array(proxies.keys) where !visibleEndpoints.contains(endpoint) {
+      removeProxy(endpoint)
+    }
+    for endpoint in visibleEndpoints where proxies[endpoint] == nil {
+      addProxy(endpoint)
+    }
+    publishPorts()
+  }
+
+  private func addProxy(_ endpoint: WAEndpoint) {
+    do {
+      let parameters = NWParameters.tcp
+      parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+      let listener = try NWListener(using: parameters)
+      listener.newConnectionHandler = { [weak self, weak listener] local in
+        Task { @MainActor in
+          guard let self, let listener, self.proxies[endpoint]?.listener === listener,
+                self.bridges.count < 40 else {
+            local.cancel()
+            return
+          }
+          let remote = NetworkConnection(to: endpoint) { TCP() }.start()
+          await self.bridge(local, to: remote)
+        }
+      }
+      listener.stateUpdateHandler = { [weak self, weak listener] state in
+        Task { @MainActor in
+          guard let self, let listener, self.proxies[endpoint]?.listener === listener else { return }
+          switch state {
+          case .ready:
+            self.proxies[endpoint]?.port = listener.port?.rawValue
+          case .failed, .cancelled:
+            self.removeProxy(endpoint)
+            self.retryProxy(endpoint)
+          default:
+            return
+          }
+          self.publishPorts()
+        }
+      }
+      proxies[endpoint] = Proxy(listener: listener, port: nil)
+      listener.start(queue: queue)
+    } catch {
+      NSLog("LocalSend Wi-Fi Aware loopback listener: %@", String(describing: error))
+      retryProxy(endpoint)
+    }
+  }
+
+  private func retryProxy(_ endpoint: WAEndpoint) {
+    Task { [weak self] in
+      try? await Task.sleep(for: .seconds(5))
+      guard let self, self.visibleEndpoints.contains(endpoint), self.proxies[endpoint] == nil else { return }
+      self.addProxy(endpoint)
+    }
+  }
+
+  private func removeProxy(_ endpoint: WAEndpoint) {
+    // A connection can outlast discovery. Let existing streams drain even
+    // when the browser can no longer offer this endpoint.
+    proxies.removeValue(forKey: endpoint)?.listener.cancel()
+  }
+
+  private func publishPorts() {
+    onPortsChanged(proxies.values.compactMap(\.port).sorted())
+  }
+
+  private func bridge(_ local: NWConnection, to remote: NetworkConnection<TCP>) async {
+    guard bridges.count < 40, !Task.isCancelled else {
+      local.cancel()
+      return
+    }
+    let id = UUID()
+    bridges[id] = local
+    defer {
+      local.cancel()
+      bridges.removeValue(forKey: id)
+    }
+
+    local.start(queue: queue)
+    await withTaskCancellationHandler {
+      await withThrowingTaskGroup(of: Void.self) { group in
+        group.addTask {
+          while !Task.isCancelled {
+            let message = try await remote.receive(atLeast: 1, atMost: 64 * 1024)
+            let ended = message.content.isEmpty
+            try await Self.send(message.content, final: ended, on: local)
+            if ended { return }
+          }
+        }
+        group.addTask {
+          while !Task.isCancelled {
+            let (data, ended) = try await Self.receive(on: local)
+            try await remote.send(data, endOfStream: ended)
+            if ended { return }
+          }
+        }
+        do {
+          while let _ = try await group.next() {}
+        } catch {
+          local.cancel()
+          group.cancelAll()
+        }
+      }
+    } onCancel: {
+      local.cancel()
+    }
+  }
+
+  private nonisolated static func receive(on connection: NWConnection) async throws -> (Data, Bool) {
+    try await withCheckedThrowingContinuation { continuation in
+      connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, ended, error in
+        if let error {
+          continuation.resume(throwing: error)
+        } else {
+          continuation.resume(returning: (data ?? Data(), ended))
+        }
+      }
+    }
+  }
+
+  private nonisolated static func send(_ data: Data, final: Bool, on connection: NWConnection) async throws {
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+      connection.send(
+        content: data.isEmpty ? nil : data,
+        contentContext: final ? .finalMessage : .defaultMessage,
+        isComplete: true,
+        completion: .contentProcessed { error in
+          if let error {
+            continuation.resume(throwing: error)
+          } else {
+            continuation.resume()
+          }
+        }
+      )
+    }
+  }
+}
+#endif

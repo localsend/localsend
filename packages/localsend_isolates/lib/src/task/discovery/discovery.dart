@@ -27,6 +27,61 @@ class DiscoveryService {
   RsDiscovery? _discovery;
   Completer<void> _retryCompleter = Completer();
   bool _listening = false;
+  Set<HttpChannel> _endpoints = {};
+  final _probedEndpoints = <HttpChannel>{};
+  Timer? _endpointRetry;
+  bool _updatingEndpoints = false;
+
+  void setEndpoints(Set<HttpChannel> endpoints) {
+    _endpoints = endpoints;
+    _endpointRetry?.cancel();
+    unawaited(_updateEndpoints());
+  }
+
+  Future<void> _updateEndpoints() async {
+    if (_updatingEndpoints || _discovery == null) {
+      return;
+    }
+
+    _updatingEndpoints = true;
+    try {
+      while (true) {
+        final discovery = _discovery;
+        if (discovery == null) {
+          break;
+        }
+        final desired = _endpoints;
+        final removed = _probedEndpoints.difference(desired);
+        final added = desired.difference(_probedEndpoints);
+        await Future.wait([
+          for (final channel in removed) discovery.forgetEndpoint(channel: channel.toRsDeviceChannel()),
+          for (final channel in added) _probeEndpoint(discovery, channel),
+        ]);
+        if (identical(discovery, _discovery)) {
+          _probedEndpoints.removeAll(removed);
+          if (identical(desired, _endpoints)) {
+            if (!_probedEndpoints.containsAll(desired)) {
+              _endpointRetry = Timer(const Duration(seconds: 5), () => unawaited(_updateEndpoints()));
+            }
+            break;
+          }
+        }
+      }
+    } finally {
+      _updatingEndpoints = false;
+    }
+  }
+
+  Future<void> _probeEndpoint(RsDiscovery discovery, HttpChannel endpoint) async {
+    try {
+      await discovery.discoverEndpoint(channel: endpoint.toRsDeviceChannel());
+      if (identical(discovery, _discovery)) {
+        _probedEndpoints.add(endpoint);
+      }
+    } catch (e) {
+      _logger.fine('Point-to-point registration failed for ${endpoint.host}:${endpoint.port}', e);
+    }
+  }
 
   /// Whether the current discovery was stopped by [restartListener], as
   /// opposed to stopping itself because the multicast sockets failed.
@@ -100,6 +155,7 @@ class DiscoveryService {
       }
 
       _discovery = discovery;
+      unawaited(_updateEndpoints());
 
       // Tell everyone in the network that I am online.
       unawaited(discovery.announce());
@@ -111,6 +167,10 @@ class DiscoveryService {
       }
 
       _discovery = null;
+      if (_probedEndpoints.isNotEmpty) {
+        events.add(DiscoveryEndpointsResetEvent(Set.of(_probedEndpoints)));
+        _probedEndpoints.clear();
+      }
 
       if (_restartRequested) {
         // The stream ended because [restartListener] stopped the discovery.

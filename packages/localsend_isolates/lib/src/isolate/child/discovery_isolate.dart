@@ -43,6 +43,13 @@ class DiscoveryAnnouncementTask implements DiscoveryTask {}
 /// Restarts the discovery, e.g. after the port or the network settings changed.
 class DiscoveryRestartTask implements DiscoveryTask {}
 
+/// The current endpoints provided by a point-to-point transport.
+class DiscoveryEndpointsTask implements DiscoveryTask {
+  final Set<HttpChannel> endpoints;
+
+  DiscoveryEndpointsTask(this.endpoints);
+}
+
 /// Scans the subnet of one network interface over HTTP.
 /// Completes (without events) when the scan is finished; the found devices
 /// arrive on the [DiscoveryListenTask] stream.
@@ -144,6 +151,9 @@ Future<void> setupDiscoveryIsolate(
           break;
         case DiscoveryRestartTask():
           ref.read(discoveryProvider).restartListener();
+          break;
+        case DiscoveryEndpointsTask(:final endpoints):
+          ref.read(discoveryProvider).setEndpoints(endpoints);
           break;
         case DiscoverySubnetScanTask data:
           await ref
