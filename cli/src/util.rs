@@ -86,28 +86,33 @@ pub fn progress_bar(fraction: f64, width: usize) -> String {
     format!("{}{}", "#".repeat(filled), "-".repeat(width - filled))
 }
 
-/// A path in `dir` for `file_name` that does not exist yet, appending
-/// ` (1)`, ` (2)`, … before the extension on collisions.
+/// Creates an empty file in `dir` for `file_name`, appending ` (1)`, ` (2)`, …
+/// before the extension on collisions, and returns its path.
+///
+/// Creating the file reserves the name, so that uploads running at the same
+/// time never share a path.
 ///
 /// `file_name` comes from the sender and is untrusted: it is collapsed to its
 /// final path component and sanitized for the local filesystem, so it can
 /// neither escape the target directory nor carry illegal characters.
-pub fn unique_path(dir: &Path, file_name: &str) -> PathBuf {
+pub fn create_unique(dir: &Path, file_name: &str) -> std::io::Result<PathBuf> {
     let name = filename::sanitize_path(file_name, filename::Rules::current());
-
-    let candidate = dir.join(&name);
-    if !candidate.exists() {
-        return candidate;
-    }
-
     let (stem, extension) = match name.rsplit_once('.') {
         Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
         _ => (name.as_str(), String::new()),
     };
-    (1..)
-        .map(|i| dir.join(format!("{stem} ({i}){extension}")))
-        .find(|candidate| !candidate.exists())
-        .unwrap()
+
+    let mut path = dir.join(&name);
+    let mut i = 0;
+    loop {
+        match std::fs::File::create_new(&path) {
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                i += 1;
+                path = dir.join(format!("{stem} ({i}){extension}"));
+            }
+            result => return result.map(|_| path),
+        }
+    }
 }
 
 /// Estimates the transfer speed from cumulative byte counts, smoothed with an
@@ -141,5 +146,58 @@ impl SpeedMeter {
         self.last_bytes = bytes_now;
         self.last_time = now;
         self.ema
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::create_unique;
+    use std::path::PathBuf;
+
+    fn temp_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("localsend-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_created_name_is_taken() {
+        let dir = temp_dir();
+
+        for (name, expected) in [
+            ("a.txt", "a.txt"),
+            ("a.txt", "a (1).txt"),
+            ("a.txt", "a (2).txt"),
+            ("folder/a.txt", "a (3).txt"),
+            ("a", "a"),
+            ("a", "a (1)"),
+            (".a", ".a"),
+            (".a", ".a (1)"),
+        ] {
+            assert_eq!(create_unique(&dir, name).unwrap(), dir.join(expected));
+        }
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn existing_files_and_directories_are_left_alone() {
+        let dir = temp_dir();
+        std::fs::write(dir.join("a.txt"), "content").unwrap();
+        std::fs::create_dir(dir.join("a (1).txt")).unwrap();
+
+        assert_eq!(create_unique(&dir, "a.txt").unwrap(), dir.join("a (2).txt"));
+        assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"content");
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_directory_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("localsend-{}", uuid::Uuid::new_v4()));
+
+        let err = create_unique(&dir, "a.txt").unwrap_err();
+
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
     }
 }
