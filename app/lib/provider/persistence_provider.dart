@@ -23,6 +23,8 @@ import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/stored_security_context.dart';
 import 'package:logging/logging.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
@@ -127,6 +129,11 @@ class PersistenceService {
       } else {
         SharedPreferencesStorePlatform.instance = SharedPreferencesFile(filePath: _windowsFile);
       }
+    } else if (defaultTargetPlatform == TargetPlatform.linux) {
+      final supportDir = await getApplicationSupportDirectory();
+      SharedPreferencesStorePlatform.instance = SharedPreferencesFile(
+        filePath: path.join(supportDir.path, 'shared_preferences.json'),
+      );
     }
 
     final bool isFirstAppStart;

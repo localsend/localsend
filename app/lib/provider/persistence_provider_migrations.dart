@@ -29,7 +29,9 @@ Future<void> _migrate2() async {
       }
 
       final legacyFile = File(_windowsLegacyFile);
-      legacyFile.copySync(_windowsFile);
+      if (legacyFile.existsSync()) {
+        legacyFile.copySync(_windowsFile);
+      }
       try {
         legacyFile.parent.parent.deleteSync(recursive: true);
       } catch (e) {
