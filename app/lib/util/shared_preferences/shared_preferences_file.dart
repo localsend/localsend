@@ -31,8 +31,9 @@ class SharedPreferencesFile extends SharedPreferencesStorePlatform {
 
   @override
   Future<bool> clear() {
+    final cache = _cache;
     _write({});
-    _cache.clear();
+    cache.clear();
     return Future.value(true);
   }
 
@@ -46,14 +47,7 @@ class SharedPreferencesFile extends SharedPreferencesStorePlatform {
       return {};
     }
 
-    final List<int> bytes;
-    try {
-      bytes = _file.readAsBytesSync();
-    } catch (e) {
-      _logger.warning('Could not read preferences file at ${_file.path}', e);
-      return {};
-    }
-
+    final bytes = _file.readAsBytesSync();
     if (bytes.isEmpty) {
       return {};
     }
@@ -113,10 +107,19 @@ class SharedPreferencesFile extends SharedPreferencesStorePlatform {
       parent.createSync(recursive: true);
     }
 
+    final isPosix = Platform.isLinux || Platform.isMacOS;
+    final existingMode = isPosix && _file.existsSync() ? _file.statSync().mode & 0x1FF : null;
     final encoded = (beautify ? _beautyEncoder : _encoder).convert(data);
     final tempFile = File('${_file.path}.tmp');
     try {
+      tempFile.createSync();
+      if (isPosix) {
+        _chmod(tempFile.path, 0x180);
+      }
       tempFile.writeAsStringSync(encoded, flush: true);
+      if (existingMode != null && existingMode != 0x180) {
+        _chmod(tempFile.path, existingMode);
+      }
       tempFile.renameSync(_file.path);
     } catch (_) {
       try {
@@ -125,6 +128,14 @@ class SharedPreferencesFile extends SharedPreferencesStorePlatform {
         }
       } catch (_) {}
       rethrow;
+    }
+  }
+
+  void _chmod(String filePath, int mode) {
+    try {
+      Process.runSync('chmod', [mode.toRadixString(8).padLeft(4, '0'), filePath]);
+    } on ProcessException catch (e) {
+      _logger.warning('Failed to set permissions on $filePath', e);
     }
   }
 }

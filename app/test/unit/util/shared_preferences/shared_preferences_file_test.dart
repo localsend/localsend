@@ -167,4 +167,43 @@ void main() {
     expect(prefs.getStringList('ls_receive_history'), ['{"id":"3"}']);
     expect(prefs.getBool('ls_https'), isTrue);
   });
+
+  test(
+    'sets 0600 on new files and preserves existing POSIX mode',
+    () async {
+      final filePath = path.join(tempDir.path, 'prefs.json');
+      final store = SharedPreferencesFile(filePath: filePath);
+      await store.setValue('String', 'flutter.ls_alias', 'New');
+      expect(File(filePath).statSync().mode & 0x1FF, 0x180);
+
+      Process.runSync('chmod', ['0640', filePath]);
+      await store.setValue('String', 'flutter.ls_alias', 'Updated');
+      expect(File(filePath).statSync().mode & 0x1FF, 0x1A0);
+    },
+    skip: !(Platform.isLinux || Platform.isMacOS),
+  );
+
+  test(
+    'does not overwrite an unreadable file',
+    () async {
+      if (Process.runSync('id', ['-u']).stdout.toString().trim() == '0') {
+        markTestSkipped('Requires non-root user');
+        return;
+      }
+
+      final filePath = path.join(tempDir.path, 'unreadable.json');
+      File(filePath).writeAsStringSync('{"flutter.ls_alias":"Keep"}');
+      Process.runSync('chmod', ['0000', filePath]);
+      addTearDown(() => Process.runSync('chmod', ['0600', filePath]));
+
+      final store = SharedPreferencesFile(filePath: filePath);
+      await expectLater(store.getAll(), throwsA(isA<FileSystemException>()));
+      expect(() => store.setValue('String', 'flutter.ls_alias', 'New'), throwsA(isA<FileSystemException>()));
+      expect(() => store.clear(), throwsA(isA<FileSystemException>()));
+
+      Process.runSync('chmod', ['0600', filePath]);
+      expect(File(filePath).readAsStringSync(), '{"flutter.ls_alias":"Keep"}');
+    },
+    skip: !(Platform.isLinux || Platform.isMacOS),
+  );
 }

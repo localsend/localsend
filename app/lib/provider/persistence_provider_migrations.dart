@@ -31,11 +31,11 @@ Future<void> _migrate2() async {
       final legacyFile = File(_windowsLegacyFile);
       if (legacyFile.existsSync()) {
         legacyFile.copySync(_windowsFile);
-      }
-      try {
-        legacyFile.parent.parent.deleteSync(recursive: true);
-      } catch (e) {
-        _logger.warning('Failed to delete legacy folder: $e');
+        try {
+          legacyFile.parent.parent.deleteSync(recursive: true);
+        } catch (e) {
+          _logger.warning('Failed to delete legacy folder: $e');
+        }
       }
       SharedPreferencesStorePlatform.instance = SharedPreferencesFile(filePath: _windowsFile);
     }
