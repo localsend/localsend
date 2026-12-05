@@ -39,7 +39,14 @@ class _WifiAwareDialogState extends State<_WifiAwareDialog> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch(wifiAwareProvider);
-    final serverReady = context.watch(serverProvider.select((server) => server != null && server.https && server.port > 0));
+    final (encryptedServerReady, ipv6Required) = context.watch(
+      serverProvider.select(
+        (server) => (
+          server != null && server.https && server.port > 0,
+          Platform.isAndroid && server?.ipv6Bound != true,
+        ),
+      ),
+    );
     final service = context.ref.notifier(wifiAwareProvider);
     return AlertDialog(
       title: Text(t.wifiAware.title),
@@ -47,12 +54,18 @@ class _WifiAwareDialogState extends State<_WifiAwareDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(serverReady ? t.wifiAware.description : t.wifiAware.requiresEncryption),
+          Text(
+            !encryptedServerReady
+                ? t.wifiAware.requiresEncryption
+                : ipv6Required
+                ? t.wifiAware.requiresIpv6
+                : t.wifiAware.description,
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(t.wifiAware.title),
             value: state.enabled,
-            onChanged: serverReady && state != WifiAwareState.changing
+            onChanged: encryptedServerReady && !ipv6Required && state != WifiAwareState.changing
                 ? (enabled) async {
                     if (enabled) {
                       final started = await service.enable();
@@ -73,8 +86,8 @@ class _WifiAwareDialogState extends State<_WifiAwareDialog> {
             TextButton(
               onPressed: () async {
                 final paired = await service.pair();
-                if (!paired && mounted) {
-                  setState(() => _failed = true);
+                if (mounted) {
+                  setState(() => _failed = !paired);
                 }
               },
               child: Text(t.wifiAware.pair),

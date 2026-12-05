@@ -77,6 +77,9 @@ abstract class RsHttpServer implements RustOpaqueInterface {
   /// as failed. Does nothing if the upload was already answered.
   Future<void> failFileUpload({required String sessionId, required String fileId});
 
+  /// Whether the server bound its IPv6 listener.
+  bool ipv6Bound();
+
   /// Emits server events until the server is stopped.
   /// Can only be listened to once.
   ///

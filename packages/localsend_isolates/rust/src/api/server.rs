@@ -295,6 +295,12 @@ pub async fn start_server(
 }
 
 impl RsHttpServer {
+    /// Whether the server bound its IPv6 listener.
+    #[frb(sync)]
+    pub fn ipv6_bound(&self) -> bool {
+        self.instance.handle.ipv6_bound()
+    }
+
     /// Emits server events until the server is stopped.
     /// Can only be listened to once.
     ///

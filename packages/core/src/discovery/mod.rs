@@ -15,8 +15,8 @@ use crate::util::interface::InterfaceFilter;
 use futures_util::StreamExt;
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 use store::{Announcement, DeviceStore, Observation};
 use tokio::sync::{mpsc, oneshot};
@@ -206,7 +206,7 @@ impl DiscoveryState {
 
         let device = confirmed_device(response.body, host.to_string(), port, protocol, fingerprint);
         let (_, merged) = self.observed(device, Observation::Reached, None);
-        Ok(Some(merged))
+        Ok(merged)
     }
 
     /// Puts an observation of a device (made on `device.channel`), after
@@ -218,7 +218,7 @@ impl DiscoveryState {
         device: DiscoveredDevice,
         observation: Observation,
         announcement: Option<Announcement>,
-    ) -> (bool, StatefulDevice) {
+    ) -> (bool, Option<StatefulDevice>) {
         if !matches!(observation, Observation::Failed(_)) {
             self.confirmations.fetch_add(1, Ordering::Relaxed);
         }
@@ -478,8 +478,8 @@ impl DiscoveryHandle {
             .observed(device.clone(), Observation::ReachedUs, None);
 
         let untested = merged
-            .channels
-            .get(&device.channel)
+            .as_ref()
+            .and_then(|known| known.channels.get(&device.channel))
             .is_some_and(|channel| channel.outbound == Outbound::Untested);
         if untested {
             dial_back(self.state.clone(), device);

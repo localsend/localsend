@@ -216,6 +216,9 @@ class Translations$wifiAware$en {
   /// en: 'Start the LocalSend server with encryption enabled to use Wi-Fi Aware.'
   String get requiresEncryption => 'Start the LocalSend server with encryption enabled to use Wi-Fi Aware.';
 
+  /// en: 'Wi-Fi Aware needs the LocalSend server to listen on IPv6. Check that IPv6 is enabled and try another port in Settings.'
+  String get requiresIpv6 => 'Wi-Fi Aware needs the LocalSend server to listen on IPv6. Check that IPv6 is enabled and try another port in Settings.';
+
   /// en: 'Waiting for Wi-Fi Aware to become ready.'
   String get waiting => 'Waiting for Wi-Fi Aware to become ready.';
 

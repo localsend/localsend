@@ -3,7 +3,7 @@
 use super::DiscoveryEvent;
 use crate::http::server::PeerIp;
 use crate::model::discovery::{DeviceType, ProtocolType};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -448,13 +448,20 @@ pub struct HttpChannel {
 /// All devices observed in this run, identified by fingerprint, in the order
 /// they were first observed.
 pub(super) struct DeviceStore {
-    devices: Mutex<Vec<StatefulDevice>>,
+    state: Mutex<StoreState>,
+}
+
+#[derive(Default)]
+struct StoreState {
+    devices: Vec<StatefulDevice>,
+    // Keep the authentication decision even when the last route disappears.
+    withdrawn_verified: HashSet<String>,
 }
 
 impl DeviceStore {
     pub(super) fn new() -> Self {
         Self {
-            devices: Mutex::new(Vec::new()),
+            state: Mutex::new(StoreState::default()),
         }
     }
 
@@ -469,26 +476,35 @@ impl DeviceStore {
     /// for a confirmed device and [`DiscoveryEvent::Unreachable`] otherwise;
     /// an unknown device then enters the store unconfirmed.
     ///
-    /// Yields no event when the observation is ignored because it does not
-    /// authenticate a verified device ([`StatefulDevice::verified`]).
+    /// Yields no event when the observation does not authenticate a verified
+    /// device. If that device has no active channels, yields no stored state.
     pub(super) fn observe(
         &self,
         device: DiscoveredDevice,
         observation: Observation,
         announcement: Option<Announcement>,
         timestamp: SystemTime,
-    ) -> (Option<DiscoveryEvent>, StatefulDevice) {
-        let mut devices = self.devices.lock().unwrap();
+    ) -> (Option<DiscoveryEvent>, Option<StatefulDevice>) {
+        let mut state = self.state.lock().unwrap();
+        let StoreState {
+            devices,
+            withdrawn_verified,
+        } = &mut *state;
         let index = match devices
             .iter()
             .position(|known| known.device.fingerprint == device.fingerprint)
         {
             Some(index) => index,
             None => {
+                let verified = withdrawn_verified.contains(&device.fingerprint);
+                if verified && !device.channel.authenticates() {
+                    return (None, None);
+                }
+                withdrawn_verified.remove(&device.fingerprint);
                 devices.push(StatefulDevice {
                     device: device.clone(),
                     confirmed: false,
-                    verified: false,
+                    verified,
                     channels: HashMap::new(),
                     logs: Vec::new(),
                 });
@@ -503,7 +519,7 @@ impl DeviceStore {
                 known.device.alias,
                 device.channel
             );
-            return (None, known.clone());
+            return (None, Some(known.clone()));
         }
 
         if let Some(announcement) = announcement {
@@ -515,7 +531,7 @@ impl DeviceStore {
             );
         }
         let event = known.apply(device, observation, timestamp);
-        (Some(event), known.clone())
+        (Some(event), Some(known.clone()))
     }
 
     /// Merges the outcome of a request sent to a known device over
@@ -529,8 +545,9 @@ impl DeviceStore {
         result: Result<(), String>,
         timestamp: SystemTime,
     ) -> Option<Option<DiscoveryEvent>> {
-        let mut devices = self.devices.lock().unwrap();
-        let known = devices
+        let mut state = self.state.lock().unwrap();
+        let known = state
+            .devices
             .iter_mut()
             .find(|known| known.device.fingerprint == fingerprint)?;
         // A transfer may outlive a local proxy. Its late result cannot
@@ -554,13 +571,20 @@ impl DeviceStore {
     }
 
     pub(super) fn forget_channel(&self, channel: &DeviceChannel) -> Vec<DiscoveryEvent> {
-        let mut devices = self.devices.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
+        let StoreState {
+            devices,
+            withdrawn_verified,
+        } = &mut *state;
         let mut events = Vec::new();
         devices.retain_mut(|known| {
             if known.channels.remove(channel).is_none() {
                 return true;
             }
             let Some(replacement) = known.get_best_channel() else {
+                if known.verified {
+                    withdrawn_verified.insert(known.device.fingerprint.clone());
+                }
                 events.push(DiscoveryEvent::Removed {
                     fingerprint: known.device.fingerprint.clone(),
                 });
@@ -590,18 +614,20 @@ impl DeviceStore {
 
     /// The confirmed device with the given fingerprint.
     pub(super) fn by_fingerprint(&self, fingerprint: &str) -> Option<StatefulDevice> {
-        self.devices
+        self.state
             .lock()
             .unwrap()
+            .devices
             .iter()
             .find(|known| known.confirmed && known.device.fingerprint == fingerprint)
             .cloned()
     }
 
     fn filtered(&self, predicate: impl Fn(&StatefulDevice) -> bool) -> Vec<StatefulDevice> {
-        self.devices
+        self.state
             .lock()
             .unwrap()
+            .devices
             .iter()
             .filter(|known| predicate(known))
             .cloned()
@@ -1274,6 +1300,37 @@ mod tests {
         let known = store.by_fingerprint("a").unwrap();
         assert_eq!(ranked_hosts(&known), ["192.168.0.10"]);
         assert_eq!(known.device.alias, "Alias of a");
+    }
+
+    #[test]
+    fn test_verification_survives_withdrawing_last_channel() {
+        let store = DeviceStore::new();
+        let direct = device("a", "127.0.0.1");
+        reach(&store, direct.clone());
+
+        assert!(matches!(
+            store.forget_channel(&direct.channel).as_slice(),
+            [DiscoveryEvent::Removed { fingerprint }] if fingerprint == "a"
+        ));
+        for observation in [Observation::Reached, Observation::ReachedUs] {
+            let result = store.observe(
+                http_device("a", "192.168.0.66"),
+                observation,
+                None,
+                SystemTime::now(),
+            );
+            assert!(matches!(result, (None, None)));
+        }
+        assert!(store.devices().is_empty());
+        assert!(store.unconfirmed_devices().is_empty());
+
+        // Even a new inbound-only HTTPS route retains the prior verification.
+        let returning = device("a", "192.168.0.10");
+        assert!(matches!(
+            reached_by(&store, returning),
+            DiscoveryEvent::Discovered { .. }
+        ));
+        assert!(store.by_fingerprint("a").unwrap().verified);
     }
 
     /// HTTP channels attached before the device was verified are dropped

@@ -151,6 +151,11 @@ impl ServerHandle {
         self.port
     }
 
+    /// Whether the IPv6 listener bound successfully when the server started.
+    pub fn ipv6_bound(&self) -> bool {
+        self.ipv6_bound
+    }
+
     /// The socket addresses this server can be reached at: every address of
     /// the non-loopback interfaces, restricted to the address families that
     /// are actually bound. The listeners themselves only know the wildcard

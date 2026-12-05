@@ -303,6 +303,42 @@ async fn test_register_over_ipv6() {
 }
 
 #[tokio::test]
+async fn test_server_reports_ipv6_conflict_and_keeps_ipv4() {
+    let ipv6 = socket2::Socket::new(socket2::Domain::IPV6, socket2::Type::STREAM, None).unwrap();
+    ipv6.set_only_v6(true).unwrap();
+    ipv6.bind(&"[::]:0".parse::<std::net::SocketAddr>().unwrap().into())
+        .unwrap();
+    ipv6.listen(1).unwrap();
+    let port = ipv6.local_addr().unwrap().as_socket().unwrap().port();
+    let (stop_tx, stop_rx) = oneshot::channel();
+
+    let server = start_with_port(
+        port,
+        None,
+        ClientInfo {
+            alias: "IPv4 server".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            token: "server-fingerprint".to_string(),
+        },
+        None,
+        None,
+        WebConfig::default(),
+        stop_rx,
+    )
+    .await
+    .unwrap();
+
+    assert!(!server.ipv6_bound());
+    tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let _ = stop_tx.send(());
+    server.wait_stopped().await;
+}
+
+#[tokio::test]
 async fn test_full_upload_flow() {
     let server = start_test_server(None, true, None).await;
     let client = LsHttpClientV2::try_new_without_cert().unwrap();

@@ -105,7 +105,7 @@ class WifiAwareService extends Notifier<WifiAwareState> {
         return false;
       }
       final server = ref.read(serverProvider);
-      if (server == null || !server.https || server.port == 0) {
+      if (server == null || !server.https || server.port == 0 || (Platform.isAndroid && !server.ipv6Bound)) {
         return false;
       }
       _nativeStatus = WifiAwareState.waiting;

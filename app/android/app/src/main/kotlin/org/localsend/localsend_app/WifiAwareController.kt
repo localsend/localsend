@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -31,6 +32,7 @@ import android.os.Looper
 import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -46,12 +48,15 @@ import java.util.concurrent.Semaphore
 internal class WifiAwareController(private val activity: Activity, messenger: BinaryMessenger) {
     companion object {
         const val PERMISSION_REQUEST = 5
-        private const val SERVICE = "localsend-aware-v1"
+        private const val SERVICE = "localsend-aware-v2"
         private const val TAG = "LocalSendWifiAware"
         private const val MAX_PATHS_PER_ROLE = 8
         private const val MAX_DISCOVERED_PEERS = 32
         private const val CONNECT: Byte = 1
         private const val READY: Byte = 2
+        private const val TCP = 6
+        private const val NETWORK_REQUEST_TIMEOUT_MS = 10_000
+        private const val PROXY_SETUP_TIMEOUT_MS = 15_000L
         private val serviceKeyPattern = Regex("[0-9a-f]{32}")
     }
 
@@ -78,12 +83,15 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
     private var aware: WifiAwareSession? = null
     private var publisher: PublishDiscoverySession? = null
     private var subscriber: SubscribeDiscoverySession? = null
-    private val outgoing = mutableMapOf<PeerHandle, Path>()
-    private val incoming = mutableMapOf<PeerHandle, Path>()
+    private val initiatedPaths = mutableMapOf<PeerHandle, Path>()
+    private val acceptedPaths = mutableMapOf<PeerHandle, Path>()
     private val advertisedKeys = linkedMapOf<PeerHandle, String>()
     private val pending = mutableMapOf<PeerHandle, Int>()
     private var nextMessage = 0
     private val socketSlots = Semaphore(40)
+    // Rust may enqueue a registration before the link disappears. Keep the
+    // observed interface indices through teardown until Dart handles it.
+    private val awareInterfaces = mutableMapOf<Int, String>()
 
     private val availability = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = reconnect()
@@ -126,11 +134,17 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
     @Suppress("DEPRECATION")
     private fun isAwareInterface(scope: Int?): Boolean {
         if (!isSupported || scope == null || scope <= 0) return false
-        val name = runCatching { NetworkInterface.getByIndex(scope)?.name }.getOrNull() ?: return false
-        return connectivity.allNetworks.any { network ->
+        val name = runCatching { NetworkInterface.getByIndex(scope)?.name }.getOrNull()
+        if (name == null) return scope in awareInterfaces
+        if (awareInterfaces[scope] == name) return true
+        // The OS can reuse an index for a different interface after teardown.
+        awareInterfaces.remove(scope)
+        val awareNetwork = connectivity.allNetworks.any { network ->
             connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI_AWARE) == true &&
                 connectivity.getLinkProperties(network)?.interfaceName == name
         }
+        if (awareNetwork) awareInterfaces[scope] = name
+        return awareNetwork
     }
 
     fun onPermissionResult(granted: Boolean) {
@@ -173,9 +187,9 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
 
     private fun closeSessions() {
         generation++
-        (outgoing.values + incoming.values).forEach(Path::close)
-        outgoing.clear()
-        incoming.clear()
+        (initiatedPaths.values + acceptedPaths.values).forEach(Path::close)
+        initiatedPaths.clear()
+        acceptedPaths.clear()
         pending.clear()
         advertisedKeys.clear()
         publisher?.close()
@@ -207,8 +221,10 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
                     }
                     aware = session
                     try {
-                        publish(session, serverPort, epoch)
-                        subscribe(session, epoch)
+                        val key = ByteArray(16).also(SecureRandom()::nextBytes)
+                            .joinToString("") { "%02x".format(it) }
+                        publish(session, serverPort, key, epoch)
+                        subscribe(session, key, epoch)
                     } catch (e: SecurityException) {
                         Log.w(TAG, "Wi-Fi Aware access was revoked", e)
                         closeSessions()
@@ -242,9 +258,8 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
     }
 
     @SuppressLint("MissingPermission")
-    private fun publish(aware: WifiAwareSession, serverPort: Int, epoch: Int) {
-        // This credential coordinates the NDP. HTTPS provides LocalSend's peer identity.
-        val key = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+    private fun publish(aware: WifiAwareSession, serverPort: Int, key: String, epoch: Int) {
+        // The advertised passphrase coordinates the link. HTTPS authenticates peers.
         val config = PublishConfig.Builder().setServiceName(SERVICE).setServiceSpecificInfo(key.toByteArray()).build()
         aware.publish(config, object : DiscoverySessionCallback() {
             override fun onPublishStarted(session: PublishDiscoverySession) {
@@ -261,19 +276,24 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
 
             override fun onMessageReceived(peer: PeerHandle, message: ByteArray) {
                 if (generation != epoch) return
-                val requestId = decodeMessage(message, CONNECT) ?: return
+                if (message.size != 1 + Int.SIZE_BYTES + Short.SIZE_BYTES || message[0] != CONNECT) return
+                val request = ByteBuffer.wrap(message, 1, message.size - 1)
+                val requestId = request.int
+                val peerPort = request.short.toUShort().toInt()
+                if (peerPort == 0) return
                 val session = publisher ?: return
-                if (peer !in incoming) {
-                    if (incoming.size >= MAX_PATHS_PER_ROLE) return
-                    if (!requestPath(incoming, session, peer, key, serverPort)) return
+                if (peer !in acceptedPaths) {
+                    if (acceptedPaths.size >= MAX_PATHS_PER_ROLE) return
+                    if (!requestPath(acceptedPaths, session, peer, key, serverPort, peerPort)) return
                 }
-                session.sendMessage(peer, nextMessage++, encodeMessage(READY, requestId))
+                val response = ByteBuffer.allocate(1 + Int.SIZE_BYTES).put(READY).putInt(requestId).array()
+                session.sendMessage(peer, nextMessage++, response)
             }
         }, handler)
     }
 
     @SuppressLint("MissingPermission")
-    private fun subscribe(aware: WifiAwareSession, epoch: Int) {
+    private fun subscribe(aware: WifiAwareSession, localKey: String, epoch: Int) {
         val config = SubscribeConfig.Builder()
             .setServiceName(SERVICE)
             .setSubscribeType(SubscribeConfig.SUBSCRIBE_TYPE_ACTIVE)
@@ -294,7 +314,8 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
             override fun onServiceDiscovered(peer: PeerHandle, info: ByteArray, matchFilter: List<ByteArray>) {
                 if (generation != epoch || info.size != 32) return
                 val key = info.toString(Charsets.US_ASCII)
-                if (!serviceKeyPattern.matches(key)) return
+                // Only one peer initiates the path. TCP can run in both directions on it.
+                if (!serviceKeyPattern.matches(key) || localKey >= key) return
                 rememberPeer(peer, key)
                 fillPathSlots()
             }
@@ -304,18 +325,19 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
                 advertisedKeys.remove(peer)
                 pending.remove(peer)
                 // A live data path can outlast discovery. onLost owns its lifetime.
-                if (outgoing[peer]?.proxy == null) outgoing.remove(peer)?.close()
+                if (initiatedPaths[peer]?.proxy == null) initiatedPaths.remove(peer)?.close()
                 fillPathSlots()
             }
 
             override fun onMessageReceived(peer: PeerHandle, message: ByteArray) {
                 if (generation != epoch) return
-                val requestId = decodeMessage(message, READY) ?: return
+                if (message.size != 1 + Int.SIZE_BYTES || message[0] != READY) return
+                val requestId = ByteBuffer.wrap(message, 1, Int.SIZE_BYTES).int
                 if (pending[peer] != requestId) return
                 pending.remove(peer)
                 val key = advertisedKeys[peer] ?: return
                 val session = subscriber ?: return
-                if (!requestPath(outgoing, session, peer, key, null)) {
+                if (!requestPath(initiatedPaths, session, peer, key)) {
                     retryPeer(peer, epoch)
                 }
             }
@@ -327,11 +349,11 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
         if (previous == null && advertisedKeys.size >= MAX_DISCOVERED_PEERS) {
             // API 29 and 30 never report service loss. Old candidates must
             // not block discovery of new peers on those versions.
-            val evicted = advertisedKeys.keys.firstOrNull { it !in outgoing && it !in pending } ?: return
+            val evicted = advertisedKeys.keys.firstOrNull { it !in initiatedPaths && it !in pending } ?: return
             advertisedKeys.remove(evicted)
         } else if (previous != null && previous != key) {
             pending.remove(peer)
-            outgoing.remove(peer)?.close()
+            initiatedPaths.remove(peer)?.close()
             publishEndpoints()
         }
         advertisedKeys[peer] = key
@@ -341,12 +363,15 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
 
     private fun connect(peer: PeerHandle) {
         val session = subscriber ?: return
-        if (peer in outgoing || peer in pending || peer !in advertisedKeys ||
-            outgoing.size + pending.size >= MAX_PATHS_PER_ROLE) return
+        val serverPort = port ?: return
+        if (peer in initiatedPaths || peer in pending || peer !in advertisedKeys ||
+            initiatedPaths.size + pending.size >= MAX_PATHS_PER_ROLE) return
         val messageId = nextMessage++
         pending[peer] = messageId
         val epoch = generation
-        session.sendMessage(peer, messageId, encodeMessage(CONNECT, messageId))
+        val request = ByteBuffer.allocate(1 + Int.SIZE_BYTES + Short.SIZE_BYTES)
+            .put(CONNECT).putInt(messageId).putShort(serverPort.toShort()).array()
+        session.sendMessage(peer, messageId, request)
         handler.postDelayed({
             if (generation == epoch && pending[peer] == messageId) {
                 pending.remove(peer)
@@ -362,22 +387,26 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
 
     @SuppressLint("MissingPermission")
     private fun requestPath(
-        paths: MutableMap<PeerHandle, Path>, session: DiscoverySession, peer: PeerHandle, key: String, serverPort: Int?,
+        paths: MutableMap<PeerHandle, Path>, session: DiscoverySession, peer: PeerHandle, key: String,
+        serverPort: Int? = null, peerPort: Int? = null,
     ): Boolean {
         val specifier = WifiAwareNetworkSpecifier.Builder(session, peer).setPskPassphrase(key)
-        if (serverPort != null) specifier.setPort(serverPort).setTransportProtocol(6)
+        // Android only lets the publisher advertise its port in the specifier.
+        if (serverPort != null) specifier.setPort(serverPort).setTransportProtocol(TCP)
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI_AWARE)
             .setNetworkSpecifier(specifier.build())
             .build()
 
-        val path = Path(paths, peer, subscriberPath = serverPort == null)
+        val path = Path(paths, peer, peerPort)
         paths[peer] = path
         return try {
-            connectivity.requestNetwork(request, path, handler, 10000)
+            connectivity.requestNetwork(request, path, handler, NETWORK_REQUEST_TIMEOUT_MS)
+            path.awaitProxy()
             true
         } catch (e: RuntimeException) {
             paths.remove(peer)
+            path.close()
             Log.w(TAG, "Could not request Wi-Fi Aware network", e)
             false
         }
@@ -386,20 +415,44 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
     private inner class Path(
         private val paths: MutableMap<PeerHandle, Path>,
         private val peer: PeerHandle,
-        private val subscriberPath: Boolean,
+        private val initiatorPort: Int?,
     ) : ConnectivityManager.NetworkCallback() {
         var proxy: WifiAwareProxy? = null
             private set
 
+        // requestNetwork stops timing out once the network is available,
+        // even if it never supplies the information needed to dial the peer.
+        private val proxyDeadline = Runnable { if (proxy == null) lost() }
+
+        fun awaitProxy() {
+            handler.postDelayed(proxyDeadline, PROXY_SETUP_TIMEOUT_MS)
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+            if (paths[peer] !== this) return
+            val name = properties.interfaceName ?: return
+            val scope = runCatching { NetworkInterface.getByName(name)?.index }.getOrNull() ?: return
+            if (scope > 0) awareInterfaces[scope] = name
+        }
+
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            if (!subscriberPath || paths[peer] !== this || proxy != null) return
+            if (paths[peer] !== this || proxy != null) return
             val info = capabilities.transportInfo as? WifiAwareNetworkInfo ?: return
             val address = info.peerIpv6Addr ?: return
-            if (info.port !in 1..65535 || info.transportProtocol != 6) return
+            val remotePort = initiatorPort ?: info.port.takeIf { it in 1..65535 && info.transportProtocol == TCP } ?: return
+            address.scopedInterface?.let { awareInterfaces[address.scopeId] = it.name }
             try {
-                proxy = WifiAwareProxy(network, InetSocketAddress(address, info.port), socketSlots)
+                proxy = WifiAwareProxy(network, InetSocketAddress(address, remotePort), socketSlots) { error ->
+                    handler.post {
+                        if (paths[peer] === this) {
+                            Log.w(TAG, "Wi-Fi Aware proxy listener failed", error)
+                            lost()
+                        }
+                    }
+                }
+                handler.removeCallbacks(proxyDeadline)
                 publishEndpoints()
-            } catch (e: java.io.IOException) {
+            } catch (e: IOException) {
                 Log.w(TAG, "Could not bind Wi-Fi Aware proxy", e)
                 lost()
             }
@@ -412,28 +465,20 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
             if (paths[peer] !== this) return
             paths.remove(peer)
             close()
-            if (subscriberPath) {
-                publishEndpoints()
-                retryPeer(peer, generation)
-            }
+            publishEndpoints()
+            // The initiator retries when its request fails or its network is lost.
+            if (initiatorPort == null) retryPeer(peer, generation)
         }
 
         fun close() {
+            handler.removeCallbacks(proxyDeadline)
             proxy?.close()
             runCatching { connectivity.unregisterNetworkCallback(this) }
         }
     }
 
-    private fun encodeMessage(kind: Byte, requestId: Int): ByteArray =
-        ByteBuffer.allocate(1 + Int.SIZE_BYTES).put(kind).putInt(requestId).array()
-
-    private fun decodeMessage(message: ByteArray, kind: Byte): Int? {
-        if (message.size != 1 + Int.SIZE_BYTES || message[0] != kind) return null
-        return ByteBuffer.wrap(message, 1, Int.SIZE_BYTES).int
-    }
-
     private fun publishEndpoints() {
-        channel.invokeMethod("endpoints", outgoing.values.mapNotNull { it.proxy?.port })
+        channel.invokeMethod("endpoints", (initiatedPaths.values + acceptedPaths.values).mapNotNull { it.proxy?.port })
     }
 }
 
@@ -442,8 +487,9 @@ private class WifiAwareProxy(
     private val network: Network,
     private val remote: InetSocketAddress,
     private val slots: Semaphore,
+    private val onListenerFailure: (IOException) -> Unit,
 ) {
-    private val listener = ServerSocket().apply { bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0)) }
+    private val listener = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     private val executor = Executors.newCachedThreadPool()
     private val sockets = mutableSetOf<Socket>()
     private var closed = false
@@ -456,10 +502,17 @@ private class WifiAwareProxy(
                     val local = listener.accept()
                     accept(local)
                 }
-            } catch (_: java.io.IOException) {
-                close()
+            } catch (error: IOException) {
+                listenerFailed(error)
             }
         }
+    }
+
+    @Synchronized
+    private fun listenerFailed(error: IOException) {
+        if (closed) return
+        close()
+        onListenerFailure(error)
     }
 
     @Synchronized
@@ -498,7 +551,7 @@ private class WifiAwareProxy(
         try {
             source.getInputStream().copyTo(destination.getOutputStream(), 64 * 1024)
             destination.shutdownOutput()
-        } catch (_: java.io.IOException) {
+        } catch (_: IOException) {
             closeSocket(source)
             closeSocket(destination)
         }

@@ -170,7 +170,11 @@ sealed class HttpServerEvent {}
 
 /// The server has been started and is listening.
 /// Always the first event emitted by a [HttpServerStartTask].
-class HttpServerStartedEvent extends HttpServerEvent {}
+class HttpServerStartedEvent extends HttpServerEvent {
+  final bool ipv6Bound;
+
+  HttpServerStartedEvent({required this.ipv6Bound});
+}
 
 /// A device registered itself on this server.
 ///
@@ -406,9 +410,10 @@ Future<void> setupHttpServerIsolate(
       switch (task.data) {
         case HttpServerStartTask startTask:
           final syncState = ref.read(syncProvider);
+          final bool ipv6Bound;
           final Stream<RsServerEvent> events;
           try {
-            events = await ref
+            (ipv6Bound: ipv6Bound, events: events) = await ref
                 .read(httpServerProvider)
                 .start(
                   port: syncState.port,
@@ -443,7 +448,7 @@ Future<void> setupHttpServerIsolate(
           sendToMain(
             IsolateTaskStreamResult.event(
               id: task.id,
-              data: HttpServerStartedEvent(),
+              data: HttpServerStartedEvent(ipv6Bound: ipv6Bound),
             ),
           );
 
