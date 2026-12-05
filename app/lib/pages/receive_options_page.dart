@@ -98,12 +98,14 @@ class ReceiveOptionsPage extends StatelessWidget {
                         spacing: 8,
                         runSpacing: 8,
                         children: savedDestinations.map((dir) {
+                          final isSelected = dir == currentDir;
                           return Tooltip(
                             message: dir,
                             child: InputChip(
-                              avatar: const Icon(Icons.folder_outlined, size: 18),
+                              avatar: Icon(isSelected ? Icons.folder : Icons.folder_outlined, size: 18),
+                              showCheckmark: false,
                               label: Text(formatSavedDestinationLabel(dir, savedDestinations)),
-                              selected: dir == currentDir,
+                              selected: isSelected,
                               onSelected: (_) => ref.notifier(serverProvider).setSessionDestinationDir(dir),
                               onDeleted: () async {
                                 await ref.redux(savedDestinationsProvider).dispatchAsync(RemoveSavedDestinationAction(dir));
