@@ -7,6 +7,7 @@ import 'package:localsend_app/provider/selection/selected_receiving_files_provid
 import 'package:localsend_app/util/file_type_ext.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/widget/custom_dropdown_button.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
 import 'package:localsend_app/widget/dialogs/file_name_input_dialog.dart';
@@ -32,7 +33,7 @@ class ReceiveOptionsPage extends StatelessWidget {
     final selectState = ref.watch(selectedReceivingFilesProvider);
     final savedDestinations = ref.watch(savedDestinationsProvider);
     final hasFileSystem = checkPlatformWithFileSystem();
-    final currentDir = receiveSession.destinationDirectory;
+    final currentDir = normalizeSavedDestinationPath(receiveSession.destinationDirectory);
     final isCurrentDirSaved = savedDestinations.contains(currentDir);
 
     return Scaffold(
@@ -77,10 +78,16 @@ class ReceiveOptionsPage extends StatelessWidget {
                         message: isCurrentDirSaved ? t.receiveOptionsPage.removeSavedDestination : t.receiveOptionsPage.saveDestination,
                         child: CustomIconButton(
                           onPressed: () async {
-                            if (isCurrentDirSaved) {
-                              await ref.redux(savedDestinationsProvider).dispatchAsync(RemoveSavedDestinationAction(currentDir));
-                            } else {
-                              await ref.redux(savedDestinationsProvider).dispatchAsync(AddSavedDestinationAction(currentDir));
+                            try {
+                              if (isCurrentDirSaved) {
+                                await ref.redux(savedDestinationsProvider).dispatchAsync(RemoveSavedDestinationAction(currentDir));
+                              } else {
+                                await ref.redux(savedDestinationsProvider).dispatchAsync(AddSavedDestinationAction(currentDir));
+                              }
+                            } catch (_) {
+                              if (context.mounted) {
+                                context.showSnackBar(t.general.error);
+                              }
                             }
                           },
                           child: Icon(
@@ -106,9 +113,30 @@ class ReceiveOptionsPage extends StatelessWidget {
                               showCheckmark: false,
                               label: Text(formatSavedDestinationLabel(dir, savedDestinations)),
                               selected: isSelected,
-                              onSelected: (_) => ref.notifier(serverProvider).setSessionDestinationDir(dir),
+                              onSelected: (_) async {
+                                try {
+                                  final hasAccess = await ref.notifier(savedDestinationsProvider).restoreDestinationAccess(dir);
+                                  if (!hasAccess) {
+                                    if (context.mounted) {
+                                      context.showSnackBar(t.general.error);
+                                    }
+                                    return;
+                                  }
+                                  ref.notifier(serverProvider).setSessionDestinationDir(dir);
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    context.showSnackBar(t.general.error);
+                                  }
+                                }
+                              },
                               onDeleted: () async {
-                                await ref.redux(savedDestinationsProvider).dispatchAsync(RemoveSavedDestinationAction(dir));
+                                try {
+                                  await ref.redux(savedDestinationsProvider).dispatchAsync(RemoveSavedDestinationAction(dir));
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    context.showSnackBar(t.general.error);
+                                  }
+                                }
                               },
                               deleteButtonTooltipMessage: t.receiveOptionsPage.removeSavedDestination,
                             ),

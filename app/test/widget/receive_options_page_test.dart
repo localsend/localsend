@@ -9,6 +9,7 @@ import 'package:localsend_app/pages/receive_options_page.dart';
 import 'package:localsend_app/pages/receive_page.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
+import 'package:localsend_app/provider/saved_destinations_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/dto/file_dto.dart';
@@ -30,9 +31,10 @@ class _TestServerService extends ServerService {
 
   @override
   void setSessionDestinationDir(String destinationDirectory) {
-    updatedDirs.add(destinationDirectory);
+    final normalized = destinationDirectory.replaceAll('\\', '/');
+    updatedDirs.add(normalized);
     state = state?.copyWith(
-      session: state?.session?.copyWith(destinationDirectory: destinationDirectory),
+      session: state?.session?.copyWith(destinationDirectory: normalized),
     );
   }
 }
@@ -170,6 +172,127 @@ void main() {
       expect(find.text('Photos'), findsNothing);
       expect(find.text('Downloads'), findsOneWidget);
       verify(persistence.setSavedDestinations(['/home/user/Downloads'])).called(1);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('keeps Windows paths deduplicated across separator styles', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      final persistence = MockPersistenceService();
+      when(persistence.getSavedDestinations()).thenReturn([]);
+
+      final serverService = _TestServerService(_buildServerState(r'C:\Users\alice\Downloads'));
+
+      await tester.pumpWidget(
+        RefenaScope(
+          overrides: [
+            persistenceProvider.overrideWithValue(persistence),
+            serverProvider.overrideWithNotifier((ref) => serverService),
+            selectedReceivingFilesProvider.overrideWithNotifier(
+              (ref) => _TestSelectedFilesService({_sampleFile.id: _sampleFile.fileName}),
+            ),
+          ],
+          child: MaterialApp(
+            home: ReceiveOptionsPage(_buildVm()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.star_border));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.star), findsOneWidget);
+
+      // Select chip (switches session path to forward slashes) and verify still starred.
+      await tester.tap(find.text('Downloads'));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.star), findsOneWidget);
+      expect(find.byType(InputChip), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('reports persistence failure and allows retry', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    try {
+      final persistence = MockPersistenceService();
+      when(persistence.getSavedDestinations()).thenReturn([]);
+      when(persistence.setSavedDestinations(any)).thenThrow(StateError('write failed'));
+
+      await tester.pumpWidget(
+        RefenaScope(
+          overrides: [
+            persistenceProvider.overrideWithValue(persistence),
+            serverProvider.overrideWithNotifier((ref) => _TestServerService(_buildServerState('/home/user/Downloads'))),
+            selectedReceivingFilesProvider.overrideWithNotifier(
+              (ref) => _TestSelectedFilesService({_sampleFile.id: _sampleFile.fileName}),
+            ),
+          ],
+          child: MaterialApp(
+            home: ReceiveOptionsPage(_buildVm()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.star_border));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.star_border), findsOneWidget);
+      expect(find.byIcon(Icons.star), findsNothing);
+      expect(find.text(t.general.error), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('restores macOS access before selecting a saved folder chip', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    try {
+      final persistence = MockPersistenceService();
+      when(persistence.getSavedDestinations()).thenReturn(['/Users/alice/Invoices']);
+      final serverService = _TestServerService(_buildServerState('/Users/alice/Downloads'));
+      var allowRestore = false;
+
+      await tester.pumpWidget(
+        RefenaScope(
+          overrides: [
+            persistenceProvider.overrideWithValue(persistence),
+            savedDestinationsProvider.overrideWithNotifier(
+              (ref) => SavedDestinationsService(
+                persistence,
+                persistMacOsAccess: (_) async {},
+                removeMacOsAccess: (_) async {},
+                restoreMacOsAccess: (_) async => allowRestore,
+              ),
+            ),
+            serverProvider.overrideWithNotifier((ref) => serverService),
+            selectedReceivingFilesProvider.overrideWithNotifier(
+              (ref) => _TestSelectedFilesService({_sampleFile.id: _sampleFile.fileName}),
+            ),
+          ],
+          child: MaterialApp(
+            home: ReceiveOptionsPage(_buildVm()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Denied restore does not update session destination.
+      await tester.tap(find.text('Invoices'));
+      await tester.pumpAndSettle();
+      expect(serverService.updatedDirs, isEmpty);
+      expect(find.text(t.general.error), findsOneWidget);
+
+      // Granted restore updates session destination.
+      allowRestore = true;
+      await tester.tap(find.text('Invoices'));
+      await tester.pumpAndSettle();
+      expect(serverService.updatedDirs, ['/Users/alice/Invoices']);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

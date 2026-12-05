@@ -32,6 +32,18 @@ Future<void> persistDestinationFolderAccess(String path) async {
   await _methodChannel.invokeMethod('persistDestinationFolderAccess', path);
 }
 
+Future<void> persistSavedDestinationFolderAccess(String path) async {
+  await _methodChannel.invokeMethod('persistSavedDestinationFolderAccess', path);
+}
+
+Future<void> removeSavedDestinationFolderAccess(String path) async {
+  await _methodChannel.invokeMethod('removeSavedDestinationFolderAccess', path);
+}
+
+Future<bool> restoreSavedDestinationFolderAccess(String path) async {
+  return await _methodChannel.invokeMethod<bool>('restoreSavedDestinationFolderAccess', path) ?? false;
+}
+
 Future<void> updateDockProgress(double progress) async {
   await _methodChannel.invokeMethod('updateDockProgress', progress);
 }

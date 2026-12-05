@@ -438,7 +438,10 @@ class PersistenceService {
   }
 
   Future<void> setSavedDestinations(List<String> destinations) async {
-    await _prefs.setStringList(_savedDestinationsKey, destinations);
+    final success = await _prefs.setStringList(_savedDestinationsKey, destinations);
+    if (!success) {
+      throw StateError('Failed to persist saved destinations');
+    }
   }
 
   bool isSaveToGallery() {
