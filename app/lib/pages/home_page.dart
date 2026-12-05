@@ -12,6 +12,7 @@ import 'package:localsend_app/pages/tabs/settings_tab.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/widget/responsive_builder.dart';
+import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 enum HomeTab {
@@ -129,7 +130,7 @@ class _HomePageState extends State<HomePage> with Refena {
                         : null,
                     destinations: HomeTab.values.map((tab) {
                       return NavigationRailDestination(
-                        icon: Icon(tab.icon),
+                        icon: _RailIcon(icon: tab.icon),
                         label: Text(tab.label),
                       );
                     }).toList(),
@@ -180,6 +181,26 @@ class _HomePageState extends State<HomePage> with Refena {
                 : null,
           );
         },
+      ),
+    );
+  }
+}
+
+/// [NavigationRail] has no focus style, so on TV the icon draws the ring around the indicator it is centered in.
+class _RailIcon extends StatelessWidget {
+  final IconData icon;
+
+  const _RailIcon({required this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      // The size of the Material 3 rail indicator, which is laid out the same size around the icon anyway.
+      width: 56,
+      height: 32,
+      child: TvFocusRing(
+        shape: const StadiumBorder(),
+        child: Center(child: Icon(icon)),
       ),
     );
   }

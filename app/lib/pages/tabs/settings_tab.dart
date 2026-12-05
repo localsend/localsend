@@ -28,6 +28,7 @@ import 'package:localsend_app/widget/dialogs/text_field_with_actions.dart';
 import 'package:localsend_app/widget/labeled_checkbox.dart';
 import 'package:localsend_app/widget/local_send_logo.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
+import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -684,29 +685,33 @@ class _BooleanEntry extends StatelessWidget {
     return _SettingsEntry(
       label: label,
       description: description,
-      child: Stack(
-        children: [
-          Container(
-            width: double.infinity,
-            height: 50,
-            decoration: BoxDecoration(
-              color: theme.inputDecorationTheme.fillColor,
-              borderRadius: theme.inputDecorationTheme.borderRadius,
-            ),
-          ),
-          Positioned.fill(
-            child: Center(
-              child: Switch(
-                value: value,
-                onChanged: onChanged,
-                activeTrackColor: theme.colorScheme.primary,
-                activeThumbColor: theme.colorScheme.onPrimary,
-                inactiveThumbColor: theme.colorScheme.outline,
-                inactiveTrackColor: theme.colorScheme.surface,
+      // The ring goes around the whole box, like the other entries, not around the switch.
+      child: TvFocusRing.around(
+        shape: RoundedRectangleBorder(borderRadius: theme.inputDecorationTheme.borderRadius),
+        child: Stack(
+          children: [
+            Container(
+              width: double.infinity,
+              height: 50,
+              decoration: BoxDecoration(
+                color: theme.inputDecorationTheme.fillColor,
+                borderRadius: theme.inputDecorationTheme.borderRadius,
               ),
             ),
-          ),
-        ],
+            Positioned.fill(
+              child: Center(
+                child: Switch(
+                  value: value,
+                  onChanged: onChanged,
+                  activeTrackColor: theme.colorScheme.primary,
+                  activeThumbColor: theme.colorScheme.onPrimary,
+                  inactiveThumbColor: theme.colorScheme.outline,
+                  inactiveTrackColor: theme.colorScheme.surface,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
