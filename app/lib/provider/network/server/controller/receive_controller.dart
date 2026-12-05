@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
 import 'package:localsend_app/pages/home_page.dart';
@@ -23,6 +22,7 @@ import 'package:localsend_app/provider/selection/selected_receiving_files_provid
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/directories.dart';
+import 'package:localsend_app/util/native/macos_channel.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
 import 'package:localsend_app/widget/dialogs/open_file_dialog.dart';
@@ -629,13 +629,17 @@ class ReceiveController {
 
   /// Updates the destination directory for the current session.
   void setSessionDestinationDir(String destinationDirectory) {
+    final normalized = destinationDirectory.replaceAll('\\', '/');
     server.setState(
       (oldState) => oldState?.copyWith(
         session: oldState.session?.copyWith(
-          destinationDirectory: destinationDirectory.replaceAll('\\', '/'),
+          destinationDirectory: normalized,
         ),
       ),
     );
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      unawaited(releaseUnstarredSavedDestinationAccess(normalized).catchError((_) {}));
+    }
   }
 
   /// Updates the "saveToGallery" setting for the current session.
@@ -695,6 +699,9 @@ class ReceiveController {
         session: null,
       ),
     );
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      unawaited(releaseUnstarredSavedDestinationAccess(null).catchError((_) {}));
+    }
     server.ref.notifier(fileTransferProvider).removeSession(sessionId);
   }
 }

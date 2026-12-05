@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/receive_page.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
+import 'package:localsend_app/provider/saved_destinations_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/util/file_type_ext.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/widget/custom_dropdown_button.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
 import 'package:localsend_app/widget/dialogs/file_name_input_dialog.dart';
@@ -29,6 +31,10 @@ class ReceiveOptionsPage extends StatelessWidget {
       );
     }
     final selectState = ref.watch(selectedReceivingFilesProvider);
+    final savedDestinations = ref.watch(savedDestinationsProvider);
+    final hasFileSystem = checkPlatformWithFileSystem();
+    final currentDir = normalizeSavedDestinationPath(receiveSession.destinationDirectory);
+    final isCurrentDirSaved = savedDestinations.contains(currentDir);
 
     return Scaffold(
       appBar: AppBar(
@@ -46,7 +52,7 @@ class ReceiveOptionsPage extends StatelessWidget {
                 Row(
                   children: [
                     Text(t.receiveOptionsPage.destination, style: Theme.of(context).textTheme.titleLarge),
-                    if (checkPlatformWithFileSystem())
+                    if (hasFileSystem)
                       Padding(
                         padding: const EdgeInsets.only(left: 10),
                         child: CustomIconButton(
@@ -62,7 +68,88 @@ class ReceiveOptionsPage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 5),
-                Text(checkPlatformWithFileSystem() ? receiveSession.destinationDirectory : t.receiveOptionsPage.appDirectory),
+                if (hasFileSystem) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(currentDir),
+                      ),
+                      Tooltip(
+                        message: isCurrentDirSaved ? t.receiveOptionsPage.removeSavedDestination : t.receiveOptionsPage.saveDestination,
+                        child: CustomIconButton(
+                          onPressed: () async {
+                            try {
+                              if (isCurrentDirSaved) {
+                                await ref.redux(savedDestinationsProvider).dispatchAsync(RemoveSavedDestinationAction(currentDir));
+                              } else {
+                                await ref.redux(savedDestinationsProvider).dispatchAsync(AddSavedDestinationAction(currentDir));
+                              }
+                            } catch (_) {
+                              if (context.mounted) {
+                                context.showSnackBar(t.general.error);
+                              }
+                            }
+                          },
+                          child: Icon(
+                            isCurrentDirSaved ? Icons.star : Icons.star_border,
+                            color: isCurrentDirSaved ? Theme.of(context).colorScheme.primary : null,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (savedDestinations.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: savedDestinations.map((dir) {
+                          final isSelected = dir == currentDir;
+                          return Tooltip(
+                            message: dir,
+                            child: InputChip(
+                              avatar: Icon(isSelected ? Icons.folder : Icons.folder_outlined, size: 18),
+                              showCheckmark: false,
+                              label: Text(formatSavedDestinationLabel(dir, savedDestinations)),
+                              selected: isSelected,
+                              onSelected: (_) async {
+                                final sessionId = receiveSession.sessionId;
+                                try {
+                                  final hasAccess = await ref.notifier(savedDestinationsProvider).restoreDestinationAccess(dir);
+                                  if (ref.read(serverProvider)?.session?.sessionId != sessionId) {
+                                    return;
+                                  }
+                                  if (!hasAccess) {
+                                    if (context.mounted) {
+                                      context.showSnackBar(t.general.error);
+                                    }
+                                    return;
+                                  }
+                                  ref.notifier(serverProvider).setSessionDestinationDir(dir);
+                                } catch (_) {
+                                  if (context.mounted && ref.read(serverProvider)?.session?.sessionId == sessionId) {
+                                    context.showSnackBar(t.general.error);
+                                  }
+                                }
+                              },
+                              onDeleted: () async {
+                                try {
+                                  await ref.redux(savedDestinationsProvider).dispatchAsync(RemoveSavedDestinationAction(dir));
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    context.showSnackBar(t.general.error);
+                                  }
+                                }
+                              },
+                              deleteButtonTooltipMessage: t.receiveOptionsPage.removeSavedDestination,
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                ] else
+                  Text(t.receiveOptionsPage.appDirectory),
                 if (checkPlatformWithGallery())
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

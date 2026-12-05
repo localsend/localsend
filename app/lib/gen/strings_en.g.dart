@@ -472,6 +472,12 @@ class Translations$receiveOptionsPage$en {
   /// en: '(LocalSend folder)'
   String get appDirectory => '(LocalSend folder)';
 
+  /// en: 'Save folder'
+  String get saveDestination => 'Save folder';
+
+  /// en: 'Remove saved folder'
+  String get removeSavedDestination => 'Remove saved folder';
+
   /// en: 'Save media to gallery'
   String get saveToGallery => _root.settingsTab.receive.saveToGallery;
 

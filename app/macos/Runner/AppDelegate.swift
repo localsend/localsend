@@ -18,6 +18,7 @@ class AppDelegate: FlutterAppDelegate {
     private var pendingStringsObservation: Defaults.Observation?
     private var isLaunchedAsLoginItem: Bool?
     private var pendingLoginItemResults: [FlutterResult] = []
+    private var activeSavedDestinationURLs: [String: URL] = [:]
     
     override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
         return true
@@ -195,6 +196,34 @@ class AppDelegate: FlutterAppDelegate {
             } catch {
                 result(FlutterError(code: "REQUEST_FOLDER_ACCESS_FAILED", message: "An error occurred while requesting folder access", details: nil))
             }
+        case "persistSavedDestinationFolderAccess":
+            guard let folderPath = call.arguments as? String else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "Expected a string folder path", details: nil))
+                return
+            }
+            do {
+                try saveSavedDestinationFolderAccess(folderPath)
+                result(nil)
+            } catch {
+                result(FlutterError(code: "REQUEST_FOLDER_ACCESS_FAILED", message: "An error occurred while saving folder access", details: nil))
+            }
+        case "removeSavedDestinationFolderAccess":
+            guard let folderPath = call.arguments as? String else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "Expected a string folder path", details: nil))
+                return
+            }
+            removeSavedDestinationFolderAccess(folderPath)
+            result(nil)
+        case "restoreSavedDestinationFolderAccess":
+            guard let folderPath = call.arguments as? String else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "Expected a string folder path", details: nil))
+                return
+            }
+            result(restoreSavedDestinationFolderAccess(folderPath))
+        case "releaseUnstarredSavedDestinationAccess":
+            let keepPath = call.arguments as? String
+            releaseUnstarredSavedDestinationAccess(keepPath: keepPath)
+            result(nil)
         case "updateDockProgress":
             let progress = call.arguments as! Double
             DockProgress.progress = progress
@@ -267,6 +296,72 @@ class AppDelegate: FlutterAppDelegate {
             }
         } catch {
             print("Failed to restore folder access: \(error)")
+        }
+    }
+
+    private func saveSavedDestinationFolderAccess(_ folderPath: String) throws {
+        let folderURL = URL(fileURLWithPath: folderPath)
+        let bookmarkData = try folderURL.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+        var bookmarks = Defaults[.savedDestinationFolderBookmarks]
+        bookmarks[folderPath] = bookmarkData
+        Defaults[.savedDestinationFolderBookmarks] = bookmarks
+    }
+
+    private func removeSavedDestinationFolderAccess(_ folderPath: String) {
+        var bookmarks = Defaults[.savedDestinationFolderBookmarks]
+        bookmarks.removeValue(forKey: folderPath)
+        Defaults[.savedDestinationFolderBookmarks] = bookmarks
+    }
+
+    private func releaseUnstarredSavedDestinationAccess(keepPath: String?) {
+        let bookmarks = Defaults[.savedDestinationFolderBookmarks]
+        let pathsToRelease = activeSavedDestinationURLs.keys.filter { path in
+            bookmarks[path] == nil && path != keepPath
+        }
+        for path in pathsToRelease {
+            if let activeURL = activeSavedDestinationURLs.removeValue(forKey: path) {
+                activeURL.stopAccessingSecurityScopedResource()
+            }
+        }
+    }
+
+    override func applicationWillTerminate(_ notification: Notification) {
+        for activeURL in activeSavedDestinationURLs.values {
+            activeURL.stopAccessingSecurityScopedResource()
+        }
+        activeSavedDestinationURLs.removeAll()
+        super.applicationWillTerminate(notification)
+    }
+
+    private func restoreSavedDestinationFolderAccess(_ folderPath: String) -> Bool {
+        if activeSavedDestinationURLs[folderPath] != nil {
+            return true
+        }
+        guard let bookmarkData = Defaults[.savedDestinationFolderBookmarks][folderPath] else {
+            return FileManager.default.isWritableFile(atPath: folderPath)
+        }
+        do {
+            var isStale = false
+            let url = try URL(resolvingBookmarkData: bookmarkData, options: .withSecurityScope, bookmarkDataIsStale: &isStale)
+            guard url.startAccessingSecurityScopedResource() else {
+                return false
+            }
+            activeSavedDestinationURLs[folderPath] = url
+            if isStale {
+                if let refreshed = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+                    var bookmarks = Defaults[.savedDestinationFolderBookmarks]
+                    bookmarks[folderPath] = refreshed
+                    Defaults[.savedDestinationFolderBookmarks] = bookmarks
+                }
+            }
+            return true
+        } catch {
+            print("Failed to restore saved folder access for \(folderPath): \(error)")
+            return false
         }
     }
     
