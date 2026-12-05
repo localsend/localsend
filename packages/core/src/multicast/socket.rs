@@ -96,10 +96,8 @@ fn bind_multicast_socket_v4(
 
     // All sockets share the same port. Windows has no `SO_REUSEPORT`.
     socket.set_reuse_address(true)?;
-    // SO_REUSEPORT (Linux 3.9+) only lets a second LocalSend instance co-bind
-    // the port on the same host. Old kernels predating it (e.g. Linux 3.0.35)
-    // reject it with ENOPROTOOPT; that must not abort multicast socket setup
-    // and disable discovery for the whole device, so treat it as best-effort.
+    // Linux before 3.9 has no `SO_REUSEPORT` either; `SO_REUSEADDR` alone
+    // shares a UDP port there, so a failure must not disable discovery.
     #[cfg(all(unix, not(any(target_os = "solaris", target_os = "illumos"))))]
     if let Err(err) = socket.set_reuse_port(true) {
         tracing::debug!("SO_REUSEPORT unavailable, continuing without it: {err:#}");
@@ -141,10 +139,7 @@ fn bind_multicast_socket_v6(
     socket.set_only_v6(true)?;
 
     socket.set_reuse_address(true)?;
-    // SO_REUSEPORT (Linux 3.9+) only lets a second LocalSend instance co-bind
-    // the port on the same host. Old kernels predating it (e.g. Linux 3.0.35)
-    // reject it with ENOPROTOOPT; that must not abort multicast socket setup
-    // and disable discovery for the whole device, so treat it as best-effort.
+    // Best-effort, see `bind_multicast_socket_v4`.
     #[cfg(all(unix, not(any(target_os = "solaris", target_os = "illumos"))))]
     if let Err(err) = socket.set_reuse_port(true) {
         tracing::debug!("SO_REUSEPORT unavailable, continuing without it: {err:#}");
