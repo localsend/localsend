@@ -79,6 +79,7 @@ const _networkBlacklistKey = 'ls_network_blacklist';
 const _timeoutKey = 'ls_timeout';
 const _multicastGroupKey = 'ls_multicast_group';
 const _destinationKey = 'ls_destination';
+const _savedDestinationsKey = 'ls_saved_destinations';
 const _saveToGallery = 'ls_save_to_gallery';
 const _saveToHistory = 'ls_save_to_history';
 const _quickSave = 'ls_quick_save'; // a QuickSaveMode; was a bool until storage version 2 ('ls_quick_save_from_favorites' is merged into this key)
@@ -430,6 +431,14 @@ class PersistenceService {
     } else {
       await _prefs.setString(_destinationKey, destination);
     }
+  }
+
+  List<String> getSavedDestinations() {
+    return _prefs.getStringList(_savedDestinationsKey) ?? [];
+  }
+
+  Future<void> setSavedDestinations(List<String> destinations) async {
+    await _prefs.setStringList(_savedDestinationsKey, destinations);
   }
 
   bool isSaveToGallery() {

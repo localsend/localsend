@@ -257,6 +257,8 @@
     "title": "Options",
     "destination": "@:settingsTab.receive.destination",
     "appDirectory": "(LocalSend folder)",
+    "saveDestination": "Save folder",
+    "removeSavedDestination": "Remove saved folder",
     "saveToGallery": "@:settingsTab.receive.saveToGallery",
     "saveToGalleryOff": "Turned off automatically because there are folders."
   },
