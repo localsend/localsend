@@ -87,6 +87,13 @@ dev_dependencies:
   test: ^1.30.0
 
 dependency_overrides:
+  desktop_drop:
+    # Includes upstream Linux portal drag-and-drop lifecycle fix (MixinNetwork/flutter-plugins#505)
+    # without the breaking 0.9.0 API and Flutter >= 3.47.7 requirement.
+    git:
+      url: https://github.com/MixinNetwork/flutter-plugins.git
+      ref: 5f33a92bf8d6da7ee3a26f9a7d675f984ace66f9
+      path: packages/desktop_drop
   device_apps:
     # Migrate to another maintained package to fetch installed apps on Android
     git:
