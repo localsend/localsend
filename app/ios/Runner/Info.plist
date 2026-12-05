@@ -140,7 +140,7 @@
 
     <!-- Permissions -->
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>The app needs photo library access so that the user can select photos to share.</string>
+    <string>LocalSend uses photo library access to select photos to share and to save received media to the LocalSend album.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>The app saves received media to the photo library.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
