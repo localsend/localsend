@@ -1288,7 +1288,7 @@ class Translations$dialogs$addressInput$pt_BR extends Translations$dialogs$addre
   @override
   String get title => 'Digite o endereço';
   @override
-  String get hashtag => 'Jogo da velha';
+  String get hashtag => 'Número do dispositivo';
   @override
   String get ip => 'Endereço de IP';
   @override
