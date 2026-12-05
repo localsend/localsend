@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +37,15 @@ class _TestServerService extends ServerService {
     updatedDirs.add(normalized);
     state = state?.copyWith(
       session: state?.session?.copyWith(destinationDirectory: normalized),
+    );
+  }
+
+  void replaceSession(String sessionId, String destinationDirectory) {
+    state = state?.copyWith(
+      session: state?.session?.copyWith(
+        sessionId: sessionId,
+        destinationDirectory: destinationDirectory,
+      ),
     );
   }
 }
@@ -293,6 +304,102 @@ void main() {
       await tester.tap(find.text('Invoices'));
       await tester.pumpAndSettle();
       expect(serverService.updatedDirs, ['/Users/alice/Invoices']);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('ignores saved-folder restore result if a newer receive session started', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    try {
+      final persistence = MockPersistenceService();
+      when(persistence.getSavedDestinations()).thenReturn(['/Users/alice/Invoices']);
+      final serverService = _TestServerService(_buildServerState('/Users/alice/Downloads'));
+      final restoreCompleter = Completer<bool>();
+
+      await tester.pumpWidget(
+        RefenaScope(
+          overrides: [
+            persistenceProvider.overrideWithValue(persistence),
+            savedDestinationsProvider.overrideWithNotifier(
+              (ref) => SavedDestinationsService(
+                persistence,
+                persistMacOsAccess: (_) async {},
+                removeMacOsAccess: (_) async {},
+                restoreMacOsAccess: (_) => restoreCompleter.future,
+              ),
+            ),
+            serverProvider.overrideWithNotifier((ref) => serverService),
+            selectedReceivingFilesProvider.overrideWithNotifier(
+              (ref) => _TestSelectedFilesService({_sampleFile.id: _sampleFile.fileName}),
+            ),
+          ],
+          child: MaterialApp(
+            home: ReceiveOptionsPage(_buildVm()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Invoices'));
+      await tester.pump();
+
+      // A newer receive session starts before restore completes.
+      serverService.replaceSession('session-2', '/Users/alice/Desktop');
+      await tester.pump();
+
+      restoreCompleter.complete(true);
+      await tester.pumpAndSettle();
+
+      expect(serverService.updatedDirs, isEmpty);
+      expect(find.text('/Users/alice/Desktop'), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('ignores saved-folder restore if a newer receive session started', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    try {
+      final persistence = MockPersistenceService();
+      when(persistence.getSavedDestinations()).thenReturn(['/Users/alice/Invoices']);
+      final serverService = _TestServerService(_buildServerState('/Users/alice/Downloads'));
+      final restoreCompleter = Completer<bool>();
+
+      await tester.pumpWidget(
+        RefenaScope(
+          overrides: [
+            persistenceProvider.overrideWithValue(persistence),
+            savedDestinationsProvider.overrideWithNotifier(
+              (ref) => SavedDestinationsService(
+                persistence,
+                persistMacOsAccess: (_) async {},
+                removeMacOsAccess: (_) async {},
+                restoreMacOsAccess: (_) => restoreCompleter.future,
+              ),
+            ),
+            serverProvider.overrideWithNotifier((ref) => serverService),
+            selectedReceivingFilesProvider.overrideWithNotifier(
+              (ref) => _TestSelectedFilesService({_sampleFile.id: _sampleFile.fileName}),
+            ),
+          ],
+          child: MaterialApp(
+            home: ReceiveOptionsPage(_buildVm()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Invoices'));
+      await tester.pump();
+
+      // A newer receive session starts before restore completes.
+      serverService.replaceSession('session-2', '/Users/alice/Downloads');
+      restoreCompleter.complete(true);
+      await tester.pumpAndSettle();
+
+      expect(serverService.updatedDirs, isEmpty);
+      expect(find.text('/Users/alice/Downloads'), findsOneWidget);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

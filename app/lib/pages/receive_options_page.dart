@@ -114,8 +114,12 @@ class ReceiveOptionsPage extends StatelessWidget {
                               label: Text(formatSavedDestinationLabel(dir, savedDestinations)),
                               selected: isSelected,
                               onSelected: (_) async {
+                                final sessionId = receiveSession.sessionId;
                                 try {
                                   final hasAccess = await ref.notifier(savedDestinationsProvider).restoreDestinationAccess(dir);
+                                  if (ref.read(serverProvider)?.session?.sessionId != sessionId) {
+                                    return;
+                                  }
                                   if (!hasAccess) {
                                     if (context.mounted) {
                                       context.showSnackBar(t.general.error);
@@ -124,7 +128,7 @@ class ReceiveOptionsPage extends StatelessWidget {
                                   }
                                   ref.notifier(serverProvider).setSessionDestinationDir(dir);
                                 } catch (_) {
-                                  if (context.mounted) {
+                                  if (context.mounted && ref.read(serverProvider)?.session?.sessionId == sessionId) {
                                     context.showSnackBar(t.general.error);
                                   }
                                 }

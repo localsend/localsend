@@ -220,6 +220,10 @@ class AppDelegate: FlutterAppDelegate {
                 return
             }
             result(restoreSavedDestinationFolderAccess(folderPath))
+        case "releaseUnstarredSavedDestinationAccess":
+            let keepPath = call.arguments as? String
+            releaseUnstarredSavedDestinationAccess(keepPath: keepPath)
+            result(nil)
         case "updateDockProgress":
             let progress = call.arguments as! Double
             DockProgress.progress = progress
@@ -308,12 +312,29 @@ class AppDelegate: FlutterAppDelegate {
     }
 
     private func removeSavedDestinationFolderAccess(_ folderPath: String) {
-        if let activeURL = activeSavedDestinationURLs.removeValue(forKey: folderPath) {
-            activeURL.stopAccessingSecurityScopedResource()
-        }
         var bookmarks = Defaults[.savedDestinationFolderBookmarks]
         bookmarks.removeValue(forKey: folderPath)
         Defaults[.savedDestinationFolderBookmarks] = bookmarks
+    }
+
+    private func releaseUnstarredSavedDestinationAccess(keepPath: String?) {
+        let bookmarks = Defaults[.savedDestinationFolderBookmarks]
+        let pathsToRelease = activeSavedDestinationURLs.keys.filter { path in
+            bookmarks[path] == nil && path != keepPath
+        }
+        for path in pathsToRelease {
+            if let activeURL = activeSavedDestinationURLs.removeValue(forKey: path) {
+                activeURL.stopAccessingSecurityScopedResource()
+            }
+        }
+    }
+
+    override func applicationWillTerminate(_ notification: Notification) {
+        for activeURL in activeSavedDestinationURLs.values {
+            activeURL.stopAccessingSecurityScopedResource()
+        }
+        activeSavedDestinationURLs.removeAll()
+        super.applicationWillTerminate(notification)
     }
 
     private func restoreSavedDestinationFolderAccess(_ folderPath: String) -> Bool {
