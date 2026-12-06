@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/model/state/send/send_session_state.dart';
+import 'package:localsend_app/model/state/send/sending_file.dart';
 import 'package:localsend_app/model/state/settings_state.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
@@ -11,7 +13,10 @@ import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
+import 'package:localsend_isolates/model/dto/file_dto.dart';
+import 'package:localsend_isolates/model/file_status.dart';
 import 'package:localsend_isolates/model/file_type.dart';
+import 'package:localsend_isolates/model/session_status.dart';
 import 'package:localsend_isolates/rust/api/cancel.dart';
 import 'package:localsend_isolates/rust/api/http.dart';
 import 'package:localsend_isolates/rust/api/model.dart' show PrepareUploadRequestDto, PrepareUploadResponseDto, ProtocolType;
@@ -52,6 +57,8 @@ class _HttpClient extends Fake implements RsHttpClient {
   final prepareUploadCalled = Completer<void>();
   final canceledSessions = <String>[];
   PrepareUploadRequestDto? payload;
+  (String, int)? endpoint;
+  bool disposed = false;
 
   @override
   Future<PrepareUploadResult> prepareUpload({
@@ -64,6 +71,7 @@ class _HttpClient extends Fake implements RsHttpClient {
     required RsCancellationToken cancelToken,
   }) {
     this.payload = payload;
+    endpoint = (ip, port);
     prepareUploadCalled.complete();
     return prepareUploadResponse.future;
   }
@@ -71,6 +79,11 @@ class _HttpClient extends Fake implements RsHttpClient {
   @override
   Future<void> cancel({required ProtocolType protocol, required String ip, required int port, required String sessionId}) async {
     canceledSessions.add(sessionId);
+  }
+
+  @override
+  void dispose() {
+    disposed = true;
   }
 }
 
@@ -80,7 +93,16 @@ class _HttpClientCollection extends Fake implements HttpClientCollection {
   _HttpClientCollection(this.client);
 
   @override
-  RsHttpClient pinnedTo(String fingerprint) => client;
+  RsHttpClient pinnedTo(String fingerprint, {int? timeoutMs}) => client;
+}
+
+class _SendNotifierWithSession extends SendNotifier {
+  final SendSessionState session;
+
+  _SendNotifierWithSession(this.session);
+
+  @override
+  Map<String, SendSessionState> init() => {session.sessionId: session};
 }
 
 void main() {
@@ -143,6 +165,54 @@ void main() {
     expect(client.canceledSessions, ['remote-session']);
   });
 
+  test('requests fresh tokens for failed files without resending completed ones', () async {
+    final peer = _createDevice(fingerprint: 'target');
+    final session = SendSessionState(
+      sessionId: 'old-local',
+      remoteSessionId: 'old-remote',
+      background: true,
+      status: SessionStatus.finishedWithErrors,
+      target: peer,
+      files: {
+        for (final id in ['done', 'failed']) id: _preparedFile(id),
+      },
+      hashedFileCount: 2,
+      startTime: null,
+      endTime: null,
+      sendingTasks: null,
+      errorMessage: null,
+    );
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        sendProvider.overrideWithNotifier((_) => _SendNotifierWithSession(session)),
+        settingsProvider.overrideWithNotifier((_) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    ref
+        .notifier(fileTransferProvider)
+        .setStatuses(
+          sessionId: session.sessionId,
+          statuses: {'done': FileStatus.finished, 'failed': FileStatus.failed},
+        );
+    final current = peer.copyWith(ip: '127.0.0.1', port: 50124);
+    final restarted = ref.notifier(sendProvider).restartFailedSession(session.sessionId, current);
+    await client.prepareUploadCalled.future.timeout(const Duration(seconds: 5));
+    expect(client.canceledSessions, ['old-remote']);
+    expect(client.endpoint, ('127.0.0.1', 50124));
+    expect(client.payload!.files.values.single.fileName, 'failed.txt');
+    expect(ref.read(sendProvider).values.single.files.values.single.token, isNull);
+    client.prepareUploadResponse.completeError(const RsHttpClientError_Unreachable('Test finished'));
+    await restarted;
+  });
+
   for (final text in ['Hello, 你好 👋', 'a' * 16384, 'a' * 105000, '中' * 6000]) {
     final bytes = utf8.encode(text);
     test('inline preview is bounded without losing ${bytes.length} bytes of text', () async {
@@ -196,6 +266,16 @@ void main() {
     });
   }
 }
+
+SendingFile _preparedFile(String id) => SendingFile(
+  file: FileDto(id: id, fileName: '$id.txt', size: 1, fileType: FileType.text, hash: null, preview: null, metadata: null),
+  token: 'old-token',
+  thumbnail: null,
+  asset: null,
+  path: null,
+  bytes: const [97],
+  errorMessage: null,
+);
 
 Device _createDevice({required String fingerprint}) {
   return Device(

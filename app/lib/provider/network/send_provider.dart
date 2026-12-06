@@ -90,9 +90,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     required List<CrossFile> files,
     required bool background,
   }) async {
-    // Pinned to the device the user picked, so the request is not sent at all
-    // if someone else answers on that address.
-    final client = ref.read(httpProvider).pinnedTo(target.fingerprint);
     final sessionId = _uuid.v4();
     final createChecksums = ref.read(settingsProvider).createChecksums;
 
@@ -251,6 +248,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     bool pinFirstAttempt = true;
 
     String? pin;
+    // Pinned to the device the user picked, so the request is not sent at all
+    // if someone else answers on that address.
+    final client = ref.read(httpProvider).pinnedTo(target.fingerprint);
     final prepareUploadCancelToken = rust_cancel.createCancellationToken();
     _prepareUploadCancelTokens[sessionId] = prepareUploadCancelToken;
     try {
@@ -365,6 +365,8 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       } while (invalidPin);
     } finally {
       _prepareUploadCancelTokens.remove(sessionId);
+      // The upload task owns its own connection pool.
+      client.dispose();
     }
 
     if (response == null) {
@@ -597,6 +599,37 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
 
   final uriContent = UriContent();
 
+  /// Negotiates a fresh upload when a failed session's peer changes routes.
+  /// The receiver's old session and file tokens are bound to the old address.
+  Future<void> restartFailedSession(String sessionId, Device target) async {
+    final session = state[sessionId];
+    if (session == null || session.status != SessionStatus.finishedWithErrors || target.ip == null) {
+      return;
+    }
+
+    final transfers = ref.read(fileTransferProvider);
+    final files = [
+      for (final entry in session.files.entries)
+        if (session.remoteSessionId == null || transfers.getStatus(sessionId: sessionId, fileId: entry.key) == FileStatus.failed)
+          entry.value.toCrossFile(),
+    ];
+    if (files.isEmpty) {
+      return;
+    }
+
+    if (session.remoteSessionId case final remoteSessionId?) {
+      // Give the old route a chance to release the receiver's session slot
+      // before sending a new request. The old link may already have vanished.
+      await _notifyReceiverCancel(session.target, remoteSessionId, timeoutMs: 2000);
+    }
+    final current = state[sessionId];
+    if (current == null || current.status != SessionStatus.finishedWithErrors) {
+      return;
+    }
+    closeSession(sessionId);
+    await startSession(target: target, files: files, background: current.background);
+  }
+
   /// Sends a single file. Currently only used to retry a failed file.
   Future<void> sendFile({
     required String sessionId,
@@ -787,17 +820,19 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
 
   /// Tells [target] that its session [remoteSessionId] is canceled.
   /// Errors are only logged.
-  Future<void> _notifyReceiverCancel(Device target, String remoteSessionId) async {
+  Future<void> _notifyReceiverCancel(Device target, String remoteSessionId, {int? timeoutMs}) async {
     try {
-      await ref
-          .read(httpProvider)
-          .pinnedTo(target.fingerprint)
-          .cancel(
-            protocol: target.getProtocolType(),
-            ip: target.ip!,
-            port: target.port,
-            sessionId: remoteSessionId,
-          );
+      final client = ref.read(httpProvider).pinnedTo(target.fingerprint, timeoutMs: timeoutMs);
+      try {
+        await client.cancel(
+          protocol: target.getProtocolType(),
+          ip: target.ip!,
+          port: target.port,
+          sessionId: remoteSessionId,
+        );
+      } finally {
+        client.dispose();
+      }
     } catch (e) {
       _logger.warning('Error while canceling session', e);
     }
@@ -909,4 +944,18 @@ extension on SendSessionState {
         ),
     );
   }
+}
+
+extension on SendingFile {
+  CrossFile toCrossFile() => CrossFile(
+    name: file.fileName,
+    fileType: file.fileType,
+    size: file.size,
+    thumbnail: thumbnail,
+    asset: asset,
+    path: path,
+    bytes: bytes,
+    lastModified: file.metadata?.lastModified,
+    lastAccessed: file.metadata?.lastAccessed,
+  );
 }

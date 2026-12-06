@@ -168,6 +168,13 @@ final sendTabVmProvider = ViewProvider((ref) {
     onTapDeviceMultiSend: (context, device) async {
       final session = ref.read(sendProvider).values.forDevice(device);
       if (session != null) {
+        final previous = session.target;
+        if (session.status == SessionStatus.finishedWithErrors &&
+            device.ip != null &&
+            (previous.ip != device.ip || previous.port != device.port || previous.https != device.https)) {
+          await ref.notifier(sendProvider).restartFailedSession(session.sessionId, device);
+          return;
+        }
         if (session.status == SessionStatus.waiting) {
           ref.notifier(sendProvider).setBackground(session.sessionId, false);
           await context.push(

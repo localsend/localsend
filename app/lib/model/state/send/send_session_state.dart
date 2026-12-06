@@ -59,13 +59,17 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
 extension SendSessionLookup on Iterable<SendSessionState> {
   SendSessionState? forDevice(Device device) {
     if (device.fingerprint.isNotEmpty) {
-      return firstWhereOrNull((session) => session.target.fingerprint == device.fingerprint);
+      final exact = firstWhereOrNull((session) => session.target.fingerprint == device.fingerprint);
+      if (exact != null) {
+        return exact;
+      }
     }
+    final candidates = device.fingerprint.isEmpty ? this : where((session) => session.target.fingerprint.isEmpty);
     if (device.ip != null) {
-      return firstWhereOrNull((session) => session.target.ip == device.ip && session.target.port == device.port);
+      return candidates.firstWhereOrNull((session) => session.target.ip == device.ip && session.target.port == device.port);
     }
     final signalingId = device.signalingId;
-    return signalingId == null ? null : firstWhereOrNull((session) => session.target.signalingId == signalingId);
+    return signalingId == null ? null : candidates.firstWhereOrNull((session) => session.target.signalingId == signalingId);
   }
 }
 

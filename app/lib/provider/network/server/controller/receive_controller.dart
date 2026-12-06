@@ -665,25 +665,25 @@ class ReceiveController {
 
     // fail further uploads
     server.ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerCancelSessionAction(sessionId: session.sessionId));
+    closeSession();
 
     // notify sender
     final target = session.sender;
     try {
-      server.ref
-          .read(httpProvider)
-          .pinnedTo(target.fingerprint)
-          // ignore: unawaited_futures
-          .cancel(
-            protocol: target.getProtocolType(),
-            ip: target.ip!,
-            port: target.port,
-            sessionId: session.sessionId,
-          );
+      final client = server.ref.read(httpProvider).pinnedTo(target.fingerprint);
+      try {
+        await client.cancel(
+          protocol: target.getProtocolType(),
+          ip: target.ip!,
+          port: target.port,
+          sessionId: session.sessionId,
+        );
+      } finally {
+        client.dispose();
+      }
     } catch (e) {
       _logger.warning('Failed to notify sender', e);
     }
-
-    closeSession();
   }
 
   void closeSession() {

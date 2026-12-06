@@ -47,4 +47,17 @@ void main() {
 
     expect([_session(first), secondSession].forDevice(second), same(secondSession));
   });
+
+  test('retains a waiting session when discovery identifies its endpoint', () {
+    final unidentified = Device.empty.copyWith(ip: '127.0.0.1', port: 50001);
+    final identified = unidentified.copyWith(fingerprint: 'peer');
+    final waiting = _session(unidentified);
+    final exact = _session(identified.copyWith(ip: '192.168.1.5', port: 53317));
+    final otherPeer = _session(unidentified.copyWith(fingerprint: 'other'));
+
+    expect([otherPeer, waiting].forDevice(identified), same(waiting));
+    expect([otherPeer].forDevice(identified), isNull);
+    expect([waiting, exact].forDevice(identified), same(exact));
+    expect([waiting].forDevice(identified.copyWith(port: 50002)), isNull);
+  });
 }
