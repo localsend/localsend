@@ -29,6 +29,7 @@ import android.net.wifi.aware.WifiAwareSession
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -89,9 +90,9 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
     private val pending = mutableMapOf<PeerHandle, Int>()
     private var nextMessage = 0
     private val socketSlots = Semaphore(40)
-    // Rust may enqueue a registration before the link disappears. Keep the
-    // observed interface indices through teardown until Dart handles it.
-    private val awareInterfaces = mutableMapOf<Int, String>()
+    // Registrations carry the interface name captured at accept, even if
+    // Android has since reused its index for another interface.
+    private val awareInterfaces = mutableSetOf<String>()
 
     private val availability = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = reconnect()
@@ -101,7 +102,9 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "supported" -> result.success(isSupported)
-                "isAwareInterface" -> result.success(isAwareInterface(call.argument<Int>("scope")))
+                "shouldSkipScopedRegistration" -> result.success(
+                    shouldSkipScopedRegistration(call.argument<String>("interface"), call.argument<Int>("scope")),
+                )
                 "requestAccess" -> when {
                     !isSupported -> result.success(false)
                     activity.checkSelfPermission(permissions.first()) == PackageManager.PERMISSION_GRANTED -> result.success(true)
@@ -132,18 +135,17 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
     }
 
     @Suppress("DEPRECATION")
-    private fun isAwareInterface(scope: Int?): Boolean {
-        if (!isSupported || scope == null || scope <= 0) return false
-        val name = runCatching { NetworkInterface.getByIndex(scope)?.name }.getOrNull()
-        if (name == null) return scope in awareInterfaces
-        if (awareInterfaces[scope] == name) return true
-        // The OS can reuse an index for a different interface after teardown.
-        awareInterfaces.remove(scope)
+    private fun shouldSkipScopedRegistration(name: String?, scope: Int?): Boolean {
+        if (name == null || scope == null || scope <= 0) return true
+        if (name in awareInterfaces) return true
+        // A reused scope cannot route back to the original sender.
+        if (runCatching { NetworkInterface.getByIndex(scope)?.name }.getOrNull() != name) return true
+        if (!isSupported) return false
         val awareNetwork = connectivity.allNetworks.any { network ->
             connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI_AWARE) == true &&
                 connectivity.getLinkProperties(network)?.interfaceName == name
         }
-        if (awareNetwork) awareInterfaces[scope] = name
+        if (awareNetwork) awareInterfaces.add(name)
         return awareNetwork
     }
 
@@ -430,9 +432,7 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
 
         override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
             if (paths[peer] !== this) return
-            val name = properties.interfaceName ?: return
-            val scope = runCatching { NetworkInterface.getByName(name)?.index }.getOrNull() ?: return
-            if (scope > 0) awareInterfaces[scope] = name
+            properties.interfaceName?.let(awareInterfaces::add)
         }
 
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -440,9 +440,9 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
             val info = capabilities.transportInfo as? WifiAwareNetworkInfo ?: return
             val address = info.peerIpv6Addr ?: return
             val remotePort = initiatorPort ?: info.port.takeIf { it in 1..65535 && info.transportProtocol == TCP } ?: return
-            address.scopedInterface?.let { awareInterfaces[address.scopeId] = it.name }
+            address.scopedInterface?.let { awareInterfaces.add(it.name) }
             try {
-                proxy = WifiAwareProxy(network, InetSocketAddress(address, remotePort), socketSlots) { error ->
+                proxy = WifiAwareProxy(network, InetSocketAddress(address, remotePort), socketSlots, handler) { error ->
                     handler.post {
                         if (paths[peer] === this) {
                             Log.w(TAG, "Wi-Fi Aware proxy listener failed", error)
@@ -487,6 +487,7 @@ private class WifiAwareProxy(
     private val network: Network,
     private val remote: InetSocketAddress,
     private val slots: Semaphore,
+    private val handler: Handler,
     private val onListenerFailure: (IOException) -> Unit,
 ) {
     private val listener = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
@@ -531,9 +532,14 @@ private class WifiAwareProxy(
                 if (!track(peer)) return
                 try {
                     peer.connect(remote, 5000)
-                    val request = executor.submit { pipe(local, peer) }
-                    pipe(peer, local)
-                    request.get()
+                    val bridge = TcpBridge(local, peer, handler)
+                    try {
+                        val request = executor.submit { bridge.copy(local, peer) }
+                        bridge.copy(peer, local)
+                        request.get()
+                    } finally {
+                        bridge.close()
+                    }
                 } finally {
                     untrack(peer)
                 }
@@ -544,16 +550,6 @@ private class WifiAwareProxy(
             untrack(local)
             closeSocket(local)
             slots.release()
-        }
-    }
-
-    private fun pipe(source: Socket, destination: Socket) {
-        try {
-            source.getInputStream().copyTo(destination.getOutputStream(), 64 * 1024)
-            destination.shutdownOutput()
-        } catch (_: IOException) {
-            closeSocket(source)
-            closeSocket(destination)
         }
     }
 
@@ -577,5 +573,68 @@ private class WifiAwareProxy(
 
     private fun closeSocket(socket: Socket) {
         runCatching { socket.close() }
+    }
+}
+
+/** Gives the remaining direction time to finish after a TCP half-close. */
+private class TcpBridge(
+    private val local: Socket,
+    private val peer: Socket,
+    private val handler: Handler,
+) {
+    companion object {
+        private const val DRAIN_IDLE_TIMEOUT_MS = 120_000L
+    }
+
+    @Volatile private var lastProgress = 0L
+    private var draining = false
+    private var closed = false
+    private val checkDrain = Runnable { checkDrainProgress() }
+
+    fun copy(source: Socket, destination: Socket) {
+        try {
+            val input = source.getInputStream()
+            val output = destination.getOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val size = input.read(buffer)
+                if (size == -1) break
+                output.write(buffer, 0, size)
+                lastProgress = SystemClock.uptimeMillis()
+            }
+            destination.shutdownOutput()
+            beginDrain()
+        } catch (_: IOException) {
+            close()
+        }
+    }
+
+    @Synchronized
+    private fun beginDrain() {
+        // A fully open connection may be waiting for the recipient to accept.
+        if (closed || draining) return
+        draining = true
+        lastProgress = SystemClock.uptimeMillis()
+        handler.postDelayed(checkDrain, DRAIN_IDLE_TIMEOUT_MS)
+    }
+
+    @Synchronized
+    private fun checkDrainProgress() {
+        if (closed) return
+        val remaining = DRAIN_IDLE_TIMEOUT_MS - (SystemClock.uptimeMillis() - lastProgress)
+        if (remaining <= 0) {
+            close()
+        } else {
+            handler.postDelayed(checkDrain, remaining)
+        }
+    }
+
+    @Synchronized
+    fun close() {
+        if (closed) return
+        closed = true
+        handler.removeCallbacks(checkDrain)
+        runCatching { local.close() }
+        runCatching { peer.close() }
     }
 }

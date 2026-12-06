@@ -27,6 +27,23 @@ impl PeerIp {
             },
         }
     }
+
+    /// Snapshots the name while this scope still belongs to the TCP interface.
+    #[cfg(any(target_os = "android", all(test, target_os = "linux")))]
+    pub(crate) fn interface_name(self) -> Option<String> {
+        let scope = self.scope_id?;
+        let mut name = [0; libc::IF_NAMESIZE];
+        // if_indextoname writes at most IF_NAMESIZE bytes including the NUL.
+        unsafe {
+            if libc::if_indextoname(scope, name.as_mut_ptr()).is_null() {
+                return None;
+            }
+            std::ffi::CStr::from_ptr(name.as_ptr())
+                .to_str()
+                .ok()
+                .map(str::to_owned)
+        }
+    }
 }
 
 impl fmt::Display for PeerIp {
@@ -56,6 +73,20 @@ mod tests {
         let peer = PeerIp::from_remote_addr(&addr.into());
         assert_eq!(peer.scope_id, Some(3));
         assert_eq!(peer.to_string(), "fe80::1%3");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_interface_name_is_captured_from_scope() {
+        let scope = unsafe { libc::if_nametoindex(c"lo".as_ptr()) };
+        assert_ne!(scope, 0);
+        let addr = SocketAddrV6::new("fe80::1".parse().unwrap(), 50000, 0, scope);
+        assert_eq!(
+            PeerIp::from_remote_addr(&addr.into())
+                .interface_name()
+                .as_deref(),
+            Some("lo")
+        );
     }
 
     #[test]

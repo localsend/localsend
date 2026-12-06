@@ -183,10 +183,12 @@ class HttpServerStartedEvent extends HttpServerEvent {
 /// handshake, so the fingerprint cannot be spoofed.
 class HttpServerRegisterEvent extends HttpServerEvent {
   final String ip;
+  final String? ingressInterface;
   final RegisterDtoV2 info;
 
   HttpServerRegisterEvent({
     required this.ip,
+    required this.ingressInterface,
     required this.info,
   });
 }
@@ -465,8 +467,8 @@ Future<void> setupHttpServerIsolate(
             await for (final event in events) {
               final holder = ref.read(_receiveSessionProvider);
               switch (event) {
-                case RsServerEvent_Register(:final ip, :final info):
-                  emit(HttpServerRegisterEvent(ip: ip, info: info));
+                case RsServerEvent_Register(:final ip, :final ingressInterface, :final info):
+                  emit(HttpServerRegisterEvent(ip: ip, ingressInterface: ingressInterface, info: info));
                 case RsServerEvent_PrepareUpload(:final sessionId, :final ip, :final info, :final senderFingerprint, :final files):
                   // The Rust server is the authority on the single-session
                   // invariant: a new request means the old session is over.

@@ -474,12 +474,17 @@ async fn start_server_with_listener(
         };
         at_connection_limit = false;
 
+        let ip = PeerIp::from_remote_addr(&remote_addr);
+        #[cfg(target_os = "android")]
+        let ingress_interface = ip.interface_name();
+        #[cfg(not(target_os = "android"))]
+        let ingress_interface = None;
         let tls_acceptor = tls_acceptor.clone();
         let app_state = app_state.clone();
         let cancel = cancel.clone();
         connections.spawn(async move {
             let _permit = permit;
-            let serve = serve_connection(tcp_stream, remote_addr, tls_acceptor, app_state);
+            let serve = serve_connection(tcp_stream, ip, ingress_interface, tls_acceptor, app_state);
             tokio::select! {
                 _ = serve => {}
                 // Hard-drop the connection when the server is stopped.
@@ -491,7 +496,8 @@ async fn start_server_with_listener(
 
 async fn serve_connection(
     tcp_stream: tokio::net::TcpStream,
-    remote_addr: SocketAddr,
+    ip: PeerIp,
+    ingress_interface: Option<String>,
     tls_acceptor: Option<tokio_rustls::TlsAcceptor>,
     app_state: AppState,
 ) {
@@ -508,7 +514,8 @@ async fn serve_connection(
             let client_info = {
                 let (_, server_connection) = tls_stream.get_ref();
                 RequestClientInfo {
-                    ip: PeerIp::from_remote_addr(&remote_addr),
+                    ip,
+                    ingress_interface,
                     tls: true,
                     // No certificate when client auth is optional (web pages served)
                     // and the client (e.g. a browser) did not present one.
@@ -524,7 +531,8 @@ async fn serve_connection(
         }
         None => {
             let client_info = RequestClientInfo {
-                ip: PeerIp::from_remote_addr(&remote_addr),
+                ip,
+                ingress_interface,
                 tls: false,
                 cert: None,
             };
@@ -582,6 +590,9 @@ fn create_tls_config(
 pub struct RequestClientInfo {
     /// The IP address of the client, including the IPv6 scope when present.
     ip: PeerIp,
+
+    /// On Android, the interface name captured before the IPv6 scope can be reused.
+    ingress_interface: Option<String>,
 
     /// Whether the connection uses TLS.
     tls: bool,

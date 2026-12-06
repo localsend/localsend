@@ -59,7 +59,7 @@ class ReceiveController {
       return;
     }
 
-    if (await WifiAwareService.isInboundFromAware(event.ip)) {
+    if (await WifiAwareService.shouldSkipInboundRegistration(event.ip, event.ingressInterface)) {
       return;
     }
     // Feed the device into the discovery store; it comes back (and is

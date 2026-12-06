@@ -179,7 +179,8 @@ impl DiscoveryState {
 
     /// Registers with `host:port` and, when a device answers, puts it into
     /// the store. Returns the device's stored state after the merge, or
-    /// `None` when the answer carried this device's own fingerprint.
+    /// `None` when the answer carried this device's own fingerprint or the
+    /// channel was withdrawn while the request was in flight.
     async fn probe(
         &self,
         client: &LsHttpClientV2,
@@ -187,6 +188,12 @@ impl DiscoveryState {
         port: u16,
         protocol: ProtocolType,
     ) -> Result<Option<StatefulDevice>, ClientError> {
+        let channel = HttpChannel {
+            host: host.to_string(),
+            port,
+            protocol,
+        };
+        let probe = self.store.begin_probe(&channel);
         let response = client
             .register(protocol, host, port, self.register_dto())
             .await?;
@@ -205,7 +212,10 @@ impl DiscoveryState {
         }
 
         let device = confirmed_device(response.body, host.to_string(), port, protocol, fingerprint);
-        let (_, merged) = self.observed(device, Observation::Reached, None);
+        let merged = probe.confirm(device, |event| self.emit(event));
+        if merged.is_some() {
+            self.confirmations.fetch_add(1, Ordering::Relaxed);
+        }
         Ok(merged)
     }
 

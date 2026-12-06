@@ -184,6 +184,7 @@ sealed class RsServerEvent with _$RsServerEvent {
   /// handshake, so the fingerprint cannot be spoofed.
   const factory RsServerEvent.register({
     required String ip,
+    String? ingressInterface,
     required RegisterDtoV2 info,
   }) = RsServerEvent_Register;
 

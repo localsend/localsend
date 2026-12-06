@@ -143,7 +143,7 @@ class WifiAwareService extends Notifier<WifiAwareState> {
     }
   }
 
-  static Future<bool> isInboundFromAware(String host) async {
+  static Future<bool> shouldSkipInboundRegistration(String host, String? ingressInterface) async {
     if (Platform.isIOS) {
       // The receiving bridge dials the local Rust server. Its source address
       // cannot be used to reach the sender.
@@ -153,12 +153,17 @@ class WifiAwareService extends Notifier<WifiAwareState> {
     if (!Platform.isAndroid || percent == -1) {
       return false;
     }
+    if (ingressInterface == null) {
+      // A scoped connection whose interface disappeared before it could be
+      // identified cannot supply a reliable route back to the peer.
+      return true;
+    }
     final scope = int.tryParse(host.substring(percent + 1));
     if (scope == null) {
-      return false;
+      return true;
     }
     try {
-      return await _channel.invokeMethod<bool>('isAwareInterface', {'scope': scope}) ?? false;
+      return await _channel.invokeMethod<bool>('shouldSkipScopedRegistration', {'interface': ingressInterface, 'scope': scope}) ?? false;
     } catch (_) {
       return false;
     }

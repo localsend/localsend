@@ -456,12 +456,75 @@ struct StoreState {
     devices: Vec<StatefulDevice>,
     // Keep the authentication decision even when the last route disappears.
     withdrawn_verified: HashSet<String>,
+    probes: HashMap<HttpChannel, HashSet<u64>>,
+    next_probe_id: u64,
+}
+
+/// An in-flight probe. Withdrawal invalidates all probes for that channel.
+pub(super) struct ChannelProbe<'a> {
+    store: &'a DeviceStore,
+    channel: &'a HttpChannel,
+    id: u64,
+}
+
+impl ChannelProbe<'_> {
+    pub(super) fn confirm(
+        &self,
+        device: DiscoveredDevice,
+        emit: impl FnOnce(DiscoveryEvent),
+    ) -> Option<StatefulDevice> {
+        let mut state = self.store.state.lock().unwrap();
+        if !state
+            .probes
+            .get(self.channel)
+            .is_some_and(|ids| ids.contains(&self.id))
+        {
+            return None;
+        }
+        debug_assert_eq!(device.channel.http(), Some(self.channel));
+        let (event, merged) = DeviceStore::merge(
+            &mut state,
+            device,
+            Observation::Reached,
+            None,
+            SystemTime::now(),
+        );
+        // Publish before withdrawal can acquire the lock and send its event.
+        if let Some(event) = event {
+            emit(event);
+        }
+        merged
+    }
+}
+
+impl Drop for ChannelProbe<'_> {
+    fn drop(&mut self) {
+        let mut state = self.store.state.lock().unwrap();
+        if let Some(ids) = state.probes.get_mut(self.channel) {
+            ids.remove(&self.id);
+            if ids.is_empty() {
+                state.probes.remove(self.channel);
+            }
+        }
+    }
 }
 
 impl DeviceStore {
     pub(super) fn new() -> Self {
         Self {
             state: Mutex::new(StoreState::default()),
+        }
+    }
+
+    pub(super) fn begin_probe<'a>(&'a self, channel: &'a HttpChannel) -> ChannelProbe<'a> {
+        let mut state = self.state.lock().unwrap();
+        let id = state.next_probe_id;
+        state.next_probe_id += 1;
+        state.probes.entry(channel.clone()).or_default().insert(id);
+        ChannelProbe {
+            store: self,
+            channel,
+            id,
         }
     }
 
@@ -486,10 +549,21 @@ impl DeviceStore {
         timestamp: SystemTime,
     ) -> (Option<DiscoveryEvent>, Option<StatefulDevice>) {
         let mut state = self.state.lock().unwrap();
+        Self::merge(&mut state, device, observation, announcement, timestamp)
+    }
+
+    fn merge(
+        state: &mut StoreState,
+        device: DiscoveredDevice,
+        observation: Observation,
+        announcement: Option<Announcement>,
+        timestamp: SystemTime,
+    ) -> (Option<DiscoveryEvent>, Option<StatefulDevice>) {
         let StoreState {
             devices,
             withdrawn_verified,
-        } = &mut *state;
+            ..
+        } = state;
         let index = match devices
             .iter()
             .position(|known| known.device.fingerprint == device.fingerprint)
@@ -575,7 +649,12 @@ impl DeviceStore {
         let StoreState {
             devices,
             withdrawn_verified,
+            probes,
+            ..
         } = &mut *state;
+        if let Some(http) = channel.http() {
+            probes.remove(http);
+        }
         let mut events = Vec::new();
         devices.retain_mut(|known| {
             if known.channels.remove(channel).is_none() {
@@ -1331,6 +1410,32 @@ mod tests {
             DiscoveryEvent::Discovered { .. }
         ));
         assert!(store.by_fingerprint("a").unwrap().verified);
+    }
+
+    #[test]
+    fn test_withdrawal_invalidates_ongoing_probes_even_if_the_port_is_reused() {
+        let store = DeviceStore::new();
+        let previous = device("previous", "127.0.0.1");
+        let channel = previous.channel.http().unwrap();
+        let favorite = store.begin_probe(channel);
+        let discovery = store.begin_probe(channel);
+        // No route has been observed yet, but both in-flight probes are stale.
+        assert!(store.forget_channel(&previous.channel).is_empty());
+
+        let reconnected = store.begin_probe(channel);
+        drop(favorite);
+        assert!(discovery
+            .confirm(previous.clone(), |_| panic!("stale observation emitted"))
+            .is_none());
+        assert!(store.by_fingerprint("previous").is_none());
+
+        let replacement = device("replacement", "127.0.0.1");
+        assert!(reconnected
+            .confirm(replacement, |event| {
+                assert!(matches!(event, DiscoveryEvent::Discovered { .. }));
+            })
+            .is_some());
+        assert!(store.by_fingerprint("replacement").is_some());
     }
 
     /// HTTP channels attached before the device was verified are dropped

@@ -5024,9 +5024,11 @@ impl SseDecode for crate::api::server::RsServerEvent {
         match tag_ {
             0 => {
                 let mut var_ip = <String>::sse_decode(deserializer);
+                let mut var_ingressInterface = <Option<String>>::sse_decode(deserializer);
                 let mut var_info = <crate::api::server::RegisterDtoV2>::sse_decode(deserializer);
                 return crate::api::server::RsServerEvent::Register {
                     ip: var_ip,
+                    ingress_interface: var_ingressInterface,
                     info: var_info,
                 };
             }
@@ -6582,9 +6584,14 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::discovery::RsOutbound>
 impl flutter_rust_bridge::IntoDart for crate::api::server::RsServerEvent {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
-            crate::api::server::RsServerEvent::Register { ip, info } => [
+            crate::api::server::RsServerEvent::Register {
+                ip,
+                ingress_interface,
+                info,
+            } => [
                 0.into_dart(),
                 ip.into_into_dart().into_dart(),
+                ingress_interface.into_into_dart().into_dart(),
                 info.into_into_dart().into_dart(),
             ]
             .into_dart(),
@@ -8058,9 +8065,14 @@ impl SseEncode for crate::api::server::RsServerEvent {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         match self {
-            crate::api::server::RsServerEvent::Register { ip, info } => {
+            crate::api::server::RsServerEvent::Register {
+                ip,
+                ingress_interface,
+                info,
+            } => {
                 <i32>::sse_encode(0, serializer);
                 <String>::sse_encode(ip, serializer);
+                <Option<String>>::sse_encode(ingress_interface, serializer);
                 <crate::api::server::RegisterDtoV2>::sse_encode(info, serializer);
             }
             crate::api::server::RsServerEvent::PrepareUpload {
