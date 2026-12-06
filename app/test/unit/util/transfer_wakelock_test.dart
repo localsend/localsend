@@ -21,8 +21,9 @@ void main() {
       );
       final page = Object();
 
-      unawaited(wakelock.update(page, active: true));
+      final acquiring = wakelock.update(page, active: true);
       await requested.future;
+      expect(identical(wakelock.update(page, active: true), acquiring), isTrue);
       final finished = wakelock.update(page, active: false);
       unawaited(wakelock.update(page, active: false));
       expect(calls, [true]);
@@ -55,7 +56,7 @@ void main() {
     },
   );
 
-  test('closing the progress page retries a failed release', () async {
+  test('progress updates do not retry a failed release', () async {
     final calls = <bool>[];
     final wakelock = TransferWakelock(
       toggle: ({required enable}) async {
@@ -68,12 +69,16 @@ void main() {
     final page = Object();
 
     await wakelock.update(page, active: true);
-    await wakelock.update(page, active: false);
+    final released = wakelock.update(page, active: false);
+    await released;
     expect(calls, [true, false]);
 
-    await wakelock.update(page, active: false);
-    await wakelock.update(page, active: false);
-    expect(calls, [true, false, false]);
+    for (var i = 0; i < 100; i++) {
+      final repeated = wakelock.update(page, active: false);
+      expect(identical(repeated, released), isTrue);
+      await repeated;
+    }
+    expect(calls, [true, false]);
   });
 
   test('a new transfer reuses the wake lock when release failed', () async {
@@ -98,7 +103,7 @@ void main() {
     expect(calls, [true, false, false]);
   });
 
-  test('an active update retries a failed acquire', () async {
+  test('a failed acquire is retried only after the wanted state changes', () async {
     final calls = <bool>[];
     final wakelock = TransferWakelock(
       toggle: ({required enable}) async {
@@ -111,16 +116,24 @@ void main() {
     final first = Object();
     final next = Object();
 
-    await wakelock.update(first, active: true);
+    final acquiring = wakelock.update(first, active: true);
+    await acquiring;
     expect(calls, [true]);
 
-    final retry = wakelock.update(next, active: true);
-    final repeated = wakelock.update(next, active: true);
-    await retry;
-    await repeated;
-    expect(calls, [true, true]);
+    for (var i = 0; i < 100; i++) {
+      final repeated = wakelock.update(first, active: true);
+      expect(identical(repeated, acquiring), isTrue);
+      await repeated;
+    }
+    await wakelock.update(next, active: true);
+    expect(calls, [true]);
 
     await wakelock.update(first, active: false);
+    expect(calls, [true]);
+    await wakelock.update(next, active: false);
+    expect(calls, [true]);
+
+    await wakelock.update(next, active: true);
     expect(calls, [true, true]);
     await wakelock.update(next, active: false);
     expect(calls, [true, true, false]);

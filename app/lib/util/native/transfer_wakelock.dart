@@ -13,6 +13,7 @@ class TransferWakelock {
   final _activePages = Set<Object>.identity();
   Future<void> _pending = Future.value();
   bool _enabled = false;
+  bool _wanted = false;
 
   Future<void> update(Object page, {required bool active}) {
     if (active) {
@@ -22,8 +23,13 @@ class TransferWakelock {
     }
 
     final enable = _activePages.isNotEmpty;
+    if (enable == _wanted) {
+      return _pending;
+    }
+    _wanted = enable;
+
     // Wait for the previous toggle so a release can use the Linux portal handle
-    // and a later update can retry a failed toggle.
+    // and retry failures only when the wanted state changes again.
     _pending = _pending.then((_) async {
       if (enable == _enabled) {
         return;
