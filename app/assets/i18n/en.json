@@ -82,7 +82,9 @@
     },
     "sendModeHelp": "Explanation",
     "help": "Please ensure that the desired target is also on the same Wi-Fi network.",
-    "placeItems": "Place items to share."
+    "placeItems": "Place items to share.",
+    "hideDeviceConfirm": "Hide \"{name}\" from the nearby list? It stays hidden until you restore hidden devices on the troubleshooting page.",
+    "hiddenDevicesRestored": "Hidden devices will reappear on the next scan."
   },
   "settingsTab": {
     "title": "Settings",
@@ -180,7 +182,8 @@
     "noConnection": {
       "symptom": "Both devices cannot discover each other nor can they share files.",
       "solution": "Does the problem exist on both sides? If so, you need to make sure that both devices are on the same Wi-Fi network and share the same configuration (port, multicast address, encryption). The Wi-Fi network may not allow communication between participants due to Access Point (AP) Isolation. In this case, this option must be disabled on the router."
-    }
+    },
+    "restoreHiddenDevices": "Restore hidden devices"
   },
   "networkInterfacesPage": {
     "title": "Network Interfaces",

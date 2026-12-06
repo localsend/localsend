@@ -58,6 +58,9 @@ const _receiveHistory = 'ls_receive_history';
 // Favorites
 const _favorites = 'ls_favorites';
 
+// Fingerprints of devices the user hid from the nearby list
+const _hiddenDevices = 'ls_hidden_devices';
+
 // App Window Offset and Size info
 const _windowOffsetX = 'ls_window_offset_x';
 const _windowOffsetY = 'ls_window_offset_y';
@@ -273,6 +276,14 @@ class PersistenceService {
   Future<void> setFavorites(List<FavoriteDevice> entries) async {
     final favoritesRaw = entries.map((entry) => jsonEncode(entry.toJson())).toList();
     await _prefs.setStringList(_favorites, favoritesRaw);
+  }
+
+  Set<String> getHiddenDevices() {
+    return (_prefs.getStringList(_hiddenDevices) ?? const <String>[]).toSet();
+  }
+
+  Future<void> setHiddenDevices(Set<String> fingerprints) async {
+    await _prefs.setStringList(_hiddenDevices, fingerprints.toList());
   }
 
   String getShowToken() {
