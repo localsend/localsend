@@ -1007,7 +1007,7 @@ class Translations$settingsTab$send$pt_BR extends Translations$settingsTab$send$
   @override
   String get title => 'Envio';
   @override
-  String get shareViaLinkAutoAccept => 'Aceitar solicitações por link automaticamente';
+  String get shareViaLinkAutoAccept => 'Aceitar automaticamente solicitações de download ao compartilhar via link';
   @override
   String get createChecksums => 'Criar checksums ao enviar arquivos';
 }

@@ -130,7 +130,7 @@
     },
     "send": {
       "title": "Envio",
-      "shareViaLinkAutoAccept": "Aceitar solicitações por link automaticamente",
+      "shareViaLinkAutoAccept": "Aceitar automaticamente solicitações de download ao compartilhar via link",
       "createChecksums": "Criar checksums ao enviar arquivos"
     },
     "network": {
