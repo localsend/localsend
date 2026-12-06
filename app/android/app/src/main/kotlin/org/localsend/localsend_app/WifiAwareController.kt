@@ -52,6 +52,7 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
         private const val SERVICE = "localsend-aware-v2"
         private const val TAG = "LocalSendWifiAware"
         private const val MAX_PATHS_PER_ROLE = 8
+        private const val MAX_CONNECTIONS_PER_PATH = 4
         private const val MAX_DISCOVERED_PEERS = 32
         private const val CONNECT: Byte = 1
         private const val READY: Byte = 2
@@ -89,7 +90,8 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
     private val advertisedKeys = linkedMapOf<PeerHandle, String>()
     private val pending = mutableMapOf<PeerHandle, Int>()
     private var nextMessage = 0
-    private val socketSlots = Semaphore(40)
+    // Each initiated or accepted path gets its own share of the total.
+    private val socketSlots = Semaphore(2 * MAX_PATHS_PER_ROLE * MAX_CONNECTIONS_PER_PATH)
     // Registrations carry the interface name captured at accept, even if
     // Android has since reused its index for another interface.
     private val awareInterfaces = mutableSetOf<String>()
@@ -442,7 +444,9 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
             val remotePort = initiatorPort ?: info.port.takeIf { it in 1..65535 && info.transportProtocol == TCP } ?: return
             address.scopedInterface?.let { awareInterfaces.add(it.name) }
             try {
-                proxy = WifiAwareProxy(network, InetSocketAddress(address, remotePort), socketSlots, handler) { error ->
+                proxy = WifiAwareProxy(
+                    network, InetSocketAddress(address, remotePort), socketSlots, MAX_CONNECTIONS_PER_PATH, handler,
+                ) { error ->
                     handler.post {
                         if (paths[peer] === this) {
                             Log.w(TAG, "Wi-Fi Aware proxy listener failed", error)
@@ -487,11 +491,13 @@ private class WifiAwareProxy(
     private val network: Network,
     private val remote: InetSocketAddress,
     private val slots: Semaphore,
+    maxConnections: Int,
     private val handler: Handler,
     private val onListenerFailure: (IOException) -> Unit,
 ) {
     private val listener = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
     private val executor = Executors.newCachedThreadPool()
+    private val pathSlots = Semaphore(maxConnections)
     private val sockets = mutableSetOf<Socket>()
     private var closed = false
     val port: Int get() = listener.localPort
@@ -518,7 +524,12 @@ private class WifiAwareProxy(
 
     @Synchronized
     private fun accept(local: Socket) {
-        if (closed || !slots.tryAcquire()) {
+        if (closed || !pathSlots.tryAcquire()) {
+            closeSocket(local)
+            return
+        }
+        if (!slots.tryAcquire()) {
+            pathSlots.release()
             closeSocket(local)
             return
         }
@@ -550,6 +561,7 @@ private class WifiAwareProxy(
             untrack(local)
             closeSocket(local)
             slots.release()
+            pathSlots.release()
         }
     }
 
@@ -576,20 +588,27 @@ private class WifiAwareProxy(
     }
 }
 
-/** Gives the remaining direction time to finish after a TCP half-close. */
+/** Forwards TCP half-closes and releases sockets that stop making progress. */
 private class TcpBridge(
     private val local: Socket,
     private val peer: Socket,
     private val handler: Handler,
 ) {
     companion object {
+        private const val INITIAL_IDLE_TIMEOUT_MS = 15_000L
+        private const val OPEN_IDLE_TIMEOUT_MS = 900_000L
         private const val DRAIN_IDLE_TIMEOUT_MS = 120_000L
     }
 
-    @Volatile private var lastProgress = 0L
-    private var draining = false
+    private val openedAt = SystemClock.uptimeMillis()
+    @Volatile private var lastProgress = -1L
+    private var drainStartedAt = -1L
     private var closed = false
-    private val checkDrain = Runnable { checkDrainProgress() }
+    private val checkIdle = Runnable { checkProgress() }
+
+    init {
+        handler.postDelayed(checkIdle, INITIAL_IDLE_TIMEOUT_MS)
+    }
 
     fun copy(source: Socket, destination: Socket) {
         try {
@@ -611,21 +630,28 @@ private class TcpBridge(
 
     @Synchronized
     private fun beginDrain() {
-        // A fully open connection may be waiting for the recipient to accept.
-        if (closed || draining) return
-        draining = true
-        lastProgress = SystemClock.uptimeMillis()
-        handler.postDelayed(checkDrain, DRAIN_IDLE_TIMEOUT_MS)
+        if (closed || drainStartedAt >= 0) return
+        drainStartedAt = SystemClock.uptimeMillis()
+        handler.removeCallbacks(checkIdle)
+        handler.postDelayed(checkIdle, DRAIN_IDLE_TIMEOUT_MS)
     }
 
     @Synchronized
-    private fun checkDrainProgress() {
+    private fun checkProgress() {
         if (closed) return
-        val remaining = DRAIN_IDLE_TIMEOUT_MS - (SystemClock.uptimeMillis() - lastProgress)
+        val progress = lastProgress
+        val deadline = when {
+            drainStartedAt >= 0 -> maxOf(drainStartedAt, progress) + DRAIN_IDLE_TIMEOUT_MS
+            // Once traffic has flowed, allow time for recipient approval.
+            progress >= 0 -> progress + OPEN_IDLE_TIMEOUT_MS
+            else -> openedAt + INITIAL_IDLE_TIMEOUT_MS
+        }
+        val remaining = deadline - SystemClock.uptimeMillis()
         if (remaining <= 0) {
             close()
         } else {
-            handler.postDelayed(checkDrain, remaining)
+            handler.removeCallbacks(checkIdle)
+            handler.postDelayed(checkIdle, remaining)
         }
     }
 
@@ -633,7 +659,7 @@ private class TcpBridge(
     fun close() {
         if (closed) return
         closed = true
-        handler.removeCallbacks(checkDrain)
+        handler.removeCallbacks(checkIdle)
         runCatching { local.close() }
         runCatching { peer.close() }
     }
