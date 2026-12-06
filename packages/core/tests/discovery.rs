@@ -268,6 +268,63 @@ async fn test_targeted_discovery_stores_and_emits_device() {
 }
 
 #[tokio::test]
+async fn test_withdrawing_direct_channel_preserves_other_channels() {
+    let port = NEXT_MULTICAST_PORT.fetch_add(1, Ordering::Relaxed);
+    let Some(mut instance) = start_instance("Finder", port, announce_port()).await else {
+        return skip("no network interface available for multicast");
+    };
+    let certificate = generate_self_signed().unwrap();
+    let fingerprint = certificate.fingerprint;
+    let (server_port, _server_stop) = start_register_server(
+        "Peer",
+        &fingerprint,
+        Some(TlsConfig {
+            cert: certificate.certificate_pem,
+            private_key: certificate.private_key_pem,
+        }),
+    )
+    .await;
+    let direct = HttpChannel {
+        host: "127.0.0.1".into(),
+        port: server_port,
+        protocol: ProtocolType::Https,
+    };
+    let other = HttpChannel {
+        host: "::1".into(),
+        ..direct.clone()
+    };
+
+    for channel in [&direct, &other] {
+        instance
+            .handle
+            .discover(&channel.host, channel.port, channel.protocol)
+            .await
+            .unwrap();
+    }
+    assert_eq!(instance.handle.devices()[0].channels.len(), 2);
+
+    instance.handle.forget_channel(direct.clone()).await;
+    let remaining = instance.handle.device_by_fingerprint(&fingerprint).unwrap();
+    assert_eq!(remaining.channels.len(), 1);
+    assert_eq!(remaining.get_best_channel().unwrap().http(), Some(&other));
+
+    instance.handle.report_outbound(
+        &fingerprint,
+        DeviceChannel::Http(direct),
+        Err("proxy closed".into()),
+    );
+    assert_eq!(instance.handle.devices()[0].channels.len(), 1);
+
+    instance.handle.forget_channel(other).await;
+    assert!(instance.handle.device_by_fingerprint(&fingerprint).is_none());
+    assert!(
+        std::iter::from_fn(|| instance.events.try_recv().ok()).any(
+            |event| matches!(event, DiscoveryEvent::Removed { fingerprint: removed } if removed == fingerprint)
+        )
+    );
+}
+
+#[tokio::test]
 async fn test_targeted_discovery_does_not_discover_itself() {
     let multicast_port = NEXT_MULTICAST_PORT.fetch_add(1, Ordering::Relaxed);
 

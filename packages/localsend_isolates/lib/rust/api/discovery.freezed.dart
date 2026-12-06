@@ -496,10 +496,11 @@ extension RsDiscoveryEventPatterns on RsDiscoveryEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( RsDiscoveryEvent_Device value)?  device,TResult Function( RsDiscoveryEvent_Unreachable value)?  unreachable,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( RsDiscoveryEvent_Removed value)?  removed,TResult Function( RsDiscoveryEvent_Device value)?  device,TResult Function( RsDiscoveryEvent_Unreachable value)?  unreachable,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
-case RsDiscoveryEvent_Device() when device != null:
+case RsDiscoveryEvent_Removed() when removed != null:
+return removed(_that);case RsDiscoveryEvent_Device() when device != null:
 return device(_that);case RsDiscoveryEvent_Unreachable() when unreachable != null:
 return unreachable(_that);case _:
   return orElse();
@@ -519,10 +520,11 @@ return unreachable(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( RsDiscoveryEvent_Device value)  device,required TResult Function( RsDiscoveryEvent_Unreachable value)  unreachable,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( RsDiscoveryEvent_Removed value)  removed,required TResult Function( RsDiscoveryEvent_Device value)  device,required TResult Function( RsDiscoveryEvent_Unreachable value)  unreachable,}){
 final _that = this;
 switch (_that) {
-case RsDiscoveryEvent_Device():
+case RsDiscoveryEvent_Removed():
+return removed(_that);case RsDiscoveryEvent_Device():
 return device(_that);case RsDiscoveryEvent_Unreachable():
 return unreachable(_that);}
 }
@@ -538,10 +540,11 @@ return unreachable(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( RsDiscoveryEvent_Device value)?  device,TResult? Function( RsDiscoveryEvent_Unreachable value)?  unreachable,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( RsDiscoveryEvent_Removed value)?  removed,TResult? Function( RsDiscoveryEvent_Device value)?  device,TResult? Function( RsDiscoveryEvent_Unreachable value)?  unreachable,}){
 final _that = this;
 switch (_that) {
-case RsDiscoveryEvent_Device() when device != null:
+case RsDiscoveryEvent_Removed() when removed != null:
+return removed(_that);case RsDiscoveryEvent_Device() when device != null:
 return device(_that);case RsDiscoveryEvent_Unreachable() when unreachable != null:
 return unreachable(_that);case _:
   return null;
@@ -560,9 +563,10 @@ return unreachable(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( RsStoredDevice field0)?  device,TResult Function( RsStoredDevice device,  String error)?  unreachable,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String field0)?  removed,TResult Function( RsStoredDevice field0)?  device,TResult Function( RsStoredDevice device,  String error)?  unreachable,required TResult orElse(),}) {final _that = this;
 switch (_that) {
-case RsDiscoveryEvent_Device() when device != null:
+case RsDiscoveryEvent_Removed() when removed != null:
+return removed(_that.field0);case RsDiscoveryEvent_Device() when device != null:
 return device(_that.field0);case RsDiscoveryEvent_Unreachable() when unreachable != null:
 return unreachable(_that.device,_that.error);case _:
   return orElse();
@@ -582,9 +586,10 @@ return unreachable(_that.device,_that.error);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( RsStoredDevice field0)  device,required TResult Function( RsStoredDevice device,  String error)  unreachable,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String field0)  removed,required TResult Function( RsStoredDevice field0)  device,required TResult Function( RsStoredDevice device,  String error)  unreachable,}) {final _that = this;
 switch (_that) {
-case RsDiscoveryEvent_Device():
+case RsDiscoveryEvent_Removed():
+return removed(_that.field0);case RsDiscoveryEvent_Device():
 return device(_that.field0);case RsDiscoveryEvent_Unreachable():
 return unreachable(_that.device,_that.error);}
 }
@@ -600,15 +605,82 @@ return unreachable(_that.device,_that.error);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( RsStoredDevice field0)?  device,TResult? Function( RsStoredDevice device,  String error)?  unreachable,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String field0)?  removed,TResult? Function( RsStoredDevice field0)?  device,TResult? Function( RsStoredDevice device,  String error)?  unreachable,}) {final _that = this;
 switch (_that) {
-case RsDiscoveryEvent_Device() when device != null:
+case RsDiscoveryEvent_Removed() when removed != null:
+return removed(_that.field0);case RsDiscoveryEvent_Device() when device != null:
 return device(_that.field0);case RsDiscoveryEvent_Unreachable() when unreachable != null:
 return unreachable(_that.device,_that.error);case _:
   return null;
 
 }
 }
+
+}
+
+/// @nodoc
+
+
+class RsDiscoveryEvent_Removed extends RsDiscoveryEvent {
+  const RsDiscoveryEvent_Removed(this.field0): super._();
+
+
+ final  String field0;
+
+/// Create a copy of RsDiscoveryEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$RsDiscoveryEvent_RemovedCopyWith<RsDiscoveryEvent_Removed> get copyWith => _$RsDiscoveryEvent_RemovedCopyWithImpl<RsDiscoveryEvent_Removed>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is RsDiscoveryEvent_Removed&&(identical(other.field0, field0) || other.field0 == field0));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,field0);
+
+@override
+String toString() {
+  return 'RsDiscoveryEvent.removed(field0: $field0)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $RsDiscoveryEvent_RemovedCopyWith<$Res> implements $RsDiscoveryEventCopyWith<$Res> {
+  factory $RsDiscoveryEvent_RemovedCopyWith(RsDiscoveryEvent_Removed value, $Res Function(RsDiscoveryEvent_Removed) _then) = _$RsDiscoveryEvent_RemovedCopyWithImpl;
+@useResult
+$Res call({
+ String field0
+});
+
+
+
+
+}
+/// @nodoc
+class _$RsDiscoveryEvent_RemovedCopyWithImpl<$Res>
+    implements $RsDiscoveryEvent_RemovedCopyWith<$Res> {
+  _$RsDiscoveryEvent_RemovedCopyWithImpl(this._self, this._then);
+
+  final RsDiscoveryEvent_Removed _self;
+  final $Res Function(RsDiscoveryEvent_Removed) _then;
+
+/// Create a copy of RsDiscoveryEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? field0 = null,}) {
+  return _then(RsDiscoveryEvent_Removed(
+null == field0 ? _self.field0 : field0 // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
 
 }
 

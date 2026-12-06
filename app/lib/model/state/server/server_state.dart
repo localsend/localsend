@@ -10,6 +10,7 @@ class ServerState with ServerStateMappable {
   final String alias;
   final int port;
   final bool https;
+  final bool ipv6Bound;
   final ReceiveSessionState? session;
 
   /// Which web share is active (download or upload page). `null` when disabled.
@@ -19,6 +20,7 @@ class ServerState with ServerStateMappable {
     required this.alias,
     required this.port,
     required this.https,
+    this.ipv6Bound = false,
     required this.session,
     required this.web,
   });

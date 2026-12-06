@@ -192,6 +192,24 @@ class IsolateDiscoveryRestartAction extends ReduxAction<IsolateController, Paren
   }
 }
 
+/// Supplies the current point-to-point transport endpoints to discovery.
+class IsolateDiscoveryEndpointsAction extends ReduxAction<IsolateController, ParentIsolateState> {
+  final Set<HttpChannel> endpoints;
+
+  IsolateDiscoveryEndpointsAction(this.endpoints);
+
+  @override
+  ParentIsolateState reduce() {
+    state.discovery?.sendToIsolate(
+      SendToIsolateData(
+        syncState: null,
+        data: IsolateTask(data: DiscoveryEndpointsTask(endpoints)),
+      ),
+    );
+    return state;
+  }
+}
+
 /// Feeds a device that reached this device's HTTP server into the discovery
 /// store, e.g. one that registered. Only the inbound direction of its address
 /// is confirmed: whether the device can be dialed back there is then tested

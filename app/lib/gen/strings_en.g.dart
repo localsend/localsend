@@ -47,6 +47,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
   String get appName => 'LocalSend';
 
   late final Translations$general$en general = Translations$general$en.internal(_root);
+  late final Translations$wifiAware$en wifiAware = Translations$wifiAware$en.internal(_root);
   late final Translations$receiveTab$en receiveTab = Translations$receiveTab$en.internal(_root);
   late final Translations$sendTab$en sendTab = Translations$sendTab$en.internal(_root);
   late final Translations$settingsTab$en settingsTab = Translations$settingsTab$en.internal(_root);
@@ -196,6 +197,48 @@ class Translations$general$en {
 
   /// en: 'No items in Clipboard.'
   String get noItemInClipboard => 'No items in Clipboard.';
+}
+
+// Path: wifiAware
+class Translations$wifiAware$en {
+  Translations$wifiAware$en.internal(this._root);
+
+  final Translations _root; // ignore: unused_field
+
+  // Translations
+
+  /// en: 'Wi-Fi Aware'
+  String get title => 'Wi-Fi Aware';
+
+  /// en: 'Connect without joining the same Wi-Fi network. Enable Wi-Fi Aware on two Android devices or on two iPhones or iPads.'
+  String get description => 'Connect without joining the same Wi-Fi network. Enable Wi-Fi Aware on two Android devices or on two iPhones or iPads.';
+
+  /// en: 'Start the LocalSend server with encryption enabled to use Wi-Fi Aware.'
+  String get requiresEncryption => 'Start the LocalSend server with encryption enabled to use Wi-Fi Aware.';
+
+  /// en: 'Wi-Fi Aware needs the LocalSend server to listen on IPv6. Check that IPv6 is enabled and try another port in Settings.'
+  String get requiresIpv6 => 'Wi-Fi Aware needs the LocalSend server to listen on IPv6. Check that IPv6 is enabled and try another port in Settings.';
+
+  /// en: 'Waiting for Wi-Fi Aware to become ready.'
+  String get waiting => 'Waiting for Wi-Fi Aware to become ready.';
+
+  /// en: 'Wi-Fi Aware is temporarily unavailable. Check that Wi-Fi is on.'
+  String get retrying => 'Wi-Fi Aware is temporarily unavailable. Check that Wi-Fi is on.';
+
+  /// en: 'Wi-Fi Aware is unavailable. Check that Wi-Fi is on and LocalSend has permission to find nearby devices.'
+  String get startFailed => 'Wi-Fi Aware is unavailable. Check that Wi-Fi is on and LocalSend has permission to find nearby devices.';
+
+  /// en: 'Pair devices'
+  String get pair => 'Pair devices';
+
+  /// en: 'On the receiving device, choose Make this device discoverable. On the sending device, choose Find a device.'
+  String get pairingInstructions => 'On the receiving device, choose Make this device discoverable. On the sending device, choose Find a device.';
+
+  /// en: 'Make this device discoverable'
+  String get publish => 'Make this device discoverable';
+
+  /// en: 'Find a device'
+  String get subscribe => 'Find a device';
 }
 
 // Path: receiveTab

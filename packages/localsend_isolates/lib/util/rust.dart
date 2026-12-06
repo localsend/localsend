@@ -199,6 +199,7 @@ extension HttpChannelToRsDeviceChannelExt on HttpChannel {
 extension RsDiscoveryEventExt on rust_discovery.RsDiscoveryEvent {
   DiscoveryEvent toDiscoveryEvent() {
     return switch (this) {
+      rust_discovery.RsDiscoveryEvent_Removed(:final field0) => DiscoveryRemovedEvent(field0),
       rust_discovery.RsDiscoveryEvent_Device(:final field0) => DiscoveryDeviceEvent(device: field0.toDevice()),
       rust_discovery.RsDiscoveryEvent_Unreachable(:final device, :final error) => DiscoveryUnreachableEvent(device: device.toDevice(), error: error),
     };

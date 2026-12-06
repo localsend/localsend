@@ -170,7 +170,11 @@ sealed class HttpServerEvent {}
 
 /// The server has been started and is listening.
 /// Always the first event emitted by a [HttpServerStartTask].
-class HttpServerStartedEvent extends HttpServerEvent {}
+class HttpServerStartedEvent extends HttpServerEvent {
+  final bool ipv6Bound;
+
+  HttpServerStartedEvent({required this.ipv6Bound});
+}
 
 /// A device registered itself on this server.
 ///
@@ -179,10 +183,12 @@ class HttpServerStartedEvent extends HttpServerEvent {}
 /// handshake, so the fingerprint cannot be spoofed.
 class HttpServerRegisterEvent extends HttpServerEvent {
   final String ip;
+  final String? ingressInterface;
   final RegisterDtoV2 info;
 
   HttpServerRegisterEvent({
     required this.ip,
+    required this.ingressInterface,
     required this.info,
   });
 }
@@ -406,9 +412,10 @@ Future<void> setupHttpServerIsolate(
       switch (task.data) {
         case HttpServerStartTask startTask:
           final syncState = ref.read(syncProvider);
+          final bool ipv6Bound;
           final Stream<RsServerEvent> events;
           try {
-            events = await ref
+            (ipv6Bound: ipv6Bound, events: events) = await ref
                 .read(httpServerProvider)
                 .start(
                   port: syncState.port,
@@ -443,7 +450,7 @@ Future<void> setupHttpServerIsolate(
           sendToMain(
             IsolateTaskStreamResult.event(
               id: task.id,
-              data: HttpServerStartedEvent(),
+              data: HttpServerStartedEvent(ipv6Bound: ipv6Bound),
             ),
           );
 
@@ -460,8 +467,8 @@ Future<void> setupHttpServerIsolate(
             await for (final event in events) {
               final holder = ref.read(_receiveSessionProvider);
               switch (event) {
-                case RsServerEvent_Register(:final ip, :final info):
-                  emit(HttpServerRegisterEvent(ip: ip, info: info));
+                case RsServerEvent_Register(:final ip, :final ingressInterface, :final info):
+                  emit(HttpServerRegisterEvent(ip: ip, ingressInterface: ingressInterface, info: info));
                 case RsServerEvent_PrepareUpload(:final sessionId, :final ip, :final info, :final senderFingerprint, :final files):
                   // The Rust server is the authority on the single-session
                   // invariant: a new request means the old session is over.

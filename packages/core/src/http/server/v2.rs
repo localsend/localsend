@@ -37,6 +37,9 @@ pub enum ServerEventV2 {
         /// The IP address of the remote device.
         ip: PeerIp,
 
+        /// On Android, the interface for a scoped connection, captured at accept.
+        ingress_interface: Option<String>,
+
         /// The device information sent by the remote device.
         info: RegisterDtoV2,
     },
@@ -190,6 +193,7 @@ pub(crate) async fn register(
             // announcement, so a dropped registration is recoverable.
             if let Err(err) = v2.event_tx.try_send(ServerEventV2::Register {
                 ip: client_info.ip,
+                ingress_interface: client_info.ingress_interface,
                 info: payload,
             }) {
                 tracing::debug!("Dropped a register event: {err}");

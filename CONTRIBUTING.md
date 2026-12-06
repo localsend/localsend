@@ -23,6 +23,17 @@ dart run build_runner build -d
 flutter run
 ```
 
+### Testing Wi-Fi Aware
+
+Enable encryption and open **Wi-Fi Aware** from **Send** or **Receive** on two compatible devices. Keep Wi-Fi enabled and disconnect both devices from their access points to verify that the transfer uses the direct connection.
+
+- Android requires Android 10 or later, Wi-Fi Aware hardware, and the permissions requested by the app. Android 12 and older may also require Location to be enabled.
+- iOS requires compatible hardware running iOS 26 or later. Build with Xcode 26 or later, enable Wi-Fi Aware for the Runner App ID, and regenerate the provisioning profile with the `Publish` and `Subscribe` entitlements. Use **Pair devices** in LocalSend to open Apple's pairing flow. [Apple's Wi-Fi Aware setup](https://developer.apple.com/documentation/wifiaware/adopting-wi-fi-aware)
+- Test Android to Android and iOS to iOS on physical devices. Android and iOS use their respective discovery and pairing flows.
+- Verify transfers in both directions, with multiple files and a receive PIN. On Android, also test both directions with a device that supports only one Aware data path.
+- Turn off Wi-Fi on one device during a large transfer. Confirm the transfer ends, then turn Wi-Fi back on and start a new transfer to check that discovery recovers.
+- Reconnect both devices to the same LAN and confirm that each peer appears once and can still receive over LAN after Wi-Fi Aware is switched off.
+
 ## Translation
 
 You can help in translating this app to other languages!
