@@ -43,6 +43,8 @@ import java.nio.ByteBuffer
 import java.security.SecureRandom
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 
 /** Discovers LocalSend peers and keeps their Android Aware networks alive while in use. */
 @TargetApi(29)
@@ -445,7 +447,7 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
             address.scopedInterface?.let { awareInterfaces.add(it.name) }
             try {
                 proxy = WifiAwareProxy(
-                    network, InetSocketAddress(address, remotePort), socketSlots, MAX_CONNECTIONS_PER_PATH, handler,
+                    network.socketFactory, InetSocketAddress(address, remotePort), socketSlots, MAX_CONNECTIONS_PER_PATH, handler,
                 ) { error ->
                     handler.post {
                         if (paths[peer] === this) {
@@ -487,8 +489,8 @@ internal class WifiAwareController(private val activity: Activity, messenger: Bi
 }
 
 /** Binds outgoing sockets to their Aware network without changing the process's default route. */
-private class WifiAwareProxy(
-    private val network: Network,
+internal class WifiAwareProxy(
+    private val socketFactory: SocketFactory,
     private val remote: InetSocketAddress,
     private val slots: Semaphore,
     maxConnections: Int,
@@ -522,24 +524,40 @@ private class WifiAwareProxy(
         onListenerFailure(error)
     }
 
-    @Synchronized
     private fun accept(local: Socket) {
-        if (closed || !pathSlots.tryAcquire()) {
+        if (!track(local)) {
             closeSocket(local)
             return
         }
-        if (!slots.tryAcquire()) {
-            pathSlots.release()
-            closeSocket(local)
-            return
+        val started = try {
+            startConnection(local)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
         }
-        sockets.add(local)
-        executor.execute { connect(local) }
+        if (!started) {
+            untrack(local)
+            closeSocket(local)
+        }
+    }
+
+    private fun startConnection(local: Socket): Boolean {
+        // Queue at most one accepted socket per path while earlier connections drain.
+        // The listener waits without holding the lock or a shared permit.
+        if (!pathSlots.tryAcquire(1, TimeUnit.SECONDS)) return false
+        synchronized(this) {
+            if (!closed && slots.tryAcquire()) {
+                executor.execute { connect(local) }
+                return true
+            }
+        }
+        pathSlots.release()
+        return false
     }
 
     private fun connect(local: Socket) {
         try {
-            network.socketFactory.createSocket().use { peer ->
+            socketFactory.createSocket().use { peer ->
                 if (!track(peer)) return
                 try {
                     peer.connect(remote, 5000)
