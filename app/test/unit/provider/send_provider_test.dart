@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
 import 'package:localsend_app/model/state/settings_state.dart';
@@ -32,6 +33,9 @@ class _SyncState extends Fake implements SyncState {}
 class _Settings extends Fake implements SettingsState {
   @override
   bool get createChecksums => false;
+
+  @override
+  SendMode get sendMode => SendMode.multiple;
 }
 
 class _TestSettingsService extends SettingsService {
@@ -56,6 +60,8 @@ class _HttpClient extends Fake implements RsHttpClient {
   final prepareUploadResponse = Completer<PrepareUploadResult>();
   final prepareUploadCalled = Completer<void>();
   final canceledSessions = <String>[];
+  final cancelEndpoints = <(String, int)>[];
+  Completer<void>? firstCancel;
   PrepareUploadRequestDto? payload;
   (String, int)? endpoint;
   bool disposed = false;
@@ -79,6 +85,10 @@ class _HttpClient extends Fake implements RsHttpClient {
   @override
   Future<void> cancel({required ProtocolType protocol, required String ip, required int port, required String sessionId}) async {
     canceledSessions.add(sessionId);
+    cancelEndpoints.add((ip, port));
+    if (cancelEndpoints.length == 1 && firstCancel != null) {
+      await firstCancel!.future;
+    }
   }
 
   @override
@@ -165,53 +175,72 @@ void main() {
     expect(client.canceledSessions, ['remote-session']);
   });
 
-  test('requests fresh tokens for failed files without resending completed ones', () async {
-    final peer = _createDevice(fingerprint: 'target');
-    final session = SendSessionState(
-      sessionId: 'old-local',
-      remoteSessionId: 'old-remote',
-      background: true,
-      status: SessionStatus.finishedWithErrors,
-      target: peer,
-      files: {
-        for (final id in ['done', 'failed']) id: _preparedFile(id),
-      },
-      hashedFileCount: 2,
-      startTime: null,
-      endTime: null,
-      sendingTasks: null,
-      errorMessage: null,
-    );
-    final client = _HttpClient();
-    final ref = RefenaContainer(
-      overrides: [
-        sendProvider.overrideWithNotifier((_) => _SendNotifierWithSession(session)),
-        settingsProvider.overrideWithNotifier((_) => _TestSettingsService(MockPersistenceService())),
-        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
-        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
-        parentIsolateProvider.overrideWithReducer(
-          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
-          reducer: {IsolateDiscoveryReportOutboundAction: null},
-        ),
-      ],
-    );
-    addTearDown(ref.disposeContainer);
-    ref
-        .notifier(fileTransferProvider)
-        .setStatuses(
-          sessionId: session.sessionId,
-          statuses: {'done': FileStatus.finished, 'failed': FileStatus.failed},
-        );
-    final current = peer.copyWith(ip: '127.0.0.1', port: 50124);
-    final restarted = ref.notifier(sendProvider).restartFailedSession(session.sessionId, current);
-    await client.prepareUploadCalled.future.timeout(const Duration(seconds: 5));
-    expect(client.canceledSessions, ['old-remote']);
-    expect(client.endpoint, ('127.0.0.1', 50124));
-    expect(client.payload!.files.values.single.fileName, 'failed.txt');
-    expect(ref.read(sendProvider).values.single.files.values.single.token, isNull);
-    client.prepareUploadResponse.completeError(const RsHttpClientError_Unreachable('Test finished'));
-    await restarted;
-  });
+  for (final busy in [false, true]) {
+    test('recovers using the current route and preserves the original if busy (busy: $busy)', () async {
+      final peer = _createDevice(fingerprint: 'target');
+      final session = SendSessionState(
+        sessionId: 'old-local',
+        remoteSessionId: 'old-remote',
+        background: true,
+        status: SessionStatus.finishedWithErrors,
+        target: peer,
+        files: {
+          for (final id in ['done', 'finishedWhileCanceling', 'failed']) id: _preparedFile(id),
+        },
+        hashedFileCount: 3,
+        startTime: null,
+        endTime: null,
+        sendingTasks: null,
+        errorMessage: null,
+      );
+      final client = _HttpClient()..firstCancel = Completer<void>();
+      final ref = RefenaContainer(
+        overrides: [
+          sendProvider.overrideWithNotifier((_) => _SendNotifierWithSession(session)),
+          settingsProvider.overrideWithNotifier((_) => _TestSettingsService(MockPersistenceService())),
+          httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+          deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+          parentIsolateProvider.overrideWithReducer(
+            notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+            reducer: {IsolateDiscoveryReportOutboundAction: null},
+          ),
+        ],
+      );
+      addTearDown(ref.disposeContainer);
+      ref
+          .notifier(fileTransferProvider)
+          .setStatuses(
+            sessionId: session.sessionId,
+            statuses: {'done': FileStatus.finished, 'finishedWhileCanceling': FileStatus.failed, 'failed': FileStatus.failed},
+          );
+      final current = peer.copyWith(ip: '127.0.0.1', port: 50124);
+      final restarted = ref.notifier(sendProvider).restartFailedSession(session.sessionId, current);
+      expect(await ref.notifier(sendProvider).restartFailedSession(session.sessionId, current), isNull);
+      expect(client.cancelEndpoints, [('192.168.1.2', 53317)]);
+      ref.notifier(fileTransferProvider).setStatus(sessionId: session.sessionId, fileId: 'finishedWhileCanceling', status: FileStatus.finished);
+      client.firstCancel!.completeError(const RsHttpClientError_Unreachable('Old route disappeared'));
+      await client.prepareUploadCalled.future.timeout(const Duration(seconds: 5));
+      expect(client.canceledSessions, ['old-remote', 'old-remote']);
+      expect(client.cancelEndpoints, [('192.168.1.2', 53317), ('127.0.0.1', 50124)]);
+      expect(client.endpoint, ('127.0.0.1', 50124));
+      expect(client.payload!.files.values.single.fileName, 'failed.txt');
+      expect(ref.read(sendProvider)[session.sessionId], same(session));
+      expect(ref.read(sendProvider).values.forDevice(current)!.files.values.single.token, isNull);
+      if (busy) {
+        client.prepareUploadResponse.completeError(const RsHttpClientError_StatusCode(status: 409));
+      } else {
+        client.prepareUploadResponse.complete(const PrepareUploadResult(statusCode: 204, response: null));
+      }
+      expect(await restarted, busy ? SessionStatus.recipientBusy : null);
+      if (busy) {
+        expect(ref.read(sendProvider).values.single, same(session));
+        expect(ref.read(fileTransferProvider).getStatus(sessionId: session.sessionId, fileId: 'failed'), FileStatus.failed);
+      } else {
+        expect(ref.read(sendProvider), isEmpty);
+        expect(ref.read(fileTransferProvider).getData(), isEmpty);
+      }
+    });
+  }
 
   for (final text in ['Hello, 你好 👋', 'a' * 16384, 'a' * 105000, '中' * 6000]) {
     final bytes = utf8.encode(text);

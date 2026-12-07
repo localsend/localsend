@@ -33,6 +33,9 @@ pub(crate) struct UploadSessionV2 {
     /// The IP address of the sender. Uploads are only accepted from this address.
     pub(crate) sender_ip: PeerIp,
 
+    /// The verified TLS identity, when available, allows cancellation after a route change.
+    pub(crate) sender_certificate_fingerprint: Option<String>,
+
     /// The accepted files, mapped by file ID.
     pub(crate) files: HashMap<String, SessionFileV2>,
 }

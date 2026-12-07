@@ -308,6 +308,7 @@ pub(crate) async fn prepare_upload(
     let mut pending_guard = PendingSessionGuard::new(v2.clone(), session_id.clone());
 
     let (decision_tx, decision_rx) = oneshot::channel();
+    let sender_certificate_fingerprint = sender_fingerprint.clone().filter(|_| client_info.tls);
     let event = ServerEventV2::PrepareUpload {
         session_id: session_id.clone(),
         ip: client_info.ip,
@@ -379,6 +380,7 @@ pub(crate) async fn prepare_upload(
         *slot = Some(SessionStateV2::Active(UploadSessionV2 {
             session_id: session_id.clone(),
             sender_ip: client_info.ip,
+            sender_certificate_fingerprint,
             files,
         }));
     }
@@ -529,9 +531,16 @@ pub(crate) async fn cancel(
         let cancelled = {
             let mut slot = v2.session.lock().await;
             match slot.as_ref() {
-                Some(SessionStateV2::Active(session))
-                    if session.session_id == *session_id && session.sender_ip == client_info.ip =>
-                {
+                Some(SessionStateV2::Active(session)) if session.session_id == *session_id => {
+                    let owns_session = match &session.sender_certificate_fingerprint {
+                        Some(fingerprint) => {
+                            client_info.certificate_fingerprint().as_ref() == Some(fingerprint)
+                        }
+                        None => session.sender_ip == client_info.ip,
+                    };
+                    if !owns_session {
+                        return Err(AppError::Status(StatusCode::FORBIDDEN));
+                    }
                     *slot = None;
                     true
                 }

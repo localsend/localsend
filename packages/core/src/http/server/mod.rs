@@ -604,6 +604,11 @@ pub struct RequestClientInfo {
 }
 
 impl RequestClientInfo {
+    /// The authenticated peer identity, independent of the address or request body.
+    fn certificate_fingerprint(&self) -> Option<String> {
+        self.cert.as_deref().map(fingerprint_from_cert_der)
+    }
+
     /// The fingerprint identifying the client, given the one it `claimed`:
     /// - TLS with a client certificate: the SHA-256 fingerprint (uppercase hex)
     ///   of that certificate, verified during the mTLS handshake.
@@ -613,10 +618,10 @@ impl RequestClientInfo {
     ///   are served): `None`, the client is anonymous. Its claimed fingerprint
     ///   must not be trusted, otherwise it could impersonate any device.
     fn sender_fingerprint(&self, claimed: &str) -> Option<String> {
-        match (&self.cert, self.tls) {
-            (Some(cert), _) => Some(fingerprint_from_cert_der(cert)),
-            (None, false) => Some(claimed.to_string()),
-            (None, true) => None,
+        if self.tls {
+            self.certificate_fingerprint()
+        } else {
+            Some(claimed.to_string())
         }
     }
 
