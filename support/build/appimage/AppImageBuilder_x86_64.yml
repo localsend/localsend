@@ -37,6 +37,11 @@ AppDir:
   runtime:
     env:
       XDG_DATA_DIRS: '/usr/local/share/:/usr/share/:${XDG_DATA_DIRS}'
+      # Minimal Wayland compositors (e.g. Sway) never set a cursor theme, which crashes GTK's
+      # Wayland backend with "assertion failed: (display_wayland->cursor_theme_name)" because
+      # the theme name is null. Any non-empty fallback name satisfies that null check and lets
+      # GTK degrade to a warning instead of aborting, even if the named theme itself can't be found.
+      XCURSOR_THEME: '${XCURSOR_THEME:-Adwaita}'
   files:
     include: []
     exclude:
