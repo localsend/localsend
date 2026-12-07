@@ -7,7 +7,6 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/color_mode.dart';
 import 'package:localsend_app/pages/receive_options_page.dart';
 import 'package:localsend_app/pages/verify_page.dart';
-import 'package:localsend_app/pages/web_share_page.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -238,7 +237,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
                                                         context.showSnackBar(t.general.copiedToClipboard);
                                                       }
                                                       vm.onAccept();
-                                                      context.global.dispatch(NavigateAction.popUntil<WebSharePage>());
+                                                      context.global.dispatch(NavigateAction.pop());
                                                     },
                                                     icon: Icon(Icons.copy),
                                                     label: Text(t.general.copy),
@@ -253,7 +252,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
                                                         // ignore: discarded_futures
                                                         launchUrl(Uri.parse(vm.message!), mode: LaunchMode.externalApplication);
                                                         vm.onAccept();
-                                                        context.global.dispatch(NavigateAction.popUntil<WebSharePage>());
+                                                        context.global.dispatch(NavigateAction.pop());
                                                       },
                                                       icon: Icon(Icons.open_in_new),
                                                       label: Text(t.general.open),
@@ -297,7 +296,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
     switch (event.logicalKey) {
       case LogicalKeyboardKey.escape:
         vm.onDecline();
-        context.global.dispatch(NavigateAction.popUntil<WebSharePage>());
+        context.global.dispatch(NavigateAction.pop());
         return KeyEventResult.handled;
       // Only while no button is focused, so that Enter still activates the focused button.
       // Select is the OK key of a TV remote (D-pad center).
@@ -329,7 +328,7 @@ class _Actions extends StatelessWidget {
           ),
           onPressed: () {
             vm.onAccept();
-            context.global.dispatch(NavigateAction.popUntil<WebSharePage>());
+            context.global.dispatch(NavigateAction.pop());
           },
           icon: const Icon(Icons.close),
           label: Text(t.general.close),
@@ -352,7 +351,7 @@ class _Actions extends StatelessWidget {
             child: ElevatedButton.icon(
               onPressed: () {
                 vm.onClose();
-                context.global.dispatch(NavigateAction.popUntil<WebSharePage>());
+                context.global.dispatch(NavigateAction.pop());
               },
               icon: const Icon(Icons.check_circle),
               label: Text(t.general.close),
@@ -364,7 +363,7 @@ class _Actions extends StatelessWidget {
 
     void decline() {
       vm.onDecline();
-      context.global.dispatch(NavigateAction.popUntil<WebSharePage>());
+      context.global.dispatch(NavigateAction.pop());
     }
 
     final onAccept = selectedFiles.isEmpty ? null : vm.onAccept;
