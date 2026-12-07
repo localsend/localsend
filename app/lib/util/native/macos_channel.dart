@@ -68,6 +68,10 @@ Future<void> openFirewallSettings() async {
   await _methodChannel.invokeMethod('openFirewallSettings');
 }
 
+Future<bool> copyImageToClipboard(String filePath) async {
+  return await _methodChannel.invokeMethod<bool>('copyImageToClipboard', filePath) ?? false;
+}
+
 // This happens:
 /// - on macOS when text is dropped onto the app Dock icon
 /// - on macOS when text is dropped onto the app menu bar icon

@@ -65,6 +65,7 @@ class SettingsService extends PureNotifier<SettingsState> {
     quickSaveFromFavorites: _persistence.getQuickSave() == QuickSaveMode.paired,
     receivePin: _persistence.getReceivePin(),
     autoFinish: _persistence.isAutoFinish(),
+    autoCopyImage: _persistence.isAutoCopyImage(),
     minimizeToTray: _persistence.isMinimizeToTray(),
     https: _persistence.isHttps(),
     sendMode: _persistence.getSendMode(),
@@ -220,6 +221,13 @@ class SettingsService extends PureNotifier<SettingsState> {
     await _persistence.setAutoFinish(autoFinish);
     state = state.copyWith(
       autoFinish: autoFinish,
+    );
+  }
+
+  Future<void> setAutoCopyImage(bool autoCopyImage) async {
+    await _persistence.setAutoCopyImage(autoCopyImage);
+    state = state.copyWith(
+      autoCopyImage: autoCopyImage,
     );
   }
 

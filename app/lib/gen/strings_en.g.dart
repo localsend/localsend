@@ -1134,6 +1134,9 @@ class Translations$settingsTab$receive$en {
   /// en: 'Auto Finish'
   String get autoFinish => 'Auto Finish';
 
+  /// en: 'Auto-copy received images'
+  String get autoCopyImage => 'Auto-copy received images';
+
   /// en: 'Save to folder'
   String get destination => 'Save to folder';
 
