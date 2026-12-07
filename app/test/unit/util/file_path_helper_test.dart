@@ -28,4 +28,13 @@ void main() {
     expect('.bashrc'.withCount(2), '.bashrc (2)');
     expect('.config.json'.withCount(2), '.config (2).json');
   });
+
+  test('folderName with counter appends counter without splitting on dots', () {
+    expect('Folder'.withFolderCount(2), 'Folder (2)');
+    expect('Folder (2)'.withFolderCount(3), 'Folder (3)');
+    expect('v1.0'.withFolderCount(2), 'v1.0 (2)');
+    expect('v1.0 (2)'.withFolderCount(3), 'v1.0 (3)');
+    expect('my.folder.v1'.withFolderCount(2), 'my.folder.v1 (2)');
+    expect('.hidden.dir'.withFolderCount(2), '.hidden.dir (2)');
+  });
 }

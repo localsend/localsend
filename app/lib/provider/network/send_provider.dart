@@ -551,12 +551,14 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       state: (s) => s?.copyWith(startTime: DateTime.now().millisecondsSinceEpoch),
     );
 
-    await _sendFiles(
-      sessionId: sessionId,
-      files: files.values.toList(),
-    );
-
-    _finish(sessionId: sessionId);
+    try {
+      await _sendFiles(
+        sessionId: sessionId,
+        files: files.values.toList(),
+      );
+    } finally {
+      _finish(sessionId: sessionId);
+    }
   }
 
   void _finish({required String sessionId}) {
@@ -729,30 +731,13 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             );
         }
       }
+      if (state[sessionId]?.status == SessionStatus.sending) {
+        _markRemainingFilesFailed(sessionId, uploadFiles, 'Upload did not complete');
+      }
     } catch (e, st) {
       // the whole task failed, mark all files of this task that did not finish as failed
       _logger.warning('Error while sending files', e, st);
-      final error = e.humanErrorMessage;
-      final transferNotifier = ref.notifier(fileTransferProvider);
-      final failedFileIds = uploadFiles
-          .map((file) => file.fileId)
-          .where((id) => const {FileStatus.queue, FileStatus.sending}.contains(transferNotifier.getStatus(sessionId: sessionId, fileId: id)))
-          .toSet();
-      transferNotifier.setStatuses(
-        sessionId: sessionId,
-        statuses: {for (final id in failedFileIds) id: FileStatus.failed},
-      );
-      state = state.updateSession(
-        sessionId: sessionId,
-        state: (s) => s?.copyWith(
-          files: s.files.map((key, value) {
-            if (failedFileIds.contains(key)) {
-              return MapEntry(key, value.copyWith(errorMessage: error));
-            }
-            return MapEntry(key, value);
-          }),
-        ),
-      );
+      _markRemainingFilesFailed(sessionId, uploadFiles, e.humanErrorMessage);
     } finally {
       state = state.updateSession(
         sessionId: sessionId,
@@ -761,6 +746,32 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         ),
       );
     }
+  }
+
+  void _markRemainingFilesFailed(String sessionId, List<HttpUploadFile> uploadFiles, String error) {
+    final transferNotifier = ref.notifier(fileTransferProvider);
+    final failedFileIds = uploadFiles
+        .map((file) => file.fileId)
+        .where((id) => const {FileStatus.queue, FileStatus.sending}.contains(transferNotifier.getStatus(sessionId: sessionId, fileId: id)))
+        .toSet();
+    if (failedFileIds.isEmpty) {
+      return;
+    }
+    transferNotifier.setStatuses(
+      sessionId: sessionId,
+      statuses: {for (final id in failedFileIds) id: FileStatus.failed},
+    );
+    state = state.updateSession(
+      sessionId: sessionId,
+      state: (s) => s?.copyWith(
+        files: s.files.map((key, value) {
+          if (failedFileIds.contains(key)) {
+            return MapEntry(key, value.copyWith(errorMessage: error));
+          }
+          return MapEntry(key, value);
+        }),
+      ),
+    );
   }
 
   /// Closes the send-session and sends a cancel event to the receiver.

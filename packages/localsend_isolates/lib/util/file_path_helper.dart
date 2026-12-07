@@ -51,6 +51,17 @@ extension FilePathStringExt on String {
     }
   }
 
+  /// Appends or increments a collision counter (` (count)`) for a directory name
+  /// without treating dots as a file extension boundary.
+  String withFolderCount(int count) {
+    final match = _fileNumberRegex.firstMatch(this);
+    if (match != null) {
+      return '${match.group(1)} ($count)';
+    } else {
+      return '$this ($count)';
+    }
+  }
+
   String parentPath() {
     final parts = replaceAll('\\', '/').split('/');
     return parts.take(parts.length - 1).join('/');

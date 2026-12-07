@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:gal/gal.dart';
 import 'package:localsend_isolates/rust/api/filename.dart' as rust_filename;
 import 'package:localsend_isolates/util/android_channel.dart' as android_channel;
@@ -9,6 +11,74 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
 final _logger = Logger('FileSaver');
+const _maxCollisionAttempts = 1000;
+int _probeCounter = 0;
+
+/// Session-scoped directory and collision resolution state shared across all
+/// files of a receive session so files belonging to the same incoming folder
+/// land consistently under the same resolved root directory.
+class ReceiveDirectoryState {
+  final List<List<String>> _sessionPaths;
+  final Set<String> createdDirectories;
+
+  /// Maps an incoming sanitized top-level folder name to the resolved
+  /// top-level folder name for this session (e.g. `Folder` -> `Folder (2)`).
+  final Map<String, String> resolvedRootFolders = {};
+
+  /// Synchronizes concurrent uploads resolving the same incoming root folder.
+  final Map<String, Future<String>> _inFlightRootResolutions = {};
+
+  /// Maps a SAF relative directory path to its resolved Android document URI.
+  final Map<String, String> resolvedSafDirectoryUris = {};
+
+  /// Synchronizes concurrent SAF directory creation per relative directory path.
+  final Map<String, Future<String>> _inFlightSafDirectories = {};
+
+  ReceiveDirectoryState({
+    Iterable<String> sessionFileNames = const [],
+    Set<String>? createdDirectories,
+  }) : _sessionPaths = _collectSafeSessionPaths(sessionFileNames),
+       createdDirectories = createdDirectories ?? {};
+
+  static List<List<String>> _collectSafeSessionPaths(Iterable<String> names) {
+    final result = <List<String>>[];
+    for (final name in names) {
+      try {
+        result.add(sanitizeRelativeName(name));
+      } catch (_) {
+        // Traversal or invalid paths are rejected individually during target prep.
+      }
+    }
+    return result;
+  }
+
+  /// Returns all unique directory prefix chains under [topFolder] required by
+  /// [sessionFileNames] plus [extraComponents], sorted shallowest-first.
+  List<List<String>> directoryPrefixesForRoot(String topFolder, List<String> extraComponents) {
+    final seen = <String>{};
+    final result = <List<String>>[];
+
+    void addPrefixes(List<String> components) {
+      if (components.length <= 1 || components.first != topFolder) {
+        return;
+      }
+      for (int len = 1; len < components.length; len++) {
+        final prefix = components.sublist(0, len);
+        final key = prefix.join('/');
+        if (seen.add(key)) {
+          result.add(prefix);
+        }
+      }
+    }
+
+    for (final pathParts in _sessionPaths) {
+      addPrefixes(pathParts);
+    }
+    addPrefixes(extraComponents);
+    result.sort((a, b) => a.length.compareTo(b.length));
+    return result;
+  }
+}
 
 /// Where an incoming file should be written to.
 /// The actual writing is done by the Rust server which receives either a
@@ -46,14 +116,17 @@ Future<FileSaveTarget> prepareFileSaveTarget({
   required String fileName,
   required bool saveToGallery,
   required Set<String> createdDirectories,
+  ReceiveDirectoryState? directoryState,
   int? androidSdkInt,
 }) async {
   final parentDirectory = saveToGallery ? cacheDirectory : destinationDirectory;
+  final effectiveDirectoryState = directoryState ?? ReceiveDirectoryState(createdDirectories: createdDirectories);
 
   final (destinationPath, documentUri, finalName) = await digestFilePathAndPrepareDirectory(
     parentDirectory: parentDirectory,
     fileName: fileName,
-    createdDirectories: createdDirectories,
+    createdDirectories: effectiveDirectoryState.createdDirectories,
+    directoryState: effectiveDirectoryState,
   );
 
   // When saveToGallery is enabled, the cache directory is used so SAF is not needed
@@ -64,8 +137,9 @@ Future<FileSaveTarget> prepareFileSaveTarget({
     } else {
       final sdCardPath = getSdCardPath(destinationPath);
       if (sdCardPath != null) {
-        final uriString = ContentUriHelper.encodeTreeUri(sdCardPath.path.parentPath());
-        parentUri = 'content://com.android.externalstorage.documents/tree/${sdCardPath.sdCardId}:$uriString';
+        final relativeParent = sdCardPath.path.parentPath();
+        final docId = relativeParent.isEmpty ? '${sdCardPath.sdCardId}:' : '${sdCardPath.sdCardId}:$relativeParent';
+        parentUri = 'content://com.android.externalstorage.documents/tree/${Uri.encodeComponent(docId)}';
       }
     }
 
@@ -83,11 +157,66 @@ Future<FileSaveTarget> prepareFileSaveTarget({
     }
   }
 
+  final reservedPath = await _reserveUniqueFilePath(destinationPath);
   return FileSaveTarget(
-    path: destinationPath,
+    path: reservedPath,
     fileDescriptor: null,
-    displayPath: destinationPath,
+    displayPath: reservedPath,
   );
+}
+
+/// Atomically claims [initialPath] on the local filesystem, advancing the
+/// collision counter if a concurrent upload or a hidden Android Scoped Storage
+/// entry occupies the name.
+Future<String> _reserveUniqueFilePath(String initialPath) async {
+  final dir = p.dirname(initialPath);
+  final baseName = p.basename(initialPath);
+  var candidatePath = initialPath;
+
+  for (int attempt = 1; attempt <= _maxCollisionAttempts; attempt++) {
+    if (attempt > 1) {
+      final numbered = p.join(dir, baseName.withCount(attempt));
+      if (numbered == initialPath) {
+        continue;
+      }
+      candidatePath = numbered;
+      if (await FileSystemEntity.type(candidatePath, followLinks: false) != FileSystemEntityType.notFound) {
+        continue;
+      }
+    }
+
+    try {
+      File(candidatePath).createSync(exclusive: true);
+      return candidatePath;
+    } on PathExistsException {
+      // Occupied by a concurrent upload or a Scoped Storage file hidden from stat/lstat.
+      continue;
+    } on PathAccessException {
+      // On Android Scoped Storage, attempting to open a file owned by another app
+      // can fail with EACCES even when the directory itself allows new files.
+      if (!_isDirectoryWritable(dir)) {
+        rethrow;
+      }
+      continue;
+    }
+  }
+
+  throw FileSystemException('Could not reserve a unique destination file path', initialPath);
+}
+
+bool _isDirectoryWritable(String dirPath) {
+  final seq = _probeCounter++;
+  final probePath = p.join(dirPath, '.localsend_write_probe_${DateTime.now().microsecondsSinceEpoch}_$seq');
+  final probeFile = File(probePath);
+  try {
+    probeFile.createSync(exclusive: true);
+    try {
+      probeFile.deleteSync();
+    } catch (_) {}
+    return true;
+  } on FileSystemException {
+    return false;
+  }
 }
 
 /// Prepares [target] for another attempt at the same file, e.g. after the
@@ -129,6 +258,7 @@ Future<(bool, String?)> saveCachedFileToGallery({
   required String fileName,
   required bool isImage,
   required Set<String> createdDirectories,
+  ReceiveDirectoryState? directoryState,
 }) async {
   try {
     isImage ? await Gal.putImage(cachedPath) : await Gal.putVideo(cachedPath);
@@ -139,6 +269,7 @@ Future<(bool, String?)> saveCachedFileToGallery({
       parentDirectory: destinationDirectory,
       fileName: fileName,
       createdDirectories: createdDirectories,
+      directoryState: directoryState,
     );
 
     _logger.info('Moving file from $cachedPath to $fallbackPath');
@@ -193,39 +324,60 @@ List<String> sanitizeRelativeName(String fileName) {
   return components;
 }
 
-/// If the name is already occupied, appends a number to the file name.
+/// If the name is already occupied, appends a number to the file name (or to
+/// the incoming root folder when merging into an existing folder conflicts).
 Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   required String parentDirectory,
   required String fileName,
   required Set<String> createdDirectories,
+  ReceiveDirectoryState? directoryState,
 }) async {
   final components = sanitizeRelativeName(fileName);
-  fileName = components.join('/');
+  final effectiveState = directoryState ?? ReceiveDirectoryState(createdDirectories: createdDirectories);
 
   if (parentDirectory.startsWith('content://')) {
-    final String documentUri;
-    if (fileName.contains('/')) {
-      try {
-        await android_channel.createMissingDirectoriesAndroid(parentUri: parentDirectory, fileName: fileName, createdDirectories: createdDirectories);
-      } catch (e) {
-        _logger.warning('Could not create missing directories', e);
-      }
-      documentUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: fileName.parentPath());
-    } else {
-      // root directory
-      documentUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: null);
+    if (components.length > 1) {
+      final resolvedRoot = await _resolveSafRootFolder(
+        parentDirectory: parentDirectory,
+        components: components,
+        state: effectiveState,
+      );
+      final effectiveComponents = [resolvedRoot, ...components.skip(1)];
+      final effectiveFileName = effectiveComponents.join('/');
+      final documentUri = await android_channel.createMissingDirectoriesAndroid(
+        parentUri: parentDirectory,
+        fileName: effectiveFileName,
+        createdDirectories: effectiveState.createdDirectories,
+        resolvedDirectoryUris: effectiveState.resolvedSafDirectoryUris,
+        inFlightDirectories: effectiveState._inFlightSafDirectories,
+      );
+      final destinationUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: effectiveFileName);
+      return (destinationUri, documentUri, effectiveComponents.last);
     }
 
-    // destinationUri is for the history
-    // documentUri is for SAF to save the file, it should point to the parent directory
-    final destinationUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: fileName);
-    return (destinationUri, documentUri, p.basename(fileName));
+    // root directory
+    final singleFileName = components.last;
+    final documentUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: null);
+    final destinationUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: singleFileName);
+    return (destinationUri, documentUri, singleFileName);
   }
 
-  final actualFileName = components.last;
-  final dir = p.joinAll([parentDirectory, ...components.take(components.length - 1)]);
-
+  final List<String> effectiveComponents;
   if (components.length > 1) {
+    final resolvedRoot = await _resolveFilesystemRootFolder(
+      parentDirectory: parentDirectory,
+      components: components,
+      state: effectiveState,
+    );
+    effectiveComponents = [resolvedRoot, ...components.skip(1)];
+  } else {
+    effectiveComponents = components;
+  }
+
+  final actualFileName = effectiveComponents.last;
+  final dir = p.joinAll([parentDirectory, ...effectiveComponents.take(effectiveComponents.length - 1)]);
+
+  if (effectiveComponents.length > 1) {
     // Second gate: the components above cannot escape on their own, but the
     // resulting directory is what is about to be created.
     if (!p.isWithin(parentDirectory, dir)) {
@@ -246,6 +398,195 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
     counter++;
   } while (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound);
   return (destinationPath, null, p.basename(destinationPath));
+}
+
+Future<String> _resolveFilesystemRootFolder({
+  required String parentDirectory,
+  required List<String> components,
+  required ReceiveDirectoryState state,
+}) async {
+  final topFolder = components.first;
+  final cached = state.resolvedRootFolders[topFolder];
+  if (cached != null) {
+    return cached;
+  }
+
+  return state._inFlightRootResolutions.putIfAbsent(topFolder, () async {
+    try {
+      final existingCached = state.resolvedRootFolders[topFolder];
+      if (existingCached != null) {
+        return existingCached;
+      }
+
+      Directory(parentDirectory).createSync(recursive: true);
+      final allPrefixes = state.directoryPrefixesForRoot(topFolder, components);
+
+      for (int counter = 1; counter <= _maxCollisionAttempts; counter++) {
+        final candidate = counter == 1 ? topFolder : topFolder.withFolderCount(counter);
+        if (counter > 1 && candidate == topFolder) {
+          continue;
+        }
+
+        final candidateRoot = p.join(parentDirectory, candidate);
+        if (!p.isWithin(parentDirectory, candidateRoot)) {
+          throw 'Path traversal detected';
+        }
+
+        final rootType = await FileSystemEntity.type(candidateRoot, followLinks: false);
+        if (counter > 1) {
+          if (rootType != FileSystemEntityType.notFound) {
+            continue;
+          }
+          Directory(candidateRoot).createSync(recursive: true);
+          _createSubdirectoriesForCandidate(parentDirectory, candidate, allPrefixes);
+          state.resolvedRootFolders[topFolder] = candidate;
+          return candidate;
+        }
+
+        if (rootType == FileSystemEntityType.notFound) {
+          try {
+            Directory(candidateRoot).createSync(recursive: true);
+            _createSubdirectoriesForCandidate(parentDirectory, candidate, allPrefixes);
+            state.resolvedRootFolders[topFolder] = candidate;
+            return candidate;
+          } on FileSystemException {
+            if (!_isDirectoryWritable(parentDirectory)) {
+              rethrow;
+            }
+            continue;
+          }
+        }
+
+        if (rootType != FileSystemEntityType.directory) {
+          // Existing file or symlink occupies the incoming folder name.
+          continue;
+        }
+
+        if (await _canMergeIntoDirectory(parentDirectory, candidate, allPrefixes)) {
+          try {
+            _createSubdirectoriesForCandidate(parentDirectory, candidate, allPrefixes);
+            state.resolvedRootFolders[topFolder] = candidate;
+            return candidate;
+          } on FileSystemException {
+            continue;
+          }
+        }
+      }
+
+      throw FileSystemException('Could not resolve destination directory for folder', topFolder);
+    } finally {
+      unawaited(state._inFlightRootResolutions.remove(topFolder));
+    }
+  });
+}
+
+Future<bool> _canMergeIntoDirectory(
+  String parentDirectory,
+  String candidate,
+  List<List<String>> allPrefixes,
+) async {
+  final candidateRoot = p.join(parentDirectory, candidate);
+  if (!_isDirectoryWritable(candidateRoot)) {
+    return false;
+  }
+
+  for (final prefix in allPrefixes) {
+    if (prefix.length <= 1) {
+      continue;
+    }
+    final dirPath = p.joinAll([parentDirectory, candidate, ...prefix.skip(1)]);
+    if (!p.isWithin(parentDirectory, dirPath)) {
+      throw 'Path traversal detected';
+    }
+    final type = await FileSystemEntity.type(dirPath, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      continue;
+    }
+    if (type != FileSystemEntityType.directory || !_isDirectoryWritable(dirPath)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void _createSubdirectoriesForCandidate(
+  String parentDirectory,
+  String candidate,
+  List<List<String>> allPrefixes,
+) {
+  for (final prefix in allPrefixes) {
+    final dirPath = p.joinAll([parentDirectory, candidate, ...prefix.skip(1)]);
+    if (!p.isWithin(parentDirectory, dirPath)) {
+      throw 'Path traversal detected';
+    }
+    Directory(dirPath).createSync(recursive: true);
+  }
+}
+
+Future<String> _resolveSafRootFolder({
+  required String parentDirectory,
+  required List<String> components,
+  required ReceiveDirectoryState state,
+}) async {
+  final topFolder = components.first;
+  final cached = state.resolvedRootFolders[topFolder];
+  if (cached != null) {
+    return cached;
+  }
+
+  return state._inFlightRootResolutions.putIfAbsent(topFolder, () async {
+    try {
+      final existingCached = state.resolvedRootFolders[topFolder];
+      if (existingCached != null) {
+        return existingCached;
+      }
+
+      final allPrefixes = state.directoryPrefixesForRoot(topFolder, components);
+
+      for (int counter = 1; counter <= _maxCollisionAttempts; counter++) {
+        final candidate = counter == 1 ? topFolder : topFolder.withFolderCount(counter);
+        if (counter > 1 && candidate == topFolder) {
+          continue;
+        }
+
+        try {
+          for (final prefix in allPrefixes) {
+            final candidatePrefix = [candidate, ...prefix.skip(1)].join('/');
+            await android_channel.createMissingDirectoriesAndroid(
+              parentUri: parentDirectory,
+              fileName: '$candidatePrefix/_',
+              createdDirectories: state.createdDirectories,
+              resolvedDirectoryUris: state.resolvedSafDirectoryUris,
+              inFlightDirectories: state._inFlightSafDirectories,
+              allowExistingRoot: counter == 1,
+            );
+          }
+          state.resolvedRootFolders[topFolder] = candidate;
+          return candidate;
+        } on PlatformException catch (e) {
+          _clearSafCacheForRoot(state, candidate);
+          if (_isSafCollisionOrPermissionError(e) && counter < _maxCollisionAttempts) {
+            _logger.info('SAF folder collision/error for "$candidate" (${e.code}), trying next name');
+            continue;
+          }
+          rethrow;
+        }
+      }
+
+      throw StateError('Could not resolve SAF destination directory for $topFolder');
+    } finally {
+      unawaited(state._inFlightRootResolutions.remove(topFolder));
+    }
+  });
+}
+
+void _clearSafCacheForRoot(ReceiveDirectoryState state, String rootName) {
+  state.createdDirectories.removeWhere((dir) => dir == rootName || dir.startsWith('$rootName/'));
+  state.resolvedSafDirectoryUris.removeWhere((dir, _) => dir == rootName || dir.startsWith('$rootName/'));
+}
+
+bool _isSafCollisionOrPermissionError(PlatformException e) {
+  return const {'ALREADY_EXISTS', 'COLLISION_NOT_DIR', 'PERMISSION_DENIED', 'CREATE_FAILED'}.contains(e.code);
 }
 
 final _sdCardPathRegex = RegExp(r'^/storage/([A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})/(.*)$');

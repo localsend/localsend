@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -101,9 +102,165 @@ class HttpUploadFileFailedEvent extends HttpUploadEvent {
   });
 }
 
-/// Map of cancel tokens for each task.
-/// Task ID -> CancelToken
-final _cancelTokenProvider = Provider((ref) => <int, RsCancellationToken>{});
+class _UploadTaskCancellation {
+  bool cancelled = false;
+  final Set<RsCancellationToken> activeTokens = {};
+
+  RsCancellationToken createFileToken() {
+    final token = createCancellationToken();
+    activeTokens.add(token);
+    if (cancelled) {
+      token.cancel();
+    }
+    return token;
+  }
+
+  void releaseFileToken(RsCancellationToken token) {
+    activeTokens.remove(token);
+  }
+
+  void cancelAll() {
+    cancelled = true;
+    for (final token in activeTokens.toList()) {
+      token.cancel();
+    }
+    activeTokens.clear();
+  }
+}
+
+/// Map of cancellation coordinators for each task.
+/// Task ID -> [_UploadTaskCancellation]
+final _cancelTokenProvider = Provider((ref) => <int, _UploadTaskCancellation>{});
+
+@visibleForTesting
+void cancelHttpUploadTask(Ref ref, int taskId) {
+  final cancellation = ref.read(_cancelTokenProvider).remove(taskId);
+  cancellation?.cancelAll();
+}
+
+@visibleForTesting
+Future<void> runHttpUploadTask({
+  required Ref ref,
+  required int taskId,
+  required HttpUploadFilesTask uploadTask,
+  required void Function(IsolateTaskStreamResult<HttpUploadEvent>) sendToMain,
+  Duration inactivityTimeout = defaultUploadInactivityTimeout,
+}) async {
+  // One client for the whole task: pinned to the receiver, so no file
+  // content can be streamed to a different peer, and shared by all files
+  // of the task so the connection is reused.
+  final client = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+
+  final cancellation = _UploadTaskCancellation();
+  ref.read(_cancelTokenProvider).putIfAbsent(taskId, () => cancellation);
+  var terminalSent = false;
+
+  try {
+    await Pool(_concurrency).forEach<HttpUploadFile, void>(uploadTask.files, (file) async {
+      if (cancellation.cancelled || !ref.read(_cancelTokenProvider).containsKey(taskId)) {
+        // the task was canceled, do not upload the remaining files
+        return;
+      }
+
+      RsCancellationToken? fileCancelToken;
+      try {
+        sendToMain(
+          IsolateTaskStreamResult.event(
+            id: taskId,
+            data: HttpUploadFileStartedEvent(fileId: file.fileId),
+          ),
+        );
+
+        final filePath = file.filePath;
+        final isContentUri = filePath?.startsWith('content://') ?? false;
+        fileCancelToken = cancellation.createFileToken();
+        if (cancellation.cancelled) {
+          throw StateError('Upload cancelled');
+        }
+
+        for (var attempt = 1; ; attempt++) {
+          // The file descriptor is consumed by the upload, so a fresh one
+          // is needed for every attempt.
+          final fileDescriptor = isContentUri ? await getFileDescriptorAndroid(uri: filePath!) : null;
+
+          try {
+            await ref
+                .read(httpUploadProvider)
+                .upload(
+                  client: client,
+                  stream: filePath == null && file.fileBytes != null ? Stream.value(file.fileBytes!) : null,
+                  path: !isContentUri ? filePath : null,
+                  fileDescriptor: fileDescriptor,
+                  contentLength: file.fileSize,
+                  target: uploadTask.device,
+                  remoteSessionId: uploadTask.remoteSessionId,
+                  fileId: file.fileId,
+                  token: file.remoteFileToken,
+                  onSendProgress: (progress) {
+                    sendToMain(
+                      IsolateTaskStreamResult.event(
+                        id: taskId,
+                        data: HttpUploadFileProgressEvent(
+                          fileId: file.fileId,
+                          progress: progress,
+                        ),
+                      ),
+                    );
+                  },
+                  cancelToken: fileCancelToken,
+                  inactivityTimeout: inactivityTimeout,
+                );
+            break;
+          } on RsHttpClientError_StatusCode catch (e) {
+            if (e.status != 422 || attempt >= _maxUploadAttempts || cancellation.cancelled) {
+              rethrow;
+            }
+            // The receiver discarded the file because its checksum did not
+            // match (e.g. the file changed while being read). Send it again.
+          }
+        }
+
+        sendToMain(
+          IsolateTaskStreamResult.event(
+            id: taskId,
+            data: HttpUploadFileFinishedEvent(fileId: file.fileId),
+          ),
+        );
+      } catch (e) {
+        sendToMain(
+          IsolateTaskStreamResult.event(
+            id: taskId,
+            data: HttpUploadFileFailedEvent(
+              fileId: file.fileId,
+              error: e.humanErrorMessage,
+            ),
+          ),
+        );
+      } finally {
+        if (fileCancelToken != null) {
+          cancellation.releaseFileToken(fileCancelToken);
+        }
+      }
+    }).drain<void>();
+  } catch (e) {
+    terminalSent = true;
+    sendToMain(
+      IsolateTaskStreamResult.error(
+        id: taskId,
+        error: e.humanErrorMessage,
+      ),
+    );
+  } finally {
+    ref.read(_cancelTokenProvider).remove(taskId);
+    if (!terminalSent) {
+      sendToMain(
+        IsolateTaskStreamResult.done(
+          id: taskId,
+        ),
+      );
+    }
+  }
+}
 
 Future<void> setupHttpUploadIsolate(
   Stream<SendToIsolateData<IsolateTask<BaseHttpUploadTask>>> receiveFromMain,
@@ -123,110 +280,18 @@ Future<void> setupHttpUploadIsolate(
       );
     },
     handler: (ref, task) async {
-      final HttpUploadFilesTask uploadTask;
       switch (task.data) {
-        case HttpUploadFilesTask task:
-          uploadTask = task;
-          break;
-        case HttpUploadCancelTask task:
-          final cancelToken = ref.read(_cancelTokenProvider)[task.taskId];
-          cancelToken?.cancel();
-          ref.read(_cancelTokenProvider).remove(task.taskId);
-          return;
-      }
-
-      // One client for the whole task: pinned to the receiver, so no file
-      // content can be streamed to a different peer, and shared by all files
-      // of the task so the connection is reused.
-      final client = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
-
-      final cancelToken = createCancellationToken();
-      ref.read(_cancelTokenProvider).putIfAbsent(task.id, () => cancelToken);
-      try {
-        await Pool(_concurrency).forEach<HttpUploadFile, void>(uploadTask.files, (file) async {
-          if (!ref.read(_cancelTokenProvider).containsKey(task.id)) {
-            // the task was canceled, do not upload the remaining files
-            return;
-          }
-
-          sendToMain(
-            IsolateTaskStreamResult.event(
-              id: task.id,
-              data: HttpUploadFileStartedEvent(fileId: file.fileId),
-            ),
+        case HttpUploadFilesTask uploadTask:
+          await runHttpUploadTask(
+            ref: ref,
+            taskId: task.id,
+            uploadTask: uploadTask,
+            sendToMain: sendToMain,
           );
-
-          try {
-            final filePath = file.filePath;
-            final isContentUri = filePath?.startsWith('content://') ?? false;
-
-            for (var attempt = 1; ; attempt++) {
-              // The file descriptor is consumed by the upload, so a fresh one
-              // is needed for every attempt.
-              final fileDescriptor = isContentUri ? await getFileDescriptorAndroid(uri: filePath!) : null;
-
-              try {
-                await ref
-                    .read(httpUploadProvider)
-                    .upload(
-                      client: client,
-                      stream: filePath == null && file.fileBytes != null ? Stream.value(file.fileBytes!) : null,
-                      path: !isContentUri ? filePath : null,
-                      fileDescriptor: fileDescriptor,
-                      contentLength: file.fileSize,
-                      target: uploadTask.device,
-                      remoteSessionId: uploadTask.remoteSessionId,
-                      fileId: file.fileId,
-                      token: file.remoteFileToken,
-                      onSendProgress: (progress) {
-                        sendToMain(
-                          IsolateTaskStreamResult.event(
-                            id: task.id,
-                            data: HttpUploadFileProgressEvent(
-                              fileId: file.fileId,
-                              progress: progress,
-                            ),
-                          ),
-                        );
-                      },
-                      cancelToken: cancelToken,
-                    );
-                break;
-              } on RsHttpClientError_StatusCode catch (e) {
-                if (e.status != 422 || attempt >= _maxUploadAttempts) {
-                  rethrow;
-                }
-                // The receiver discarded the file because its checksum did not
-                // match (e.g. the file changed while being read). Send it again.
-              }
-            }
-
-            sendToMain(
-              IsolateTaskStreamResult.event(
-                id: task.id,
-                data: HttpUploadFileFinishedEvent(fileId: file.fileId),
-              ),
-            );
-          } catch (e) {
-            sendToMain(
-              IsolateTaskStreamResult.event(
-                id: task.id,
-                data: HttpUploadFileFailedEvent(
-                  fileId: file.fileId,
-                  error: e.humanErrorMessage,
-                ),
-              ),
-            );
-          }
-        }).drain<void>();
-
-        sendToMain(
-          IsolateTaskStreamResult.done(
-            id: task.id,
-          ),
-        );
-      } finally {
-        ref.read(_cancelTokenProvider).remove(task.id);
+          return;
+        case HttpUploadCancelTask cancelTask:
+          cancelHttpUploadTask(ref, cancelTask.taskId);
+          return;
       }
     },
   );

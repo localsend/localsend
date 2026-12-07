@@ -234,19 +234,7 @@ class MainActivity : FlutterActivity() {
         }
 
         try {
-            val parentUri = Uri.parse(parentUriString)
-
-            // A pure tree URI (content://…/tree/X) must be converted to its
-            // document form before it can be used as a parent document.
-            val segments = parentUri.pathSegments
-            val parentDocumentUri = if (segments.size == 2 && segments[0] == "tree") {
-                DocumentsContract.buildDocumentUriUsingTree(
-                    parentUri,
-                    DocumentsContract.getTreeDocumentId(parentUri)
-                )
-            } else {
-                parentUri
-            }
+            val parentDocumentUri = resolveParentDocumentUri(Uri.parse(parentUriString))
 
             // Providers append an extension when the MIME type does not match the one Android maps the
             // file's extension to (e.g. "test.conf" as text/plain becomes "test.conf.txt"), so derive it
@@ -459,31 +447,78 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private data class ChildDocument(val uri: Uri, val mimeType: String?)
+
+    // A pure tree URI (content://…/tree/X) must be converted to its
+    // document form before it can be used as a parent document.
+    private fun resolveParentDocumentUri(parentUri: Uri): Uri {
+        val segments = parentUri.pathSegments
+        return if (segments.size == 2 && segments[0] == "tree") {
+            DocumentsContract.buildDocumentUriUsingTree(
+                parentUri,
+                DocumentsContract.getTreeDocumentId(parentUri)
+            )
+        } else {
+            parentUri
+        }
+    }
+
     @SuppressLint("WrongConstant")
     private fun handleCreateDirectory(call: MethodCall, result: MethodChannel.Result) {
-        val documentUri = Uri.parse(call.argument<String>("documentUri")!!)
-        val directoryName = call.argument<String>("directoryName")!!
-
-        if (folderExists(documentUri, directoryName)) {
-            result.success(null)
+        val documentUriString = call.argument<String>("documentUri")
+        val directoryName = call.argument<String>("directoryName")
+        val allowExisting = call.argument<Boolean>("allowExisting") ?: true
+        if (documentUriString == null || directoryName == null) {
+            result.error("INVALID_ARGUMENT", "Missing documentUri or directoryName", null)
             return
         }
 
-        DocumentsContract.createDocument(
-            context.contentResolver, documentUri, DocumentsContract.Document.MIME_TYPE_DIR,
-            directoryName
-        )
+        try {
+            val parentDocumentUri = resolveParentDocumentUri(Uri.parse(documentUriString))
+            val existing = findChildDocument(parentDocumentUri, directoryName)
+            if (existing != null) {
+                if (DocumentsContract.Document.MIME_TYPE_DIR == existing.mimeType) {
+                    if (allowExisting) {
+                        result.success(existing.uri.toString())
+                    } else {
+                        result.error("ALREADY_EXISTS", "Directory $directoryName already exists", null)
+                    }
+                } else {
+                    result.error("COLLISION_NOT_DIR", "$directoryName exists and is not a directory", null)
+                }
+                return
+            }
 
-        result.success(null)
+            val createdUri = DocumentsContract.createDocument(
+                context.contentResolver,
+                parentDocumentUri,
+                DocumentsContract.Document.MIME_TYPE_DIR,
+                directoryName
+            )
+            if (createdUri == null) {
+                result.error("CREATE_FAILED", "Could not create $directoryName in $documentUriString", null)
+                return
+            }
+
+            result.success(createdUri.toString())
+        } catch (e: SecurityException) {
+            result.error("PERMISSION_DENIED", e.message ?: "Permission denied for content URI", null)
+        } catch (e: Exception) {
+            result.error("CREATE_FAILED", e.message ?: "Failed to create directory", null)
+        }
     }
 
-    private fun folderExists(documentUri: Uri, folderName: String): Boolean {
+    private fun findChildDocument(parentDocumentUri: Uri, childName: String): ChildDocument? {
         var cursor: Cursor? = null
         try {
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(documentUri, DocumentsContract.getDocumentId(documentUri))
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                parentDocumentUri,
+                DocumentsContract.getDocumentId(parentDocumentUri)
+            )
             cursor = contentResolver.query(
                 childrenUri,
                 arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                     DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                     DocumentsContract.Document.COLUMN_MIME_TYPE
                 ),
@@ -494,18 +529,20 @@ class MainActivity : FlutterActivity() {
 
             if (cursor != null) {
                 while (cursor.moveToNext()) {
-                    val displayName = cursor.getString(0)
-                    val mimeType = cursor.getString(1)
+                    val documentId = cursor.getString(0)
+                    val displayName = cursor.getString(1)
+                    val mimeType = cursor.getString(2)
 
-                    if (folderName == displayName && DocumentsContract.Document.MIME_TYPE_DIR == mimeType) {
-                        return true
+                    if (childName == displayName && documentId != null) {
+                        val childUri = DocumentsContract.buildDocumentUriUsingTree(parentDocumentUri, documentId)
+                        return ChildDocument(uri = childUri, mimeType = mimeType)
                     }
                 }
             }
         } finally {
             cursor?.close()
         }
-        return false
+        return null
     }
 
     private fun openGallery() {

@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/rust/api/cancel.dart';
 import 'package:localsend_isolates/rust/api/http.dart';
 import 'package:localsend_isolates/rust/api/stream.dart';
 import 'package:localsend_isolates/util/rust.dart';
 import 'package:refena_flutter/refena_flutter.dart';
+
+const defaultUploadInactivityTimeout = Duration(seconds: 60);
 
 final httpUploadProvider = ViewProvider((ref) => HttpUploadService());
 
@@ -28,10 +32,32 @@ class HttpUploadService {
     required String token,
     required void Function(double progress) onSendProgress,
     required RsCancellationToken cancelToken,
+    Duration inactivityTimeout = defaultUploadInactivityTimeout,
   }) async {
     final (sink, receiver) = stream != null ? await createStream() : (null, null);
 
-    final uploadFuture = client
+    final uploadCompleter = Completer<void>();
+    final uploadFuture = uploadCompleter.future..ignore();
+    Timer? inactivityTimer;
+    late final StreamSubscription<RsUploadEvent> subscription;
+
+    void resetInactivityTimer() {
+      inactivityTimer?.cancel();
+      if (inactivityTimeout > Duration.zero) {
+        inactivityTimer = Timer(inactivityTimeout, () {
+          if (!uploadCompleter.isCompleted) {
+            cancelToken.cancel();
+            unawaited(subscription.cancel());
+            uploadCompleter.completeError(
+              TimeoutException('Upload stalled without progress', inactivityTimeout),
+            );
+          }
+        });
+      }
+    }
+
+    resetInactivityTimer();
+    subscription = client
         .upload(
           protocol: target.getProtocolType(),
           ip: target.ip!,
@@ -48,39 +74,63 @@ class HttpUploadService {
           contentLength: BigInt.from(contentLength),
           cancelToken: cancelToken,
         )
-        .forEach((event) {
-          switch (event) {
-            case RsUploadEvent_Progress(:final progress):
-              onSendProgress(progress);
-            case RsUploadEvent_Failed(:final error):
-              // Fails [uploadFuture] with the typed client error.
-              throw error;
-          }
-        });
+        .listen(
+          (event) {
+            switch (event) {
+              case RsUploadEvent_Progress(:final progress):
+                resetInactivityTimer();
+                onSendProgress(progress);
+              case RsUploadEvent_Failed(:final error):
+                inactivityTimer?.cancel();
+                if (!uploadCompleter.isCompleted) {
+                  // Fails [uploadFuture] with the typed client error.
+                  uploadCompleter.completeError(error);
+                }
+            }
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            inactivityTimer?.cancel();
+            if (!uploadCompleter.isCompleted) {
+              uploadCompleter.completeError(error, stackTrace);
+            }
+          },
+          onDone: () {
+            inactivityTimer?.cancel();
+            if (!uploadCompleter.isCompleted) {
+              uploadCompleter.complete();
+            }
+          },
+          cancelOnError: true,
+        );
 
     try {
-      await for (final chunk in stream ?? const Stream<List<int>>.empty()) {
-        try {
-          await sink!.add(data: chunk);
-        } catch (_) {
-          // The Rust side dropped the receiver, i.e. the upload request already
-          // ended (e.g. rejected by the receiver or cancelled).
-          // The actual error is thrown here:
-          await uploadFuture;
-          rethrow;
-        }
-      }
-      sink?.close();
-    } catch (e) {
-      // The source stream failed, so the upload request must be aborted.
-      // [e] is the root cause, thus the error of the upload request is swallowed.
-      cancelToken.cancel();
       try {
-        await uploadFuture;
-      } catch (_) {}
-      rethrow;
-    }
+        await for (final chunk in stream ?? const Stream<List<int>>.empty()) {
+          try {
+            await sink!.add(data: chunk);
+          } catch (_) {
+            // The Rust side dropped the receiver, i.e. the upload request already
+            // ended (e.g. rejected by the receiver or cancelled).
+            // The actual error is thrown here:
+            await uploadFuture;
+            rethrow;
+          }
+        }
+        sink?.close();
+      } catch (e) {
+        // The source stream failed, so the upload request must be aborted.
+        // [e] is the root cause, thus the error of the upload request is swallowed.
+        cancelToken.cancel();
+        try {
+          await uploadFuture.timeout(const Duration(seconds: 2));
+        } catch (_) {}
+        rethrow;
+      }
 
-    await uploadFuture;
+      await uploadFuture;
+    } finally {
+      inactivityTimer?.cancel();
+      unawaited(subscription.cancel());
+    }
   }
 }
