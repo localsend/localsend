@@ -234,11 +234,18 @@ Future<void> runUploadWithRetry<TClient>({
   required TClient Function() refreshClient,
   required bool Function() isActive,
   required Future<void> Function(TClient client, int attempt) uploadAttempt,
+  Future<void> Function(int attempt)? retryDelay,
   int maxAttempts = _maxUploadAttempts,
 }) async {
+  final waitBeforeRetry = retryDelay ?? (attempt) => Future<void>.delayed(Duration(milliseconds: 250 * attempt));
   var activeClient = initialClient;
   Object? initialError;
   StackTrace? initialStackTrace;
+
+  Future<void> prepareNetworkRetry(int attempt) async {
+    await waitBeforeRetry(attempt);
+    activeClient = refreshClient();
+  }
 
   for (var attempt = 1; ; attempt++) {
     try {
@@ -260,7 +267,10 @@ Future<void> runUploadWithRetry<TClient>({
         if (attempt >= maxAttempts || !isActive()) {
           rethrow;
         }
-        activeClient = refreshClient();
+        await prepareNetworkRetry(attempt);
+        if (!isActive()) {
+          rethrow;
+        }
         continue;
       }
       rethrow;
@@ -270,14 +280,20 @@ Future<void> runUploadWithRetry<TClient>({
       if (attempt >= maxAttempts || !isActive()) {
         rethrow;
       }
-      activeClient = refreshClient();
+      await prepareNetworkRetry(attempt);
+      if (!isActive()) {
+        rethrow;
+      }
     } on RsHttpClientError_Reqwest catch (e, st) {
       initialError ??= e;
       initialStackTrace ??= st;
       if (attempt >= maxAttempts || !isActive()) {
         rethrow;
       }
-      activeClient = refreshClient();
+      await prepareNetworkRetry(attempt);
+      if (!isActive()) {
+        rethrow;
+      }
     }
   }
 }

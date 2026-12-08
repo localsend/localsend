@@ -448,16 +448,28 @@ pub(crate) async fn upload(
         return Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR));
     };
 
-    let result = common::save::save_req_to_target(
-        req,
-        target,
-        file_size,
-        expected_sha256.as_deref(),
-        timestamps,
-    )
-    .await;
+    let shutdown = v2.shutdown.clone();
+    let save_task = v2.upload_tasks.spawn(async move {
+        let save_and_finish = async move {
+            let result = common::save::save_req_to_target(
+                req,
+                target,
+                file_size,
+                expected_sha256.as_deref(),
+                timestamps,
+            )
+            .await;
+            let retryable = upload_guard.finish(result).await;
+            (result, retryable)
+        };
+        tokio::select! {
+            biased;
+            _ = shutdown.cancelled() => (SaveResult::Failed, false),
+            outcome = save_and_finish => outcome,
+        }
+    });
 
-    let retryable = upload_guard.finish(result).await;
+    let (result, retryable) = save_task.await.unwrap_or((SaveResult::Failed, false));
 
     match result {
         SaveResult::Success => Ok(Response::new(empty_body())),
@@ -646,21 +658,26 @@ impl UploadGuard {
     }
 
     async fn finish(&mut self, result: SaveResult) -> bool {
+        let retryable = finalize_file(&self.v2, &self.session_id, &self.file_id, result).await;
         self.armed = false;
-        finalize_file(&self.v2, &self.session_id, &self.file_id, result).await
+        retryable
     }
 }
 
 impl Drop for UploadGuard {
     fn drop(&mut self) {
-        if !self.armed {
+        if !self.armed || self.v2.shutdown.is_cancelled() {
             return;
         }
         let v2 = self.v2.clone();
         let session_id = std::mem::take(&mut self.session_id);
         let file_id = std::mem::take(&mut self.file_id);
-        tokio::spawn(async move {
-            finalize_file(&v2, &session_id, &file_id, SaveResult::Failed).await;
+        self.v2.upload_tasks.spawn(async move {
+            tokio::select! {
+                biased;
+                _ = v2.shutdown.cancelled() => {}
+                _ = finalize_file(&v2, &session_id, &file_id, SaveResult::Failed) => {}
+            }
         });
     }
 }
@@ -780,8 +797,15 @@ async fn finalize_file(
         let v2_clone = v2.clone();
         let session_id = session_id.to_string();
         let file_id = file_id.to_string();
-        tokio::spawn(async move {
-            tokio::time::sleep(STREAM_RETRY_GRACE).await;
+        v2.upload_tasks.spawn(async move {
+            tokio::select! {
+                biased;
+                _ = v2_clone.shutdown.cancelled() => return,
+                _ = tokio::time::sleep(STREAM_RETRY_GRACE) => {}
+            }
+            if v2_clone.shutdown.is_cancelled() {
+                return;
+            }
             let (expired_session, expired_notify) = {
                 let mut slot = v2_clone.session.lock().await;
                 let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
@@ -808,13 +832,14 @@ async fn finalize_file(
             expired_notify.notify_waiters();
             if expired_session {
                 tracing::info!("Upload session finished after retry timeout: {session_id}");
-                let _ = v2_clone
-                    .event_tx
-                    .send(ServerEventV2::SessionEnd {
+                tokio::select! {
+                    biased;
+                    _ = v2_clone.shutdown.cancelled() => {}
+                    _ = v2_clone.event_tx.send(ServerEventV2::SessionEnd {
                         session_id,
                         reason: SessionEndReasonV2::Finished,
-                    })
-                    .await;
+                    }) => {}
+                }
             }
         });
     }

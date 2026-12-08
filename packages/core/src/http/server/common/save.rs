@@ -5,7 +5,10 @@ use hyper::body::Incoming;
 use hyper::Request;
 use std::future::Future;
 use std::path::PathBuf;
+use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
+
+const STREAM_CONSUMER_CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Channel capacity for file upload chunks (provides backpressure).
 const UPLOAD_CHANNEL_CAPACITY: usize = 16;
@@ -204,21 +207,18 @@ pub(crate) async fn save_req_to_target(
         if stream_error {
             // The file writer (if any) fails with a size mismatch or its own
             // write error once the channel is closed; collect that reason.
-            let error = match app_result_tx.is_some() {
-                true => match result_rx.await {
-                    Ok(Err(err)) => Some(err),
-                    _ => None,
-                },
-                false => None,
-            };
-            let save_result = match network_interrupted {
+            let (cleanup_confirmed, error) =
+                match tokio::time::timeout(STREAM_CONSUMER_CLEANUP_TIMEOUT, result_rx).await {
+                    Ok(Ok(Ok(()))) => (true, None),
+                    Ok(Ok(Err(err))) => (true, Some(err)),
+                    Ok(Err(_)) => (true, None),
+                    Err(_) => (false, Some("Upload cleanup timed out".to_string())),
+                };
+            let save_result = match network_interrupted && cleanup_confirmed {
                 true => SaveResult::StreamInterrupted,
                 false => SaveResult::Failed,
             };
-            break 'outcome (
-                save_result,
-                error.or(Some("Upload aborted".to_string())),
-            );
+            break 'outcome (save_result, error.or(Some("Upload aborted".to_string())));
         }
 
         match result_rx.await {

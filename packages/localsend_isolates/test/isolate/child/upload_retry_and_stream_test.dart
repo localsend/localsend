@@ -33,12 +33,14 @@ void main() {
     test('preserves initial network error when retry is rejected with 403', () async {
       var attempts = 0;
       var refreshes = 0;
+      final delayedAttempts = <int>[];
 
       await expectLater(
         runUploadWithRetry<int>(
           initialClient: 1,
           refreshClient: () => ++refreshes + 1,
           isActive: () => true,
+          retryDelay: (attempt) async => delayedAttempts.add(attempt),
           uploadAttempt: (client, attempt) async {
             attempts++;
             if (attempt == 1) {
@@ -54,16 +56,19 @@ void main() {
 
       expect(attempts, 2);
       expect(refreshes, 1);
+      expect(delayedAttempts, [1]);
     });
 
-    test('retries 503 and reqwest errors with refreshed client until success', () async {
+    test('retries 503 and reqwest errors with backoff and refreshed client until success', () async {
       final seenClients = <int>[];
+      final delayedAttempts = <int>[];
       var nextClient = 1;
 
       await runUploadWithRetry<int>(
         initialClient: nextClient,
         refreshClient: () => ++nextClient,
         isActive: () => true,
+        retryDelay: (attempt) async => delayedAttempts.add(attempt),
         uploadAttempt: (client, attempt) async {
           seenClients.add(client);
           if (attempt == 1) {
@@ -76,16 +81,19 @@ void main() {
       );
 
       expect(seenClients, [1, 2, 3]);
+      expect(delayedAttempts, [1, 2]);
     });
 
-    test('retries 422 checksum mismatch without refreshing client', () async {
+    test('retries 422 checksum mismatch immediately without refreshing client', () async {
       final seenClients = <int>[];
+      final delayedAttempts = <int>[];
       var refreshes = 0;
 
       await runUploadWithRetry<int>(
         initialClient: 1,
         refreshClient: () => ++refreshes + 1,
         isActive: () => true,
+        retryDelay: (attempt) async => delayedAttempts.add(attempt),
         uploadAttempt: (client, attempt) async {
           seenClients.add(client);
           if (attempt == 1) {
@@ -96,6 +104,7 @@ void main() {
 
       expect(seenClients, [1, 1]);
       expect(refreshes, 0);
+      expect(delayedAttempts, isEmpty);
     });
   });
 

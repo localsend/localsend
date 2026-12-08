@@ -1618,16 +1618,19 @@ async fn test_retry_waits_for_in_progress_cleanup_and_serializes_writes() {
     let port = handle.port();
 
     let (first_started_tx, first_started_rx) = oneshot::channel();
-    let (first_done_tx, first_done_rx) = oneshot::channel();
-    let second_started_after_first = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let second_started_after_first_clone = second_started_after_first.clone();
+    let (first_drained_tx, first_drained_rx) = oneshot::channel();
+    let (release_cleanup_tx, release_cleanup_rx) = oneshot::channel::<()>();
+    let cleanup_released = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let cleanup_released_clone = cleanup_released.clone();
+    let premature_second_upload = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let premature_second_upload_clone = premature_second_upload.clone();
     let received = Arc::new(Mutex::new(Vec::<u8>::new()));
     let received_clone = received.clone();
 
     tokio::spawn(async move {
         let mut first_started_tx = Some(first_started_tx);
-        let mut first_done_tx = Some(first_done_tx);
-        let mut first_completed = false;
+        let mut first_drained_tx = Some(first_drained_tx);
+        let mut release_cleanup_rx = Some(release_cleanup_rx);
         let mut attempt = 0u32;
 
         while let Some(event) = event_rx.recv().await {
@@ -1651,14 +1654,24 @@ async fn test_retry_waits_for_in_progress_cleanup_and_serializes_writes() {
                         if let Some(tx) = first_started_tx.take() {
                             let _ = tx.send(());
                         }
-                        while binary_rx.recv().await.is_some() {}
-                        first_completed = true;
-                        let _ = result_tx.send(Err("interrupted".to_string()));
-                        if let Some(tx) = first_done_tx.take() {
-                            let _ = tx.send(());
-                        }
+                        let drained_tx = first_drained_tx.take();
+                        let cleanup_rx = release_cleanup_rx.take();
+                        let cleanup_released = cleanup_released_clone.clone();
+                        tokio::spawn(async move {
+                            while binary_rx.recv().await.is_some() {}
+                            if let Some(tx) = drained_tx {
+                                let _ = tx.send(());
+                            }
+                            if let Some(rx) = cleanup_rx {
+                                let _ = rx.await;
+                            }
+                            cleanup_released.store(true, Ordering::SeqCst);
+                            let _ = result_tx.send(Err("interrupted".to_string()));
+                        });
                     } else {
-                        second_started_after_first_clone.store(first_completed, Ordering::SeqCst);
+                        if !cleanup_released_clone.load(Ordering::SeqCst) {
+                            premature_second_upload_clone.store(true, Ordering::SeqCst);
+                        }
                         let received = received_clone.clone();
                         tokio::spawn(async move {
                             let mut buf = Vec::new();
@@ -1723,11 +1736,14 @@ async fn test_retry_waits_for_in_progress_cleanup_and_serializes_writes() {
         }
     });
 
+    drop(raw_stream);
+    first_drained_rx.await.unwrap();
+
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!retry_task.is_finished());
+    assert!(!premature_second_upload.load(Ordering::SeqCst));
 
-    drop(raw_stream);
-    first_done_rx.await.unwrap();
+    let _ = release_cleanup_tx.send(());
 
     tokio::time::timeout(Duration::from_secs(5), retry_task)
         .await
@@ -1735,7 +1751,8 @@ async fn test_retry_waits_for_in_progress_cleanup_and_serializes_writes() {
         .unwrap()
         .unwrap();
 
-    assert!(second_started_after_first.load(Ordering::SeqCst));
+    assert!(!premature_second_upload.load(Ordering::SeqCst));
+    assert!(cleanup_released.load(Ordering::SeqCst));
     assert_eq!(*received.lock().await, bytes);
     let _ = stop_tx.send(());
 }
@@ -1777,8 +1794,23 @@ async fn test_terminal_upload_failure_returns_500_not_503() {
                         files.keys().cloned().collect(),
                     ));
                 }
-                ServerEventV2::FileUpload { target_tx, .. } => {
-                    drop(target_tx);
+                ServerEventV2::FileUpload {
+                    file_id, target_tx, ..
+                } => {
+                    if file_id == "file-missing-target" {
+                        drop(target_tx);
+                    } else {
+                        let (binary_tx, mut binary_rx) = mpsc::channel(16);
+                        let (result_tx, result_rx) = oneshot::channel();
+                        let _ = target_tx.send(FileUploadTarget::Stream {
+                            binary_tx,
+                            result_rx,
+                        });
+                        tokio::spawn(async move {
+                            while binary_rx.recv().await.is_some() {}
+                            let _ = result_tx.send(Err("Disk full".to_string()));
+                        });
+                    }
                 }
                 _ => {}
             }
@@ -1786,14 +1818,17 @@ async fn test_terminal_upload_failure_returns_500_not_503() {
     });
 
     let client = LsHttpClientV2::try_new_without_cert().unwrap();
-    let file = file_dto("file-a", "a.bin", 4);
+    let files = [
+        file_dto("file-missing-target", "a.bin", 4),
+        file_dto("file-save-error", "b.bin", 4),
+    ];
     let response = client
         .prepare_upload(
             ProtocolType::Http,
             "127.0.0.1",
             port,
             None,
-            prepare_upload_request(&[file]),
+            prepare_upload_request(&files),
             None,
             CancellationToken::new(),
         )
@@ -1802,27 +1837,50 @@ async fn test_terminal_upload_failure_returns_500_not_503() {
         .response
         .unwrap();
 
-    let first = upload_bytes(
+    let missing_first = upload_bytes(
         &client,
         port,
         &response.session_id,
-        "file-a",
-        &response.files["file-a"],
+        "file-missing-target",
+        &response.files["file-missing-target"],
         b"data",
     )
     .await;
-    assert_status(first, 500);
+    assert_status(missing_first, 500);
 
-    let second = upload_bytes(
+    let missing_second = upload_bytes(
         &client,
         port,
         &response.session_id,
-        "file-a",
-        &response.files["file-a"],
+        "file-missing-target",
+        &response.files["file-missing-target"],
         b"data",
     )
     .await;
-    assert_status(second, 403);
+    assert_status(missing_second, 403);
+
+    let save_err_first = upload_bytes(
+        &client,
+        port,
+        &response.session_id,
+        "file-save-error",
+        &response.files["file-save-error"],
+        b"data",
+    )
+    .await;
+    assert_status(save_err_first, 500);
+
+    let save_err_second = upload_bytes(
+        &client,
+        port,
+        &response.session_id,
+        "file-save-error",
+        &response.files["file-save-error"],
+        b"data",
+    )
+    .await;
+    assert_status(save_err_second, 403);
+
     let _ = stop_tx.send(());
 }
 
@@ -1914,6 +1972,158 @@ async fn test_retry_waiting_for_in_progress_wakes_immediately_on_cancel() {
         .unwrap();
     first_started_rx.await.unwrap();
 
+    let mut retry_stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let retry_req = format!(
+        "POST /api/localsend/v2/upload?sessionId={}&fileId=file-a&token={} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 4096\r\n\r\n",
+        response.session_id, response.files["file-a"], port
+    );
+    tokio::io::AsyncWriteExt::write_all(&mut retry_stream, retry_req.as_bytes())
+        .await
+        .unwrap();
+    tokio::io::AsyncWriteExt::write_all(&mut retry_stream, &[2u8; 4096])
+        .await
+        .unwrap();
+
+    let mut peek_buf = [0u8; 64];
+    let early_read = tokio::time::timeout(
+        Duration::from_millis(200),
+        tokio::io::AsyncReadExt::read(&mut retry_stream, &mut peek_buf),
+    )
+    .await;
+    assert!(
+        early_read.is_err(),
+        "retry request must remain waiting while first upload is still in progress"
+    );
+
+    client
+        .cancel(ProtocolType::Http, "127.0.0.1", port, &response.session_id)
+        .await
+        .unwrap();
+
+    let n = tokio::time::timeout(
+        Duration::from_secs(2),
+        tokio::io::AsyncReadExt::read(&mut retry_stream, &mut peek_buf),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let status_line = String::from_utf8_lossy(&peek_buf[..n]);
+    assert!(
+        status_line.starts_with("HTTP/1.1 403"),
+        "expected HTTP/1.1 403 after cancel, got: {status_line}"
+    );
+    drop(raw_stream);
+    let _ = stop_tx.send(());
+}
+
+#[tokio::test]
+async fn test_disconnect_during_final_save_keeps_completed_file_and_rejects_overwrite() {
+    let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (stop_tx, stop_rx) = oneshot::channel();
+    let handle = start_with_port(
+        0,
+        None,
+        ClientInfo {
+            alias: "Receiver".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            token: "receiver-fp".to_string(),
+        },
+        None,
+        Some(ServerConfigV2 {
+            pin: None,
+            verify_checksums: false,
+            event_tx,
+        }),
+        WebConfig::default(),
+        stop_rx,
+    )
+    .await
+    .unwrap();
+    let port = handle.port();
+
+    let (body_drained_tx, body_drained_rx) = oneshot::channel();
+    let (finish_save_tx, finish_save_rx) = oneshot::channel::<()>();
+    let result_delivered = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let result_delivered_clone = result_delivered.clone();
+    let upload_count = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let upload_count_clone = upload_count.clone();
+
+    tokio::spawn(async move {
+        let mut body_drained_tx = Some(body_drained_tx);
+        let mut finish_save_rx = Some(finish_save_rx);
+        while let Some(event) = event_rx.recv().await {
+            match event {
+                ServerEventV2::PrepareUpload {
+                    files, decision_tx, ..
+                } => {
+                    let _ = decision_tx.send(PrepareUploadDecisionV2::Accept(
+                        files.keys().cloned().collect(),
+                    ));
+                }
+                ServerEventV2::FileUpload { target_tx, .. } => {
+                    upload_count_clone.fetch_add(1, Ordering::SeqCst);
+                    let (binary_tx, mut binary_rx) = mpsc::channel(16);
+                    let (result_tx, result_rx) = oneshot::channel();
+                    let _ = target_tx.send(FileUploadTarget::Stream {
+                        binary_tx,
+                        result_rx,
+                    });
+                    let drained_tx = body_drained_tx.take();
+                    let save_rx = finish_save_rx.take();
+                    let delivered = result_delivered_clone.clone();
+                    tokio::spawn(async move {
+                        while binary_rx.recv().await.is_some() {}
+                        if let Some(tx) = drained_tx {
+                            let _ = tx.send(());
+                        }
+                        if let Some(rx) = save_rx {
+                            let _ = rx.await;
+                        }
+                        if result_tx.send(Ok(())).is_ok() {
+                            delivered.store(true, Ordering::SeqCst);
+                        }
+                    });
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+    let file = file_dto("file-a", "a.bin", 8);
+    let response = client
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    let mut raw_stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let req = format!(
+        "POST /api/localsend/v2/upload?sessionId={}&fileId=file-a&token={} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 8\r\n\r\n12345678",
+        response.session_id, response.files["file-a"], port
+    );
+    tokio::io::AsyncWriteExt::write_all(&mut raw_stream, req.as_bytes())
+        .await
+        .unwrap();
+
+    body_drained_rx.await.unwrap();
+    drop(raw_stream);
+
     let retry_task = tokio::spawn({
         let session_id = response.session_id.clone();
         let token = response.files["file-a"].clone();
@@ -1925,23 +2135,143 @@ async fn test_retry_waiting_for_in_progress_wakes_immediately_on_cancel() {
                 &session_id,
                 "file-a",
                 &token,
-                &[2u8; 4096],
+                b"12345678",
             )
             .await
         }
     });
 
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    client
-        .cancel(ProtocolType::Http, "127.0.0.1", port, &response.session_id)
-        .await
-        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        !retry_task.is_finished(),
+        "disconnect during final save must not prematurely fail the upload before consumer finishes"
+    );
 
-    let retry_res = tokio::time::timeout(Duration::from_secs(2), retry_task)
+    let _ = finish_save_tx.send(());
+
+    let retry = tokio::time::timeout(Duration::from_secs(5), retry_task)
         .await
         .unwrap()
         .unwrap();
-    assert_status(retry_res, 403);
-    drop(raw_stream);
+    assert_status(retry, 403);
+    assert!(
+        result_delivered.load(Ordering::SeqCst),
+        "server must remain awaiting consumer result_rx after client disconnects"
+    );
+    assert_eq!(upload_count.load(Ordering::SeqCst), 1);
     let _ = stop_tx.send(());
+    tokio::time::timeout(Duration::from_secs(2), handle.wait_stopped())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn test_server_stop_cancels_pending_retry_expiry_timer_and_closes_events() {
+    let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (stop_tx, stop_rx) = oneshot::channel();
+    let handle = start_with_port(
+        0,
+        None,
+        ClientInfo {
+            alias: "Receiver".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            token: "receiver-fp".to_string(),
+        },
+        None,
+        Some(ServerConfigV2 {
+            pin: None,
+            verify_checksums: false,
+            event_tx,
+        }),
+        WebConfig::default(),
+        stop_rx,
+    )
+    .await
+    .unwrap();
+    let port = handle.port();
+
+    let (started_tx, started_rx) = oneshot::channel();
+    let (interrupted_tx, interrupted_rx) = oneshot::channel();
+    let events_closed = tokio::spawn(async move {
+        let mut started_tx = Some(started_tx);
+        let mut interrupted_tx = Some(interrupted_tx);
+        while let Some(event) = event_rx.recv().await {
+            match event {
+                ServerEventV2::PrepareUpload {
+                    files, decision_tx, ..
+                } => {
+                    let _ = decision_tx.send(PrepareUploadDecisionV2::Accept(
+                        files.keys().cloned().collect(),
+                    ));
+                }
+                ServerEventV2::FileUpload { target_tx, .. } => {
+                    let (binary_tx, mut binary_rx) = mpsc::channel(16);
+                    let (result_tx, result_rx) = oneshot::channel();
+                    let _ = target_tx.send(FileUploadTarget::Stream {
+                        binary_tx,
+                        result_rx,
+                    });
+                    if let Some(tx) = started_tx.take() {
+                        let _ = tx.send(());
+                    }
+                    let done_tx = interrupted_tx.take();
+                    tokio::spawn(async move {
+                        while binary_rx.recv().await.is_some() {}
+                        let _ = result_tx.send(Err("interrupted".to_string()));
+                        if let Some(tx) = done_tx {
+                            let _ = tx.send(());
+                        }
+                    });
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+    let file = file_dto("file-a", "a.bin", 4096);
+    let response = client
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    let mut raw_stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let req = format!(
+        "POST /api/localsend/v2/upload?sessionId={}&fileId=file-a&token={} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 4096\r\n\r\n",
+        response.session_id, response.files["file-a"], port
+    );
+    tokio::io::AsyncWriteExt::write_all(&mut raw_stream, req.as_bytes())
+        .await
+        .unwrap();
+    tokio::io::AsyncWriteExt::write_all(&mut raw_stream, &[1u8; 64])
+        .await
+        .unwrap();
+    started_rx.await.unwrap();
+    drop(raw_stream);
+    interrupted_rx.await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let _ = stop_tx.send(());
+    tokio::time::timeout(Duration::from_secs(2), handle.wait_stopped())
+        .await
+        .expect("server must stop without waiting for 15s retry expiry timer");
+    drop(handle);
+    tokio::time::timeout(Duration::from_secs(2), events_closed)
+        .await
+        .expect("event_rx must close immediately after server stop")
+        .unwrap();
 }
