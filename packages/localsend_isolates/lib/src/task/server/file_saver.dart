@@ -635,6 +635,8 @@ Future<String> _resolveSafRootFolder({
     components: components,
     state: state,
     resolveCandidate: (scope, topFolder, allPrefixes) async {
+      var parentCreateFailures = 0;
+
       for (int counter = 1; counter <= _maxCollisionAttempts; counter++) {
         final candidate = counter == 1 ? topFolder : topFolder.withFolderCount(counter);
         if (counter > 1 && candidate == topFolder) {
@@ -644,8 +646,10 @@ Future<String> _resolveSafRootFolder({
           continue;
         }
 
+        var isNestedDirectory = false;
         try {
           for (final prefix in allPrefixes) {
+            isNestedDirectory = prefix.length > 1;
             final candidatePrefix = [candidate, ...prefix.skip(1)].join('/');
             await android_channel.createMissingDirectoriesAndroid(
               parentUri: parentDirectory,
@@ -657,13 +661,24 @@ Future<String> _resolveSafRootFolder({
               rootOwner: topFolder,
               allowExistingRoot: counter == 1,
             );
+            if (!isNestedDirectory) {
+              parentCreateFailures = 0;
+            }
           }
           scope.resolvedRootFolders[topFolder] = candidate;
           scope.destinationRootOwners[candidate] = topFolder;
           return candidate;
         } on PlatformException catch (e) {
           _clearSafCacheForRoot(scope, candidate, topFolder);
-          if (_isSafRetryableCollisionError(e) && counter < _maxCollisionAttempts) {
+          if (!isNestedDirectory && e.code == 'CREATE_FAILED') {
+            parentCreateFailures++;
+          }
+          if (_isSafRetryableError(
+                e,
+                isNestedDirectory: isNestedDirectory,
+                parentCreateFailures: parentCreateFailures,
+              ) &&
+              counter < _maxCollisionAttempts) {
             _logger.info('SAF folder collision/error for "$candidate" (${e.code}), trying next name');
             continue;
           }
@@ -686,8 +701,21 @@ void _clearSafCacheForRoot(_DirectoryScopeState scope, String candidateRoot, Str
   scope.safDirectoryOwners.remove(candidateRoot);
 }
 
-bool _isSafRetryableCollisionError(PlatformException e) {
-  return const {'ALREADY_EXISTS', 'COLLISION_NOT_DIR', 'DIR_NOT_WRITABLE'}.contains(e.code);
+bool _isSafRetryableError(
+  PlatformException e, {
+  required bool isNestedDirectory,
+  required int parentCreateFailures,
+}) {
+  if (const {'ALREADY_EXISTS', 'COLLISION_NOT_DIR', 'DIR_NOT_WRITABLE'}.contains(e.code)) {
+    return true;
+  }
+  if (isNestedDirectory) {
+    return e.code == 'PERMISSION_DENIED' || e.code == 'CREATE_FAILED';
+  }
+  if (e.code == 'CREATE_FAILED') {
+    return parentCreateFailures < 2;
+  }
+  return false;
 }
 
 final _sdCardPathRegex = RegExp(r'^/storage/([A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})/(.*)$');

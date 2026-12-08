@@ -331,21 +331,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun handleCloseFileDescriptor(call: MethodCall, result: MethodChannel.Result) {
-        val fd = call.argument<Int>("fileDescriptor")
-        if (fd == null || fd < 0) {
-            result.error("INVALID_ARGUMENT", "Missing or invalid fileDescriptor", null)
-            return
-        }
-
-        try {
-            ParcelFileDescriptor.adoptFd(fd).close()
-            result.success(null)
-        } catch (e: Exception) {
-            result.error("CLOSE_FAILED", e.message ?: "Failed to close file descriptor", null)
-        }
-    }
-
     private fun openDirectoryPicker(onlyPath: Boolean) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)

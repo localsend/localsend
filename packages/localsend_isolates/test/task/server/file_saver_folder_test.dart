@@ -374,6 +374,171 @@ void main() {
     expect(attemptedDirs, ['Folder']);
   });
 
+  test('SAF retries to numbered root on directory-local PERMISSION_DENIED and CREATE_FAILED in nested folders', () async {
+    const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADownload';
+    final rootDocUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: treeUri, suffix: null);
+    const opaqueDir1 = '$treeUri/document/opaque-local-1';
+    const opaqueDir2 = '$treeUri/document/opaque-local-2';
+    const opaqueDir3 = '$treeUri/document/opaque-local-3';
+    const opaqueSub3 = '$treeUri/document/opaque-local-3-sub';
+    final dirCalls = <(String documentUri, String directoryName)>[];
+    final createdFiles = <(String parentUri, String fileName)>[];
+    var nextFd = 300;
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
+      final args = Map<Object?, Object?>.from(call.arguments as Map);
+      switch (call.method) {
+        case 'createDirectory':
+          final documentUri = args['documentUri'] as String;
+          final directoryName = args['directoryName'] as String;
+          dirCalls.add((documentUri, directoryName));
+          if (directoryName == 'Folder' && documentUri == rootDocUri) {
+            return opaqueDir1;
+          }
+          if (directoryName == 'sub' && documentUri == opaqueDir1) {
+            throw PlatformException(code: 'PERMISSION_DENIED', message: 'Restricted subfolder in Folder');
+          }
+          if (directoryName == 'Folder (2)' && documentUri == rootDocUri) {
+            return opaqueDir2;
+          }
+          if (directoryName == 'sub' && documentUri == opaqueDir2) {
+            throw PlatformException(code: 'CREATE_FAILED', message: 'Could not create subfolder in Folder (2)');
+          }
+          if (directoryName == 'Folder (3)' && documentUri == rootDocUri) {
+            return opaqueDir3;
+          }
+          if (directoryName == 'sub' && documentUri == opaqueDir3) {
+            return opaqueSub3;
+          }
+          throw StateError('Unexpected dir call: $documentUri / $directoryName');
+        case 'createFile':
+          final parentUri = args['parentUri'] as String;
+          final fileName = args['fileName'] as String;
+          createdFiles.add((parentUri, fileName));
+          final id = nextFd++;
+          return {'uri': '$treeUri/document/opaque-local-file-$id', 'fd': id};
+        default:
+          throw UnsupportedError('Unexpected method ${call.method}');
+      }
+    });
+
+    final state = ReceiveDirectoryState(
+      sessionFileNames: ['Folder/a.txt', 'Folder/sub/b.txt'],
+    );
+    final targets = await Future.wait([
+      prepareFileSaveTarget(
+        destinationDirectory: treeUri,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/a.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+        androidSdkInt: 33,
+      ),
+      prepareFileSaveTarget(
+        destinationDirectory: treeUri,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/sub/b.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+        androidSdkInt: 33,
+      ),
+    ]);
+
+    expect(targets[0].fileDescriptor, isNotNull);
+    expect(targets[1].fileDescriptor, isNotNull);
+    expect(
+      dirCalls,
+      [
+        (rootDocUri, 'Folder'),
+        (opaqueDir1, 'sub'),
+        (rootDocUri, 'Folder (2)'),
+        (opaqueDir2, 'sub'),
+        (rootDocUri, 'Folder (3)'),
+        (opaqueDir3, 'sub'),
+      ],
+    );
+    expect(
+      createdFiles,
+      containsAll([
+        (opaqueDir3, 'a.txt'),
+        (opaqueSub3, 'b.txt'),
+      ]),
+    );
+  });
+
+  test('SAF retries candidate-level CREATE_FAILED once and stops fast if parent repeats CREATE_FAILED', () async {
+    const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADownload';
+    final rootDocUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: treeUri, suffix: null);
+    const opaqueRecoveredDir = '$treeUri/document/opaque-recovered-2';
+    final recoveredAttempted = <String>[];
+    var nextFd = 400;
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
+      final args = Map<Object?, Object?>.from(call.arguments as Map);
+      switch (call.method) {
+        case 'createDirectory':
+          final directoryName = args['directoryName'] as String;
+          recoveredAttempted.add(directoryName);
+          if (directoryName == 'Folder') {
+            throw PlatformException(code: 'CREATE_FAILED', message: 'Name blocked on provider');
+          }
+          if (directoryName == 'Folder (2)') {
+            return opaqueRecoveredDir;
+          }
+          throw StateError('Unexpected dir: $directoryName in ${args['documentUri']}');
+        case 'createFile':
+          final id = nextFd++;
+          return {'uri': '$treeUri/document/opaque-recovered-file-$id', 'fd': id};
+        default:
+          throw UnsupportedError('Unexpected method ${call.method}');
+      }
+    });
+
+    final state1 = ReceiveDirectoryState(sessionFileNames: ['Folder/a.txt']);
+    final recoveredTarget = await prepareFileSaveTarget(
+      destinationDirectory: treeUri,
+      cacheDirectory: cacheDir.path,
+      fileName: 'Folder/a.txt',
+      saveToGallery: false,
+      createdDirectories: state1.createdDirectories,
+      directoryState: state1,
+      androidSdkInt: 33,
+    );
+    expect(recoveredAttempted, ['Folder', 'Folder (2)']);
+    expect(recoveredTarget.fileDescriptor, isNotNull);
+
+    // If parent tree fails repeatedly with CREATE_FAILED, stop quickly instead of 1,000 retries.
+    final brokenParentAttempts = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
+      final args = Map<Object?, Object?>.from(call.arguments as Map);
+      if (call.method == 'createDirectory') {
+        expect(args['documentUri'], rootDocUri);
+        brokenParentAttempts.add(args['directoryName'] as String);
+        throw PlatformException(code: 'CREATE_FAILED', message: 'Broken parent tree');
+      }
+      throw UnsupportedError('Unexpected method ${call.method}');
+    });
+
+    final state2 = ReceiveDirectoryState(sessionFileNames: ['Folder/a.txt']);
+    await expectLater(
+      prepareFileSaveTarget(
+        destinationDirectory: treeUri,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/a.txt',
+        saveToGallery: false,
+        createdDirectories: state2.createdDirectories,
+        directoryState: state2,
+        androidSdkInt: 33,
+      ),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'CREATE_FAILED'),
+      ),
+    );
+    expect(brokenParentAttempts, ['Folder', 'Folder (2)']);
+  });
+
   test('SAF directory ownership allows nested reuse by owner and rejects different incoming root', () async {
     const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADownload';
     const opaqueRenamedUri = '$treeUri/document/opaque-owned-dir-2';
