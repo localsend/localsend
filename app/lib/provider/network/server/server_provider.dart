@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
@@ -74,8 +75,34 @@ class ServerService extends Notifier<ServerState?> {
   late final _sendController = SendController(_serverUtils);
 
   StreamSubscription<HttpServerEvent>? _subscription;
+  int _listenerGeneration = 0;
+  int? _activeProbeGeneration;
+  final Future<void> Function(int port) _probeConnection;
+  final Future<void> Function(Duration duration) _probeDelay;
+  final Future<void> Function(ServerState current)? _onRestartDeadServer;
 
-  ServerService();
+  ServerService({
+    @visibleForTesting Future<void> Function(int port)? probeConnection,
+    @visibleForTesting Future<void> Function(Duration duration)? probeDelay,
+    @visibleForTesting Future<void> Function(ServerState current)? onRestartDeadServer,
+  }) : _probeConnection = probeConnection ?? _defaultProbeConnection,
+       _probeDelay = probeDelay ?? Future<void>.delayed,
+       _onRestartDeadServer = onRestartDeadServer;
+
+  static Future<void> _defaultProbeConnection(int port) async {
+    final socket = await Socket.connect(
+      InternetAddress.loopbackIPv4,
+      port,
+      timeout: const Duration(milliseconds: 1500),
+    );
+    socket.destroy();
+  }
+
+  @visibleForTesting
+  void replaceListenerForTest(ServerState? next) {
+    _listenerGeneration++;
+    state = next;
+  }
 
   @override
   ServerState? init() {
@@ -182,6 +209,7 @@ class ServerService extends Notifier<ServerState?> {
           ),
         );
 
+    final listenerGeneration = ++_listenerGeneration;
     final started = Completer<void>();
     final subscription = events.listen(
       (event) {
@@ -191,7 +219,7 @@ class ServerService extends Notifier<ServerState?> {
           }
           return;
         }
-        _handleEvent(event);
+        _handleEvent(event, listenerGeneration: listenerGeneration);
       },
       onError: (Object error) {
         if (!started.isCompleted) {
@@ -228,6 +256,7 @@ class ServerService extends Notifier<ServerState?> {
 
   Future<void> stopServer() async {
     _logger.info('Stopping server...');
+    _listenerGeneration++;
     await _subscription?.cancel();
     _subscription = null;
     await ref.redux(parentIsolateProvider).dispatchAsync(IsolateHttpServerStopAction());
@@ -335,7 +364,7 @@ class ServerService extends Notifier<ServerState?> {
     _sendController.declineRequest(sessionId);
   }
 
-  void _handleEvent(HttpServerEvent event) {
+  void _handleEvent(HttpServerEvent event, {required int listenerGeneration}) {
     switch (event) {
       case HttpServerStartedEvent():
         break;
@@ -367,64 +396,76 @@ class ServerService extends Notifier<ServerState?> {
         _sendController.onFileDownload(event);
       case HttpServerListenerFailedEvent():
         // ignore: discarded_futures
-        _restartAfterListenerFailure(event.error);
+        _restartAfterListenerFailure(event.error, expectedGeneration: listenerGeneration);
     }
   }
 
   /// Restarts the server after its listening socket failed permanently,
   /// e.g. because iOS reclaimed it while the app was suspended.
   /// The Rust server has already stopped itself at this point.
-  Future<void> _restartAfterListenerFailure(String error) async {
+  Future<void> _restartAfterListenerFailure(String error, {required int expectedGeneration}) async {
+    if (_listenerGeneration != expectedGeneration) {
+      return;
+    }
     _logger.warning('The server listener failed: $error. Restarting server.');
-    await _restartDeadServer();
+    await _restartDeadServer(expectedGeneration: expectedGeneration);
   }
-
-  bool _probeInFlight = false;
 
   /// Restarts the server when it no longer accepts a loopback probe connection, e.g. because iOS invalidated the socket while the app was suspended.
   Future<void> ensureRunning() async {
     final current = state;
-    if (current == null || _probeInFlight) {
+    final generation = _listenerGeneration;
+    if (current == null || _activeProbeGeneration == generation) {
       return;
     }
 
-    _probeInFlight = true;
+    _activeProbeGeneration = generation;
     try {
       Object? lastError;
       for (var attempt = 0; attempt < 2; attempt++) {
+        if (_listenerGeneration != generation || state == null) {
+          return;
+        }
         try {
-          final socket = await Socket.connect(
-            InternetAddress.loopbackIPv4,
-            current.port,
-            timeout: const Duration(milliseconds: 1500),
-          );
-          socket.destroy();
+          await _probeConnection(current.port);
           lastError = null;
           break;
         } catch (e) {
           lastError = e;
+          if (_listenerGeneration != generation || state == null) {
+            return;
+          }
           if (attempt == 0) {
-            await Future<void>.delayed(const Duration(milliseconds: 300));
+            await _probeDelay(const Duration(milliseconds: 300));
           }
         }
       }
-      if (lastError != null) {
+      if (lastError != null && _listenerGeneration == generation && state != null) {
         _logger.warning('The server did not accept a probe connection: $lastError. Restarting server.');
-        await _restartDeadServer();
+        await _restartDeadServer(expectedGeneration: generation);
       }
     } finally {
-      _probeInFlight = false;
+      if (_activeProbeGeneration == generation) {
+        _activeProbeGeneration = null;
+      }
     }
   }
 
   /// Restarts the server with its current configuration after its listening socket died.
-  Future<void> _restartDeadServer() async {
+  Future<void> _restartDeadServer({required int expectedGeneration}) async {
+    if (_listenerGeneration != expectedGeneration) {
+      return;
+    }
     final current = state;
     if (current == null) {
       return;
     }
 
     try {
+      if (_onRestartDeadServer != null) {
+        await _onRestartDeadServer(current);
+        return;
+      }
       await restartServer(
         alias: current.alias,
         port: current.port,

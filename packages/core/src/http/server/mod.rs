@@ -205,7 +205,9 @@ impl ServerHandle {
         let mut slot = v2.session.lock().await;
         match slot.as_ref() {
             Some(SessionStateV2::Active(session)) if session.session_id == session_id => {
-                *slot = None;
+                if let Some(SessionStateV2::Active(removed)) = slot.take() {
+                    removed.state_changed.notify_waiters();
+                }
                 true
             }
             _ => false,
@@ -557,7 +559,10 @@ impl hyper::rt::Timer for LocalTokioTimer {
         Box::pin(LocalTokioSleep(Box::pin(tokio::time::sleep(duration))))
     }
 
-    fn sleep_until(&self, deadline: std::time::Instant) -> std::pin::Pin<Box<dyn hyper::rt::Sleep>> {
+    fn sleep_until(
+        &self,
+        deadline: std::time::Instant,
+    ) -> std::pin::Pin<Box<dyn hyper::rt::Sleep>> {
         Box::pin(LocalTokioSleep(Box::pin(tokio::time::sleep_until(
             tokio::time::Instant::from_std(deadline),
         ))))

@@ -1582,7 +1582,366 @@ async fn test_interrupted_upload_can_retry_without_403() {
     .await
     .unwrap();
 
-    assert_eq!(tokio::fs::read(save_dir.join("file-a")).await.unwrap(), bytes);
+    assert_eq!(
+        tokio::fs::read(save_dir.join("file-a")).await.unwrap(),
+        bytes
+    );
 
     tokio::fs::remove_dir_all(&save_dir).await.unwrap();
+}
+
+#[tokio::test]
+async fn test_retry_waits_for_in_progress_cleanup_and_serializes_writes() {
+    let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (stop_tx, stop_rx) = oneshot::channel();
+    let handle = start_with_port(
+        0,
+        None,
+        ClientInfo {
+            alias: "Receiver".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            token: "receiver-fp".to_string(),
+        },
+        None,
+        Some(ServerConfigV2 {
+            pin: None,
+            verify_checksums: false,
+            event_tx,
+        }),
+        WebConfig::default(),
+        stop_rx,
+    )
+    .await
+    .unwrap();
+    let port = handle.port();
+
+    let (first_started_tx, first_started_rx) = oneshot::channel();
+    let (first_done_tx, first_done_rx) = oneshot::channel();
+    let second_started_after_first = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let second_started_after_first_clone = second_started_after_first.clone();
+    let received = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let received_clone = received.clone();
+
+    tokio::spawn(async move {
+        let mut first_started_tx = Some(first_started_tx);
+        let mut first_done_tx = Some(first_done_tx);
+        let mut first_completed = false;
+        let mut attempt = 0u32;
+
+        while let Some(event) = event_rx.recv().await {
+            match event {
+                ServerEventV2::PrepareUpload {
+                    files, decision_tx, ..
+                } => {
+                    let _ = decision_tx.send(PrepareUploadDecisionV2::Accept(
+                        files.keys().cloned().collect(),
+                    ));
+                }
+                ServerEventV2::FileUpload { target_tx, .. } => {
+                    attempt += 1;
+                    let (binary_tx, mut binary_rx) = mpsc::channel(16);
+                    let (result_tx, result_rx) = oneshot::channel();
+                    let _ = target_tx.send(FileUploadTarget::Stream {
+                        binary_tx,
+                        result_rx,
+                    });
+                    if attempt == 1 {
+                        if let Some(tx) = first_started_tx.take() {
+                            let _ = tx.send(());
+                        }
+                        while binary_rx.recv().await.is_some() {}
+                        first_completed = true;
+                        let _ = result_tx.send(Err("interrupted".to_string()));
+                        if let Some(tx) = first_done_tx.take() {
+                            let _ = tx.send(());
+                        }
+                    } else {
+                        second_started_after_first_clone.store(first_completed, Ordering::SeqCst);
+                        let received = received_clone.clone();
+                        tokio::spawn(async move {
+                            let mut buf = Vec::new();
+                            while let Some(chunk) = binary_rx.recv().await {
+                                buf.extend_from_slice(&chunk);
+                            }
+                            *received.lock().await = buf;
+                            let _ = result_tx.send(Ok(()));
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+    let bytes: Vec<u8> = (0..4096u32).map(|i| (i % 251) as u8).collect();
+    let file = file_dto("file-a", "a.bin", bytes.len() as u64);
+
+    let response = client
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    let mut raw_stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let req = format!(
+        "POST /api/localsend/v2/upload?sessionId={}&fileId=file-a&token={} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: {}\r\n\r\n",
+        response.session_id,
+        response.files["file-a"],
+        port,
+        bytes.len()
+    );
+    tokio::io::AsyncWriteExt::write_all(&mut raw_stream, req.as_bytes())
+        .await
+        .unwrap();
+    tokio::io::AsyncWriteExt::write_all(&mut raw_stream, &bytes[..512])
+        .await
+        .unwrap();
+
+    first_started_rx.await.unwrap();
+
+    let retry_task = tokio::spawn({
+        let session_id = response.session_id.clone();
+        let token = response.files["file-a"].clone();
+        let bytes = bytes.clone();
+        async move {
+            let retry_client = LsHttpClientV2::try_new_without_cert().unwrap();
+            upload_bytes(&retry_client, port, &session_id, "file-a", &token, &bytes).await
+        }
+    });
+
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!retry_task.is_finished());
+
+    drop(raw_stream);
+    first_done_rx.await.unwrap();
+
+    tokio::time::timeout(Duration::from_secs(5), retry_task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+
+    assert!(second_started_after_first.load(Ordering::SeqCst));
+    assert_eq!(*received.lock().await, bytes);
+    let _ = stop_tx.send(());
+}
+
+#[tokio::test]
+async fn test_terminal_upload_failure_returns_500_not_503() {
+    let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (stop_tx, stop_rx) = oneshot::channel();
+    let handle = start_with_port(
+        0,
+        None,
+        ClientInfo {
+            alias: "Receiver".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            token: "receiver-fp".to_string(),
+        },
+        None,
+        Some(ServerConfigV2 {
+            pin: None,
+            verify_checksums: true,
+            event_tx,
+        }),
+        WebConfig::default(),
+        stop_rx,
+    )
+    .await
+    .unwrap();
+    let port = handle.port();
+
+    tokio::spawn(async move {
+        while let Some(event) = event_rx.recv().await {
+            match event {
+                ServerEventV2::PrepareUpload {
+                    files, decision_tx, ..
+                } => {
+                    let _ = decision_tx.send(PrepareUploadDecisionV2::Accept(
+                        files.keys().cloned().collect(),
+                    ));
+                }
+                ServerEventV2::FileUpload { target_tx, .. } => {
+                    drop(target_tx);
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+    let file = file_dto("file-a", "a.bin", 4);
+    let response = client
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    let first = upload_bytes(
+        &client,
+        port,
+        &response.session_id,
+        "file-a",
+        &response.files["file-a"],
+        b"data",
+    )
+    .await;
+    assert_status(first, 500);
+
+    let second = upload_bytes(
+        &client,
+        port,
+        &response.session_id,
+        "file-a",
+        &response.files["file-a"],
+        b"data",
+    )
+    .await;
+    assert_status(second, 403);
+    let _ = stop_tx.send(());
+}
+
+#[tokio::test]
+async fn test_retry_waiting_for_in_progress_wakes_immediately_on_cancel() {
+    let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (stop_tx, stop_rx) = oneshot::channel();
+    let handle = start_with_port(
+        0,
+        None,
+        ClientInfo {
+            alias: "Receiver".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            token: "receiver-fp".to_string(),
+        },
+        None,
+        Some(ServerConfigV2 {
+            pin: None,
+            verify_checksums: false,
+            event_tx,
+        }),
+        WebConfig::default(),
+        stop_rx,
+    )
+    .await
+    .unwrap();
+    let port = handle.port();
+
+    let (first_started_tx, first_started_rx) = oneshot::channel();
+    tokio::spawn(async move {
+        let mut first_started_tx = Some(first_started_tx);
+        while let Some(event) = event_rx.recv().await {
+            match event {
+                ServerEventV2::PrepareUpload {
+                    files, decision_tx, ..
+                } => {
+                    let _ = decision_tx.send(PrepareUploadDecisionV2::Accept(
+                        files.keys().cloned().collect(),
+                    ));
+                }
+                ServerEventV2::FileUpload { target_tx, .. } => {
+                    let (binary_tx, mut binary_rx) = mpsc::channel(16);
+                    let (_result_tx, result_rx) = oneshot::channel();
+                    let _ = target_tx.send(FileUploadTarget::Stream {
+                        binary_tx,
+                        result_rx,
+                    });
+                    if let Some(tx) = first_started_tx.take() {
+                        let _ = tx.send(());
+                    }
+                    tokio::spawn(async move { while binary_rx.recv().await.is_some() {} });
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+    let file = file_dto("file-a", "a.bin", 4096);
+    let response = client
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    let mut raw_stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let req = format!(
+        "POST /api/localsend/v2/upload?sessionId={}&fileId=file-a&token={} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 4096\r\n\r\n",
+        response.session_id, response.files["file-a"], port
+    );
+    tokio::io::AsyncWriteExt::write_all(&mut raw_stream, req.as_bytes())
+        .await
+        .unwrap();
+    tokio::io::AsyncWriteExt::write_all(&mut raw_stream, &[1u8; 64])
+        .await
+        .unwrap();
+    first_started_rx.await.unwrap();
+
+    let retry_task = tokio::spawn({
+        let session_id = response.session_id.clone();
+        let token = response.files["file-a"].clone();
+        async move {
+            let retry_client = LsHttpClientV2::try_new_without_cert().unwrap();
+            upload_bytes(
+                &retry_client,
+                port,
+                &session_id,
+                "file-a",
+                &token,
+                &[2u8; 4096],
+            )
+            .await
+        }
+    });
+
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    client
+        .cancel(ProtocolType::Http, "127.0.0.1", port, &response.session_id)
+        .await
+        .unwrap();
+
+    let retry_res = tokio::time::timeout(Duration::from_secs(2), retry_task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_status(retry_res, 403);
+    drop(raw_stream);
+    let _ = stop_tx.send(());
 }

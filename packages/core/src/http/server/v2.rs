@@ -20,7 +20,7 @@ use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Notify};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -376,6 +376,7 @@ pub(crate) async fn prepare_upload(
             session_id: session_id.clone(),
             sender_ip: client_info.ip,
             files,
+            state_changed: Arc::new(Notify::new()),
         }));
     }
     pending_guard.disarm();
@@ -412,24 +413,7 @@ pub(crate) async fn upload(
     };
 
     // Validate the request and mark the file as in progress.
-    let file_dto = {
-        let mut slot = v2.session.lock().await;
-        let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
-            return Err(invalid_token_error());
-        };
-        if session.session_id != *session_id || session.sender_ip != client_info.ip {
-            return Err(invalid_token_error());
-        }
-        let Some(file) = session.files.get_mut(file_id) else {
-            return Err(invalid_token_error());
-        };
-        if file.token != *token || file.status != FileStatusV2::Pending {
-            return Err(invalid_token_error());
-        }
-        file.status = FileStatusV2::InProgress;
-        file.attempts = file.attempts.saturating_add(1);
-        file.dto.clone()
-    };
+    let file_dto = acquire_upload_slot(&v2, session_id, file_id, token, client_info.ip).await?;
 
     // Marks the file as failed if this request is aborted mid-transfer.
     let mut upload_guard = UploadGuard::new(v2.clone(), session_id.clone(), file_id.clone());
@@ -473,10 +457,14 @@ pub(crate) async fn upload(
     )
     .await;
 
-    upload_guard.finish(result).await;
+    let retryable = upload_guard.finish(result).await;
 
     match result {
         SaveResult::Success => Ok(Response::new(empty_body())),
+        SaveResult::StreamInterrupted if retryable => Err(AppError::Message(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Upload stream interrupted".to_string(),
+        )),
         SaveResult::Failed | SaveResult::StreamInterrupted => {
             Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))
         }
@@ -530,7 +518,9 @@ pub(crate) async fn cancel(
                 Some(SessionStateV2::Active(session))
                     if session.session_id == *session_id && session.sender_ip == client_info.ip =>
                 {
-                    *slot = None;
+                    if let Some(SessionStateV2::Active(removed)) = slot.take() {
+                        removed.state_changed.notify_waiters();
+                    }
                     true
                 }
                 _ => false,
@@ -655,9 +645,9 @@ impl UploadGuard {
         }
     }
 
-    async fn finish(&mut self, result: SaveResult) {
+    async fn finish(&mut self, result: SaveResult) -> bool {
         self.armed = false;
-        finalize_file(&self.v2, &self.session_id, &self.file_id, result).await;
+        finalize_file(&self.v2, &self.session_id, &self.file_id, result).await
     }
 }
 
@@ -687,24 +677,85 @@ const MAX_UPLOAD_ATTEMPTS: u8 = 3;
 /// with the same token; the session stays active in that case.
 const STREAM_RETRY_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
 
-async fn finalize_file(v2: &Arc<V2State>, session_id: &str, file_id: &str, result: SaveResult) {
+async fn acquire_upload_slot(
+    v2: &V2State,
+    session_id: &str,
+    file_id: &str,
+    token: &str,
+    sender_ip: PeerIp,
+) -> Result<FileDto, AppError> {
+    let deadline = tokio::time::Instant::now() + STREAM_RETRY_GRACE;
+    loop {
+        let notified = {
+            let mut slot = v2.session.lock().await;
+            let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
+                return Err(invalid_token_error());
+            };
+            if session.session_id != session_id || session.sender_ip != sender_ip {
+                return Err(invalid_token_error());
+            }
+            let Some(file) = session.files.get_mut(file_id) else {
+                return Err(invalid_token_error());
+            };
+            if file.token != token {
+                return Err(invalid_token_error());
+            }
+            match file.status {
+                FileStatusV2::Pending => {
+                    file.status = FileStatusV2::InProgress;
+                    file.attempts = file.attempts.saturating_add(1);
+                    return Ok(file.dto.clone());
+                }
+                FileStatusV2::InProgress => {
+                    if file.attempts >= MAX_UPLOAD_ATTEMPTS {
+                        return Err(invalid_token_error());
+                    }
+                    let mut notified = Box::pin(session.state_changed.clone().notified_owned());
+                    notified.as_mut().enable();
+                    notified
+                }
+                FileStatusV2::Finished | FileStatusV2::Failed => {
+                    return Err(invalid_token_error());
+                }
+            }
+        };
+
+        if tokio::time::timeout_at(deadline, notified).await.is_err() {
+            return Err(AppError::Message(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Upload still in progress".to_string(),
+            ));
+        }
+    }
+}
+
+async fn finalize_file(
+    v2: &Arc<V2State>,
+    session_id: &str,
+    file_id: &str,
+    result: SaveResult,
+) -> bool {
     let mut retry_expiry_attempt: Option<u8> = None;
-    let session_ended = {
+    let mut retryable = false;
+    let (session_ended, notify) = {
         let mut slot = v2.session.lock().await;
         let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
-            return;
+            return false;
         };
         if session.session_id != session_id {
-            return;
+            return false;
         }
+        let notify = session.state_changed.clone();
         if let Some(file) = session.files.get_mut(file_id) {
             if file.status == FileStatusV2::InProgress {
                 file.status = match result {
                     SaveResult::Success => FileStatusV2::Finished,
                     SaveResult::HashMismatch if file.attempts < MAX_UPLOAD_ATTEMPTS => {
+                        retryable = true;
                         FileStatusV2::Pending
                     }
                     SaveResult::StreamInterrupted if file.attempts < MAX_UPLOAD_ATTEMPTS => {
+                        retryable = true;
                         retry_expiry_attempt = Some(file.attempts);
                         FileStatusV2::Pending
                     }
@@ -714,14 +765,16 @@ async fn finalize_file(v2: &Arc<V2State>, session_id: &str, file_id: &str, resul
                 };
             }
         }
-        match session.is_complete() {
+        let ended = match session.is_complete() {
             true => {
                 *slot = None;
                 true
             }
             false => false,
-        }
+        };
+        (ended, notify)
     };
+    notify.notify_waiters();
 
     if let Some(expected_attempts) = retry_expiry_attempt {
         let v2_clone = v2.clone();
@@ -729,7 +782,7 @@ async fn finalize_file(v2: &Arc<V2State>, session_id: &str, file_id: &str, resul
         let file_id = file_id.to_string();
         tokio::spawn(async move {
             tokio::time::sleep(STREAM_RETRY_GRACE).await;
-            let expired_session = {
+            let (expired_session, expired_notify) = {
                 let mut slot = v2_clone.session.lock().await;
                 let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
                     return;
@@ -737,19 +790,22 @@ async fn finalize_file(v2: &Arc<V2State>, session_id: &str, file_id: &str, resul
                 if session.session_id != session_id {
                     return;
                 }
+                let notify = session.state_changed.clone();
                 if let Some(file) = session.files.get_mut(&file_id) {
                     if file.status == FileStatusV2::Pending && file.attempts == expected_attempts {
                         file.status = FileStatusV2::Failed;
                     }
                 }
-                match session.is_complete() {
+                let ended = match session.is_complete() {
                     true => {
                         *slot = None;
                         true
                     }
                     false => false,
-                }
+                };
+                (ended, notify)
             };
+            expired_notify.notify_waiters();
             if expired_session {
                 tracing::info!("Upload session finished after retry timeout: {session_id}");
                 let _ = v2_clone
@@ -773,4 +829,6 @@ async fn finalize_file(v2: &Arc<V2State>, session_id: &str, file_id: &str, resul
             })
             .await;
     }
+
+    retryable
 }

@@ -1,6 +1,8 @@
 use crate::http::server::PeerIp;
 use crate::model::transfer::FileDto;
 use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 /// State of the single v2 upload session slot.
@@ -35,6 +37,8 @@ pub(crate) struct UploadSessionV2 {
 
     /// The accepted files, mapped by file ID.
     pub(crate) files: HashMap<String, SessionFileV2>,
+
+    pub(crate) state_changed: Arc<Notify>,
 }
 
 impl UploadSessionV2 {

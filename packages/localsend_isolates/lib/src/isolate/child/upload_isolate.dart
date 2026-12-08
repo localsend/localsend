@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -157,16 +158,21 @@ Future<void> setupHttpUploadIsolate(
             final filePath = file.filePath;
             final isContentUri = filePath?.startsWith('content://') ?? false;
 
-            for (var attempt = 1; ; attempt++) {
-              // The file descriptor is consumed by the upload, so a fresh one
-              // is needed for every attempt.
-              final fileDescriptor = isContentUri ? await getFileDescriptorAndroid(uri: filePath!) : null;
-
-              try {
+            await runUploadWithRetry<RsHttpClient>(
+              initialClient: activeClient,
+              refreshClient: () {
+                activeClient = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+                return activeClient;
+              },
+              isActive: () => ref.read(_cancelTokenProvider).containsKey(task.id),
+              uploadAttempt: (client, _) async {
+                // The file descriptor is consumed by the upload, so a fresh one
+                // is needed for every attempt.
+                final fileDescriptor = isContentUri ? await getFileDescriptorAndroid(uri: filePath!) : null;
                 await ref
                     .read(httpUploadProvider)
                     .upload(
-                      client: activeClient,
+                      client: client,
                       stream: filePath == null && file.fileBytes != null ? Stream.value(file.fileBytes!) : null,
                       path: !isContentUri ? filePath : null,
                       fileDescriptor: fileDescriptor,
@@ -188,29 +194,8 @@ Future<void> setupHttpUploadIsolate(
                       },
                       cancelToken: cancelToken,
                     );
-                break;
-              } on RsHttpClientError_StatusCode catch (e) {
-                if ((e.status != 422 && e.status != 500) || attempt >= _maxUploadAttempts || !ref.read(_cancelTokenProvider).containsKey(task.id)) {
-                  rethrow;
-                }
-                if (e.status == 500) {
-                  await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
-                  activeClient = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
-                }
-              } on RsHttpClientError_Unreachable {
-                if (attempt >= _maxUploadAttempts || !ref.read(_cancelTokenProvider).containsKey(task.id)) {
-                  rethrow;
-                }
-                await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
-                activeClient = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
-              } on RsHttpClientError_Reqwest {
-                if (attempt >= _maxUploadAttempts || !ref.read(_cancelTokenProvider).containsKey(task.id)) {
-                  rethrow;
-                }
-                await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
-                activeClient = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
-              }
-            }
+              },
+            );
 
             sendToMain(
               IsolateTaskStreamResult.event(
@@ -241,4 +226,58 @@ Future<void> setupHttpUploadIsolate(
       }
     },
   );
+}
+
+@visibleForTesting
+Future<void> runUploadWithRetry<TClient>({
+  required TClient initialClient,
+  required TClient Function() refreshClient,
+  required bool Function() isActive,
+  required Future<void> Function(TClient client, int attempt) uploadAttempt,
+  int maxAttempts = _maxUploadAttempts,
+}) async {
+  var activeClient = initialClient;
+  Object? initialError;
+  StackTrace? initialStackTrace;
+
+  for (var attempt = 1; ; attempt++) {
+    try {
+      await uploadAttempt(activeClient, attempt);
+      return;
+    } on RsHttpClientError_StatusCode catch (e, st) {
+      if (e.status == 403 && initialError != null) {
+        Error.throwWithStackTrace(initialError, initialStackTrace!);
+      }
+      if (e.status == 422) {
+        if (attempt >= maxAttempts || !isActive()) {
+          rethrow;
+        }
+        continue;
+      }
+      if (e.status == 503) {
+        initialError ??= e;
+        initialStackTrace ??= st;
+        if (attempt >= maxAttempts || !isActive()) {
+          rethrow;
+        }
+        activeClient = refreshClient();
+        continue;
+      }
+      rethrow;
+    } on RsHttpClientError_Unreachable catch (e, st) {
+      initialError ??= e;
+      initialStackTrace ??= st;
+      if (attempt >= maxAttempts || !isActive()) {
+        rethrow;
+      }
+      activeClient = refreshClient();
+    } on RsHttpClientError_Reqwest catch (e, st) {
+      initialError ??= e;
+      initialStackTrace ??= st;
+      if (attempt >= maxAttempts || !isActive()) {
+        rethrow;
+      }
+      activeClient = refreshClient();
+    }
+  }
 }

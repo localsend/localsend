@@ -196,7 +196,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
     final transferNotifier = ref.watch(fileTransferProvider);
     final currBytes = _files.fold<int>(
       0,
-      (prev, curr) => prev + ((transferNotifier.getProgress(sessionId: widget.sessionId, fileId: curr.id) * curr.size).round()),
+      (prev, curr) => prev + calculateTransferredFileBytes(transferNotifier.getProgress(sessionId: widget.sessionId, fileId: curr.id), curr.size),
     );
 
     // No select: comparing the selected session runs the dart_mappable deep equality
@@ -608,4 +608,15 @@ extension on SessionStatus {
         return '';
     }
   }
+}
+
+@visibleForTesting
+int calculateTransferredFileBytes(double progress, int fileSize) {
+  if (fileSize <= 0 || progress <= 0) {
+    return 0;
+  }
+  if (progress >= 1.0) {
+    return fileSize;
+  }
+  return (progress * fileSize).floor().clamp(0, fileSize - 1);
 }
