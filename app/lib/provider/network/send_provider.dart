@@ -90,6 +90,14 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     required List<CrossFile> files,
     required bool background,
   }) async {
+    if (!background) {
+      for (final entry in state.entries.toList()) {
+        if (!entry.value.background && entry.value.status != SessionStatus.waiting && entry.value.status != SessionStatus.sending) {
+          closeSession(entry.key);
+        }
+      }
+    }
+
     // Pinned to the device the user picked, so the request is not sent at all
     // if someone else answers on that address.
     final client = ref.read(httpProvider).pinnedTo(target.fingerprint);

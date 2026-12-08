@@ -135,10 +135,7 @@ Future<void> setupHttpUploadIsolate(
           return;
       }
 
-      // One client for the whole task: pinned to the receiver, so no file
-      // content can be streamed to a different peer, and shared by all files
-      // of the task so the connection is reused.
-      final client = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+      var activeClient = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
 
       final cancelToken = createCancellationToken();
       ref.read(_cancelTokenProvider).putIfAbsent(task.id, () => cancelToken);
@@ -169,7 +166,7 @@ Future<void> setupHttpUploadIsolate(
                 await ref
                     .read(httpUploadProvider)
                     .upload(
-                      client: client,
+                      client: activeClient,
                       stream: filePath == null && file.fileBytes != null ? Stream.value(file.fileBytes!) : null,
                       path: !isContentUri ? filePath : null,
                       fileDescriptor: fileDescriptor,
@@ -193,11 +190,25 @@ Future<void> setupHttpUploadIsolate(
                     );
                 break;
               } on RsHttpClientError_StatusCode catch (e) {
-                if (e.status != 422 || attempt >= _maxUploadAttempts) {
+                if ((e.status != 422 && e.status != 500) || attempt >= _maxUploadAttempts || !ref.read(_cancelTokenProvider).containsKey(task.id)) {
                   rethrow;
                 }
-                // The receiver discarded the file because its checksum did not
-                // match (e.g. the file changed while being read). Send it again.
+                if (e.status == 500) {
+                  await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
+                  activeClient = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+                }
+              } on RsHttpClientError_Unreachable {
+                if (attempt >= _maxUploadAttempts || !ref.read(_cancelTokenProvider).containsKey(task.id)) {
+                  rethrow;
+                }
+                await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
+                activeClient = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+              } on RsHttpClientError_Reqwest {
+                if (attempt >= _maxUploadAttempts || !ref.read(_cancelTokenProvider).containsKey(task.id)) {
+                  rethrow;
+                }
+                await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
+                activeClient = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
               }
             }
 

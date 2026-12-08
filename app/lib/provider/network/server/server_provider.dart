@@ -390,15 +390,28 @@ class ServerService extends Notifier<ServerState?> {
 
     _probeInFlight = true;
     try {
-      final socket = await Socket.connect(
-        InternetAddress.loopbackIPv4,
-        current.port,
-        timeout: const Duration(seconds: 1),
-      );
-      socket.destroy();
-    } catch (e) {
-      _logger.warning('The server did not accept a probe connection: $e. Restarting server.');
-      await _restartDeadServer();
+      Object? lastError;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final socket = await Socket.connect(
+            InternetAddress.loopbackIPv4,
+            current.port,
+            timeout: const Duration(milliseconds: 1500),
+          );
+          socket.destroy();
+          lastError = null;
+          break;
+        } catch (e) {
+          lastError = e;
+          if (attempt == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 300));
+          }
+        }
+      }
+      if (lastError != null) {
+        _logger.warning('The server did not accept a probe connection: $lastError. Restarting server.');
+        await _restartDeadServer();
+      }
     } finally {
       _probeInFlight = false;
     }

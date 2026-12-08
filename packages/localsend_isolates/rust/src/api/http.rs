@@ -125,9 +125,9 @@ impl RsHttpClient {
                 }
                 last_emit.set(Some(now));
                 let progress = if content_length == 0 {
-                    1.0
+                    0.99
                 } else {
-                    (sent as f64 / content_length as f64).min(1.0)
+                    (sent as f64 / content_length as f64).min(0.99)
                 };
                 let _ = progress_sink.add(RsUploadEvent::Progress { progress });
             };
@@ -147,6 +147,8 @@ impl RsHttpClient {
                 )
                 .await
                 .map_err(RsHttpClientError::from)?;
+
+            let _ = sink.add(RsUploadEvent::Progress { progress: 1.0 });
 
             Ok(())
         }

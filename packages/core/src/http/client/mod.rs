@@ -211,6 +211,7 @@ pub(super) fn upload_body(
 /// handshake), so a dead address fails fast. Waiting for the receiver to
 /// accept and the upload itself are not limited by it.
 const PINNED_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+pub(super) const POOL_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Builds the reqwest client used for all outgoing requests.
 ///
@@ -283,6 +284,7 @@ fn build_reqwest_client(
         // Peers never redirect; following one would talk to a different host
         // than the one whose certificate is being verified.
         .redirect(reqwest::redirect::Policy::none())
+        .pool_idle_timeout(Some(POOL_IDLE_TIMEOUT))
         .dns_resolver(Arc::new(ScopedHostResolver));
 
     if let Some(connect_timeout) = connect_timeout {

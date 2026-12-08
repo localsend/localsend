@@ -100,6 +100,8 @@ pub(crate) enum SaveResult {
 
     /// The received bytes do not match the expected SHA-256 checksum.
     HashMismatch,
+
+    StreamInterrupted,
 }
 
 /// Forwards the body of `req` to `target`.
@@ -165,6 +167,7 @@ pub(crate) async fn save_req_to_target(
     let mut hasher = expected_sha256.map(|_| Sha256::new());
     let mut body = req.into_body();
     let mut stream_error = false;
+    let mut network_interrupted = false;
     while let Some(frame) = body.frame().await {
         match frame {
             Ok(frame) => {
@@ -187,6 +190,7 @@ pub(crate) async fn save_req_to_target(
             Err(err) => {
                 tracing::warn!("Error reading upload body of file: {err:#}");
                 stream_error = true;
+                network_interrupted = true;
                 break;
             }
         }
@@ -207,8 +211,12 @@ pub(crate) async fn save_req_to_target(
                 },
                 false => None,
             };
+            let save_result = match network_interrupted {
+                true => SaveResult::StreamInterrupted,
+                false => SaveResult::Failed,
+            };
             break 'outcome (
-                SaveResult::Failed,
+                save_result,
                 error.or(Some("Upload aborted".to_string())),
             );
         }

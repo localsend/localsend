@@ -477,7 +477,9 @@ pub(crate) async fn upload(
 
     match result {
         SaveResult::Success => Ok(Response::new(empty_body())),
-        SaveResult::Failed => Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR)),
+        SaveResult::Failed | SaveResult::StreamInterrupted => {
+            Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))
+        }
         SaveResult::HashMismatch => Err(AppError::Message(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Checksum mismatch".to_string(),
@@ -683,7 +685,10 @@ const MAX_UPLOAD_ATTEMPTS: u8 = 3;
 /// A checksum mismatch resets the file to [FileStatusV2::Pending] (as long as
 /// [MAX_UPLOAD_ATTEMPTS] is not exhausted) so the sender can retry the upload
 /// with the same token; the session stays active in that case.
-async fn finalize_file(v2: &V2State, session_id: &str, file_id: &str, result: SaveResult) {
+const STREAM_RETRY_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
+
+async fn finalize_file(v2: &Arc<V2State>, session_id: &str, file_id: &str, result: SaveResult) {
+    let mut retry_expiry_attempt: Option<u8> = None;
     let session_ended = {
         let mut slot = v2.session.lock().await;
         let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
@@ -699,7 +704,13 @@ async fn finalize_file(v2: &V2State, session_id: &str, file_id: &str, result: Sa
                     SaveResult::HashMismatch if file.attempts < MAX_UPLOAD_ATTEMPTS => {
                         FileStatusV2::Pending
                     }
-                    SaveResult::Failed | SaveResult::HashMismatch => FileStatusV2::Failed,
+                    SaveResult::StreamInterrupted if file.attempts < MAX_UPLOAD_ATTEMPTS => {
+                        retry_expiry_attempt = Some(file.attempts);
+                        FileStatusV2::Pending
+                    }
+                    SaveResult::Failed
+                    | SaveResult::HashMismatch
+                    | SaveResult::StreamInterrupted => FileStatusV2::Failed,
                 };
             }
         }
@@ -711,6 +722,46 @@ async fn finalize_file(v2: &V2State, session_id: &str, file_id: &str, result: Sa
             false => false,
         }
     };
+
+    if let Some(expected_attempts) = retry_expiry_attempt {
+        let v2_clone = v2.clone();
+        let session_id = session_id.to_string();
+        let file_id = file_id.to_string();
+        tokio::spawn(async move {
+            tokio::time::sleep(STREAM_RETRY_GRACE).await;
+            let expired_session = {
+                let mut slot = v2_clone.session.lock().await;
+                let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
+                    return;
+                };
+                if session.session_id != session_id {
+                    return;
+                }
+                if let Some(file) = session.files.get_mut(&file_id) {
+                    if file.status == FileStatusV2::Pending && file.attempts == expected_attempts {
+                        file.status = FileStatusV2::Failed;
+                    }
+                }
+                match session.is_complete() {
+                    true => {
+                        *slot = None;
+                        true
+                    }
+                    false => false,
+                }
+            };
+            if expired_session {
+                tracing::info!("Upload session finished after retry timeout: {session_id}");
+                let _ = v2_clone
+                    .event_tx
+                    .send(ServerEventV2::SessionEnd {
+                        session_id,
+                        reason: SessionEndReasonV2::Finished,
+                    })
+                    .await;
+            }
+        });
+    }
 
     if session_ended {
         tracing::info!("Upload session finished: {session_id}");

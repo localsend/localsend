@@ -1524,3 +1524,65 @@ async fn test_pin_too_many_attempts() {
         .await;
     assert_status(result, 429);
 }
+
+#[tokio::test]
+async fn test_interrupted_upload_can_retry_without_403() {
+    let save_dir = std::env::temp_dir().join(format!("localsend-test-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&save_dir).await.unwrap();
+
+    let server = start_test_server(None, true, Some(save_dir.clone())).await;
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+
+    let bytes: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect();
+    let file = file_dto("file-a", "a.bin", bytes.len() as u64);
+
+    let response = client
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    let mut raw_stream = tokio::net::TcpStream::connect(("127.0.0.1", server.port))
+        .await
+        .unwrap();
+    let req = format!(
+        "POST /api/localsend/v2/upload?sessionId={}&fileId=file-a&token={} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: {}\r\n\r\n",
+        response.session_id,
+        response.files["file-a"],
+        server.port,
+        bytes.len()
+    );
+    tokio::io::AsyncWriteExt::write_all(&mut raw_stream, req.as_bytes())
+        .await
+        .unwrap();
+    tokio::io::AsyncWriteExt::write_all(&mut raw_stream, &bytes[..1024])
+        .await
+        .unwrap();
+    drop(raw_stream);
+
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    upload_bytes(
+        &client,
+        server.port,
+        &response.session_id,
+        "file-a",
+        &response.files["file-a"],
+        &bytes,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(tokio::fs::read(save_dir.join("file-a")).await.unwrap(), bytes);
+
+    tokio::fs::remove_dir_all(&save_dir).await.unwrap();
+}

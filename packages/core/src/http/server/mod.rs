@@ -534,6 +534,36 @@ async fn serve_connection(
 
 /// Serves HTTP/1.1 only: HTTP/2 multiplexes many requests over one connection,
 /// so the connection limits would no longer bound the requests of a peer.
+#[derive(Clone, Default)]
+struct LocalTokioTimer;
+
+struct LocalTokioSleep(std::pin::Pin<Box<tokio::time::Sleep>>);
+
+impl std::future::Future for LocalTokioSleep {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        self.0.as_mut().poll(cx)
+    }
+}
+
+impl hyper::rt::Sleep for LocalTokioSleep {}
+
+impl hyper::rt::Timer for LocalTokioTimer {
+    fn sleep(&self, duration: std::time::Duration) -> std::pin::Pin<Box<dyn hyper::rt::Sleep>> {
+        Box::pin(LocalTokioSleep(Box::pin(tokio::time::sleep(duration))))
+    }
+
+    fn sleep_until(&self, deadline: std::time::Instant) -> std::pin::Pin<Box<dyn hyper::rt::Sleep>> {
+        Box::pin(LocalTokioSleep(Box::pin(tokio::time::sleep_until(
+            tokio::time::Instant::from_std(deadline),
+        ))))
+    }
+}
+
 async fn serve_http<I>(
     io: I,
     client_info: RequestClientInfo,
@@ -543,6 +573,8 @@ where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     hyper::server::conn::http1::Builder::new()
+        .timer(LocalTokioTimer)
+        .header_read_timeout(std::time::Duration::from_secs(30))
         .serve_connection(
             TokioIo::new(io),
             hyper::service::service_fn(move |mut req: Request<Incoming>| {
