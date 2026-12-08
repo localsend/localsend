@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/dto/multicast_dto.dart';
@@ -356,7 +357,8 @@ class HttpServerListenerFailedEvent extends HttpServerEvent {
   });
 }
 
-class _ReceiveSession {
+@visibleForTesting
+class ReceiveSessionState {
   final HttpServerReceiveConfig config;
 
   /// Directories already created inside the destination, shared across all
@@ -379,25 +381,112 @@ class _ReceiveSession {
 
   final Set<String> failedSafUris = {};
 
-  _ReceiveSession(this.config);
-}
+  int _activeUploads = 0;
+  Completer<void>? _idleCompleter;
+  bool _cleanupScheduled = false;
 
-Future<void> _cleanupFailedSafFiles(_ReceiveSession? session) async {
-  if (session == null || !Platform.isAndroid || session.failedSafUris.isEmpty) {
-    return;
+  ReceiveSessionState(this.config);
+
+  void enqueueUpload(
+    String fileId,
+    Future<void> Function() action, {
+    void Function(Object error, StackTrace stackTrace)? onError,
+  }) {
+    _activeUploads++;
+    final queue = uploads.putIfAbsent(
+      fileId,
+      () => FutureQueue(onError: onError),
+    );
+    queue.add(() async {
+      try {
+        await action();
+      } finally {
+        _activeUploads--;
+        if (_activeUploads == 0) {
+          _idleCompleter?.complete();
+          _idleCompleter = null;
+        }
+      }
+    });
   }
-  final uris = session.failedSafUris.toList();
-  session.failedSafUris.clear();
-  for (final uri in uris) {
-    await deleteDocumentAndroid(uri: uri);
+
+  Future<void> waitForUploads() {
+    if (_activeUploads == 0) {
+      return Future<void>.value();
+    }
+    return (_idleCompleter ??= Completer<void>()).future;
+  }
+
+  void recordFailedSafUri(String uri) {
+    failedSafUris.add(uri);
+  }
+
+  void clearFailedSafUri(String uri) {
+    failedSafUris.remove(uri);
+  }
+
+  Future<void> cleanupFailedSafFilesAfterUploads({
+    required Future<bool> Function(String uri) deleteDocument,
+    bool enabled = true,
+  }) async {
+    if (_cleanupScheduled) {
+      return;
+    }
+    _cleanupScheduled = true;
+    await waitForUploads();
+    if (!enabled || failedSafUris.isEmpty) {
+      return;
+    }
+    final uris = failedSafUris.toList();
+    failedSafUris.clear();
+    for (final uri in uris) {
+      try {
+        await deleteDocument(uri);
+      } catch (e, st) {
+        _logger.warning('Failed to delete SAF document: $uri', e, st);
+      }
+    }
   }
 }
 
 /// Holds the active receive session, set when a prepare-upload request is accepted.
-final _receiveSessionProvider = Provider((ref) => _ReceiveSessionHolder());
+final _receiveSessionProvider = Provider((ref) => ReceiveSessionHolder());
 
-class _ReceiveSessionHolder {
-  _ReceiveSession? session;
+@visibleForTesting
+class ReceiveSessionHolder {
+  ReceiveSessionState? session;
+
+  Future<void> retireSession({
+    String? expectedSessionId,
+    Future<bool> Function(String uri)? deleteDocument,
+    bool? enableSafCleanup,
+  }) {
+    final current = session;
+    if (current == null) {
+      return Future<void>.value();
+    }
+    if (expectedSessionId != null && current.config.sessionId != expectedSessionId) {
+      return Future<void>.value();
+    }
+    session = null;
+    return current.cleanupFailedSafFilesAfterUploads(
+      deleteDocument: deleteDocument ?? (uri) => deleteDocumentAndroid(uri: uri),
+      enabled: enableSafCleanup ?? Platform.isAndroid,
+    );
+  }
+
+  Future<void> replaceSession(
+    HttpServerReceiveConfig? config, {
+    Future<bool> Function(String uri)? deleteDocument,
+    bool? enableSafCleanup,
+  }) {
+    final cleanup = retireSession(
+      deleteDocument: deleteDocument,
+      enableSafCleanup: enableSafCleanup,
+    );
+    session = config == null || config.fileNameMap.isEmpty ? null : ReceiveSessionState(config);
+    return cleanup;
+  }
 }
 
 Future<void> setupHttpServerIsolate(
@@ -480,8 +569,7 @@ Future<void> setupHttpServerIsolate(
                 case RsServerEvent_PrepareUpload(:final sessionId, :final ip, :final info, :final senderFingerprint, :final files):
                   // The Rust server is the authority on the single-session
                   // invariant: a new request means the old session is over.
-                  unawaited(_cleanupFailedSafFiles(holder.session));
-                  holder.session = null;
+                  unawaited(holder.retireSession());
                   emit(
                     HttpServerPrepareUploadEvent(
                       sessionId: sessionId,
@@ -502,34 +590,31 @@ Future<void> setupHttpServerIsolate(
 
                   // Files may be uploaded concurrently, so the event loop must
                   // not block. Attempts of the same file are queued instead,
-                  // see [_ReceiveSession.uploads].
-                  final queue = session.uploads.putIfAbsent(
+                  // see [ReceiveSessionState.uploads].
+                  session.enqueueUpload(
                     fileId,
-                    () => FutureQueue(onError: (e, st) => _logger.severe('Unexpected error while receiving file $fileId', e, st)),
-                  );
-                  queue.add(() async {
-                    emit(
-                      HttpServerFileUploadEvent(
+                    () async {
+                      emit(
+                        HttpServerFileUploadEvent(
+                          sessionId: sessionId,
+                          fileId: fileId,
+                          file: file,
+                        ),
+                      );
+
+                      await _handleFileUpload(
+                        ref: ref,
+                        session: session,
                         sessionId: sessionId,
                         fileId: fileId,
                         file: file,
-                      ),
-                    );
-
-                    await _handleFileUpload(
-                      ref: ref,
-                      session: session,
-                      sessionId: sessionId,
-                      fileId: fileId,
-                      file: file,
-                      emit: emit,
-                    );
-                  });
+                        emit: emit,
+                      );
+                    },
+                    onError: (e, st) => _logger.severe('Unexpected error while receiving file $fileId', e, st),
+                  );
                 case RsServerEvent_SessionEnd(:final sessionId, :final reason):
-                  if (holder.session?.config.sessionId == sessionId) {
-                    unawaited(_cleanupFailedSafFiles(holder.session));
-                    holder.session = null;
-                  }
+                  unawaited(holder.retireSession(expectedSessionId: sessionId));
                   emit(
                     HttpServerSessionEndEvent(
                       sessionId: sessionId,
@@ -568,12 +653,12 @@ Future<void> setupHttpServerIsolate(
                 case RsServerEvent_Show(:final args):
                   emit(HttpServerShowEvent(args: args));
                 case RsServerEvent_ListenerFailed(:final error):
-                  ref.read(_receiveSessionProvider).session = null;
+                  unawaited(ref.read(_receiveSessionProvider).retireSession());
                   emit(HttpServerListenerFailedEvent(error: error));
               }
             }
           } finally {
-            ref.read(_receiveSessionProvider).session = null;
+            unawaited(ref.read(_receiveSessionProvider).retireSession());
             sendToMain(
               IsolateTaskStreamResult.done(
                 id: task.id,
@@ -582,7 +667,7 @@ Future<void> setupHttpServerIsolate(
           }
           return;
         case HttpServerStopTask _:
-          ref.read(_receiveSessionProvider).session = null;
+          unawaited(ref.read(_receiveSessionProvider).retireSession());
           await ref.read(httpServerProvider).stop();
           sendToMain(
             IsolateTaskStreamResult.done(
@@ -594,14 +679,11 @@ Future<void> setupHttpServerIsolate(
           final config = decisionTask.config;
           // An empty fileNameMap accepts nothing: the Rust server responds
           // with 204 and creates no session.
-          ref.read(_receiveSessionProvider).session = config == null || config.fileNameMap.isEmpty ? null : _ReceiveSession(config);
+          unawaited(ref.read(_receiveSessionProvider).replaceSession(config));
           await ref.read(httpServerProvider).respondPrepareUpload(acceptedFileIds: config?.fileNameMap.keys.toList());
           return;
         case HttpServerCancelSessionTask cancelTask:
-          final holder = ref.read(_receiveSessionProvider);
-          if (holder.session?.config.sessionId == cancelTask.sessionId) {
-            holder.session = null;
-          }
+          unawaited(ref.read(_receiveSessionProvider).retireSession(expectedSessionId: cancelTask.sessionId));
           await ref.read(httpServerProvider).cancelSession(sessionId: cancelTask.sessionId);
           return;
         case HttpServerPrepareDownloadDecisionTask decisionTask:
@@ -643,7 +725,7 @@ Future<void> setupHttpServerIsolate(
 /// received, followed by a final [HttpServerFileUploadResultEvent].
 Future<void> _handleFileUpload({
   required Ref ref,
-  required _ReceiveSession session,
+  required ReceiveSessionState session,
   required String sessionId,
   required String fileId,
   required FileDto file,
@@ -723,14 +805,14 @@ Future<void> _handleFileUpload({
     }
   } catch (e, st) {
     if (target.path == null && target.displayPath.startsWith('content://')) {
-      session.failedSafUris.add(target.displayPath);
+      session.recordFailedSafUri(target.displayPath);
     }
     _logger.severe('Failed to save file', e, st);
     emitFailed(e);
     return;
   }
 
-  session.failedSafUris.remove(target.displayPath);
+  session.clearFailedSafUri(target.displayPath);
 
   try {
     String? filePath;

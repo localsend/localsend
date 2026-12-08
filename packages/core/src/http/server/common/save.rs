@@ -4,12 +4,11 @@ use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper::Request;
 use std::future::Future;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
-static PART_FILE_COUNTER: AtomicU64 = AtomicU64::new(1);
+const MAX_STAGING_ATTEMPTS: usize = 16;
 
 /// Channel capacity for file upload chunks (provides backpressure).
 const UPLOAD_CHANNEL_CAPACITY: usize = 16;
@@ -106,6 +105,100 @@ pub(crate) enum SaveResult {
     HashMismatch,
 }
 
+#[derive(Debug)]
+struct StagedFileGuard {
+    part_path: Option<PathBuf>,
+}
+
+impl StagedFileGuard {
+    fn new(part_path: PathBuf) -> Self {
+        Self {
+            part_path: Some(part_path),
+        }
+    }
+
+    fn path(&self) -> &Path {
+        self.part_path
+            .as_deref()
+            .expect("staged file path unavailable after disarm")
+    }
+
+    fn disarm(&mut self) {
+        self.part_path = None;
+    }
+
+    async fn cleanup(mut self) {
+        if let Some(path) = self.part_path.take() {
+            let _ = tokio::fs::remove_file(&path).await;
+        }
+    }
+}
+
+impl Drop for StagedFileGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.part_path.take() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+enum WriterResultRx {
+    Stream(oneshot::Receiver<Result<(), String>>),
+    Managed(oneshot::Receiver<Result<Option<StagedFileGuard>, String>>),
+}
+
+impl WriterResultRx {
+    async fn wait(
+        self,
+    ) -> Result<Result<Option<StagedFileGuard>, String>, oneshot::error::RecvError> {
+        match self {
+            WriterResultRx::Stream(rx) => rx.await.map(|res| res.map(|()| None)),
+            WriterResultRx::Managed(rx) => rx.await,
+        }
+    }
+}
+
+fn next_staging_file_name() -> String {
+    format!(".localsend-{}.part", uuid::Uuid::new_v4().simple())
+}
+
+async fn create_staging_file(
+    final_path: &Path,
+) -> Result<(tokio::fs::File, StagedFileGuard), String> {
+    create_staging_file_with_namer(final_path, next_staging_file_name).await
+}
+
+async fn create_staging_file_with_namer(
+    final_path: &Path,
+    mut next_name: impl FnMut() -> String,
+) -> Result<(tokio::fs::File, StagedFileGuard), String> {
+    let mut last_err = None;
+    for _ in 0..MAX_STAGING_ATTEMPTS {
+        let part_path = final_path.with_file_name(next_name());
+        match tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part_path)
+            .await
+        {
+            Ok(file) => return Ok((file, StagedFileGuard::new(part_path))),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                last_err = Some(e);
+            }
+            Err(e) => {
+                return Err(format!("Failed to create {}: {e}", part_path.display()));
+            }
+        }
+    }
+    Err(format!(
+        "Failed to create staging file for {}: {}",
+        final_path.display(),
+        last_err
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "file already exists".to_string())
+    ))
+}
+
 /// Forwards the body of `req` to `target`.
 pub(crate) async fn save_req_to_target(
     req: Request<Incoming>,
@@ -120,37 +213,33 @@ pub(crate) async fn save_req_to_target(
     // For [FileUploadTarget::Path] and [FileUploadTarget::Fd], the application's
     // result channel is answered by this function once the complete outcome
     // (including the checksum verification) is known.
-    let mut staged_path: Option<(PathBuf, PathBuf)> = None;
+    let mut final_path: Option<PathBuf> = None;
     let (binary_tx, result_rx, app_result_tx) = match target {
         FileUploadTarget::Stream {
             binary_tx,
             result_rx,
-        } => (binary_tx, result_rx, None),
+        } => (binary_tx, WriterResultRx::Stream(result_rx), None),
         FileUploadTarget::Path {
             path,
             result_tx,
             progress_tx,
         } => {
-            let seq = PART_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-            let part_path = path.with_file_name(format!(".{name}.localsend.{seq}.part"));
-            let open_path = part_path.clone();
-            staged_path = Some((part_path, path));
+            final_path = Some(path.clone());
             let (binary_tx, result_rx) = spawn_file_writer(
                 async move {
-                    tokio::fs::OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(&open_path)
-                        .await
-                        .map_err(|e| format!("Failed to create {}: {e}", open_path.display()))
+                    let (file, guard) = create_staging_file(&path).await?;
+                    Ok((file, Some(guard)))
                 },
                 file_size,
                 progress_tx,
                 timestamps,
                 true,
             );
-            (binary_tx, result_rx, Some(result_tx))
+            (
+                binary_tx,
+                WriterResultRx::Managed(result_rx),
+                Some(result_tx),
+            )
         }
         #[cfg(target_os = "android")]
         FileUploadTarget::Fd {
@@ -165,14 +254,18 @@ pub(crate) async fn save_req_to_target(
                     // SAFETY: the descriptor is owned by this transfer; wrapping it in
                     // a File transfers that ownership so it is closed once writing finishes.
                     let std_file = unsafe { std::fs::File::from_raw_fd(fd) };
-                    Ok(tokio::fs::File::from_std(std_file))
+                    Ok((tokio::fs::File::from_std(std_file), None))
                 },
                 file_size,
                 progress_tx,
                 timestamps,
                 false,
             );
-            (binary_tx, result_rx, Some(result_tx))
+            (
+                binary_tx,
+                WriterResultRx::Managed(result_rx),
+                Some(result_tx),
+            )
         }
     };
 
@@ -211,14 +304,19 @@ pub(crate) async fn save_req_to_target(
     drop(binary_tx);
 
     // Determine the outcome; `error` carries the reason for the application.
+    let mut staged_guard: Option<StagedFileGuard> = None;
     let (result, error): (SaveResult, Option<String>) = 'outcome: {
         if stream_error {
             // The file writer (if any) fails with a size mismatch or its own
             // write error once the channel is closed; collect that reason.
             let error = match app_result_tx.is_some() {
-                true => match result_rx.await {
+                true => match result_rx.wait().await {
+                    Ok(Ok(guard)) => {
+                        staged_guard = guard;
+                        None
+                    }
                     Ok(Err(err)) => Some(err),
-                    _ => None,
+                    Err(_) => None,
                 },
                 false => None,
             };
@@ -228,8 +326,10 @@ pub(crate) async fn save_req_to_target(
             );
         }
 
-        match result_rx.await {
-            Ok(Ok(())) => (),
+        match result_rx.wait().await {
+            Ok(Ok(guard)) => {
+                staged_guard = guard;
+            }
             Ok(Err(err)) => {
                 tracing::warn!("Failed to process file: {err}");
                 break 'outcome (SaveResult::Failed, Some(err));
@@ -248,14 +348,15 @@ pub(crate) async fn save_req_to_target(
             }
         }
 
-        if let Some((part_path, final_path)) = &staged_path {
+        if let (Some(guard), Some(final_path)) = (staged_guard.as_mut(), final_path.as_ref()) {
             let mut rename_err = None;
             for delay in [0u64, 50, 150, 300] {
                 if delay > 0 {
                     tokio::time::sleep(Duration::from_millis(delay)).await;
                 }
-                match tokio::fs::rename(part_path, final_path).await {
+                match tokio::fs::rename(guard.path(), final_path).await {
                     Ok(()) => {
+                        guard.disarm();
                         rename_err = None;
                         break;
                     }
@@ -264,7 +365,8 @@ pub(crate) async fn save_req_to_target(
                             e.kind(),
                             std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::WouldBlock
                         );
-                        rename_err = Some(format!("Failed to finalize {}: {e}", final_path.display()));
+                        rename_err =
+                            Some(format!("Failed to finalize {}: {e}", final_path.display()));
                         if !retryable {
                             break;
                         }
@@ -280,10 +382,8 @@ pub(crate) async fn save_req_to_target(
         (SaveResult::Success, None)
     };
 
-    if result != SaveResult::Success {
-        if let Some((part_path, _)) = staged_path {
-            let _ = tokio::fs::remove_file(&part_path).await;
-        }
+    if let Some(guard) = staged_guard {
+        guard.cleanup().await;
     }
 
     if let Some(app_result_tx) = app_result_tx {
@@ -300,14 +400,19 @@ pub(crate) async fn save_req_to_target(
 ///
 /// Returns the sender for the binary chunks and a receiver for the final result.
 fn spawn_file_writer(
-    open: impl Future<Output = Result<tokio::fs::File, String>> + Send + 'static,
+    open: impl Future<Output = Result<(tokio::fs::File, Option<StagedFileGuard>), String>>
+        + Send
+        + 'static,
     expected_size: u64,
     progress_tx: Option<mpsc::Sender<u64>>,
     timestamps: FileTimestamps,
     strict_sync: bool,
-) -> (mpsc::Sender<Bytes>, oneshot::Receiver<Result<(), String>>) {
+) -> (
+    mpsc::Sender<Bytes>,
+    oneshot::Receiver<Result<Option<StagedFileGuard>, String>>,
+) {
     let (binary_tx, mut binary_rx) = mpsc::channel::<Bytes>(UPLOAD_CHANNEL_CAPACITY);
-    let (internal_tx, internal_rx) = oneshot::channel::<Result<(), String>>();
+    let (internal_tx, internal_rx) = oneshot::channel::<Result<Option<StagedFileGuard>, String>>();
 
     tokio::spawn(async move {
         let result = write_file_from_receiver(
@@ -321,7 +426,9 @@ fn spawn_file_writer(
         .await;
         // Unblock the request handler if it is still sending chunks.
         binary_rx.close();
-        let _ = internal_tx.send(result);
+        if let Err(Ok(Some(guard))) = internal_tx.send(result) {
+            guard.cleanup().await;
+        }
     });
 
     (binary_tx, internal_rx)
@@ -339,7 +446,36 @@ fn spawn_file_writer(
 /// file. This happens on the still-open handle: an Android file descriptor has
 /// no path to address the file by afterwards.
 async fn write_file_from_receiver(
-    open: impl Future<Output = Result<tokio::fs::File, String>>,
+    open: impl Future<Output = Result<(tokio::fs::File, Option<StagedFileGuard>), String>>,
+    expected_size: u64,
+    rx: &mut mpsc::Receiver<Bytes>,
+    progress_tx: Option<mpsc::Sender<u64>>,
+    timestamps: FileTimestamps,
+    strict_sync: bool,
+) -> Result<Option<StagedFileGuard>, String> {
+    let (file, guard) = open.await?;
+    let write_result = write_and_close_file(
+        file,
+        expected_size,
+        rx,
+        progress_tx,
+        timestamps,
+        strict_sync,
+    )
+    .await;
+    match write_result {
+        Ok(()) => Ok(guard),
+        Err(err) => {
+            if let Some(guard) = guard {
+                guard.cleanup().await;
+            }
+            Err(err)
+        }
+    }
+}
+
+async fn write_and_close_file(
+    file: tokio::fs::File,
     expected_size: u64,
     rx: &mut mpsc::Receiver<Bytes>,
     progress_tx: Option<mpsc::Sender<u64>>,
@@ -348,30 +484,38 @@ async fn write_file_from_receiver(
 ) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
 
-    let mut file = tokio::io::BufWriter::with_capacity(WRITE_BUFFER_SIZE, open.await?);
+    let mut writer = tokio::io::BufWriter::with_capacity(WRITE_BUFFER_SIZE, file);
     let mut written: u64 = 0;
+    let mut write_err: Option<String> = None;
+
     while let Some(chunk) = rx.recv().await {
         written += chunk.len() as u64;
         if written > expected_size {
-            return Err(format!(
+            write_err = Some(format!(
                 "Expected {expected_size} bytes, received at least {written}"
             ));
+            break;
         }
-        file.write_all(&chunk)
-            .await
-            .map_err(|e| format!("Failed to write file: {e}"))?;
+        if let Err(e) = writer.write_all(&chunk).await {
+            write_err = Some(format!("Failed to write file: {e}"));
+            break;
+        }
         if let Some(progress_tx) = &progress_tx {
             // Progress is best-effort: drop the event when the consumer lags.
             let _ = progress_tx.try_send(written);
         }
     }
-    file.flush()
-        .await
-        .map_err(|e| format!("Failed to flush file: {e}"))?;
-    let file = file.into_inner();
 
-    if written != expected_size {
-        return Err(format!(
+    if write_err.is_none() {
+        if let Err(e) = writer.flush().await {
+            write_err = Some(format!("Failed to flush file: {e}"));
+        }
+    }
+
+    let file = writer.into_inner();
+
+    if write_err.is_none() && written != expected_size {
+        write_err = Some(format!(
             "Expected {expected_size} bytes, received {written}"
         ));
     }
@@ -384,30 +528,36 @@ async fn write_file_from_receiver(
     //
     // Best-effort: a provider may back the descriptor by something that cannot
     // be truncated (e.g. a pipe), which must not fail the completed transfer.
-    if let Err(e) = file.set_len(written).await {
-        if let Ok(meta) = file.metadata().await {
-            if meta.len() > written {
-                return Err(format!(
-                    "Failed to truncate file to {written} bytes (actual {}): {e}",
-                    meta.len()
-                ));
+    if write_err.is_none() {
+        if let Err(e) = file.set_len(written).await {
+            if let Ok(meta) = file.metadata().await {
+                if meta.len() > written {
+                    write_err = Some(format!(
+                        "Failed to truncate file to {written} bytes (actual {}): {e}",
+                        meta.len()
+                    ));
+                }
+            }
+            if write_err.is_none() {
+                tracing::warn!("Could not truncate file to {written} bytes: {e}");
             }
         }
-        tracing::warn!("Could not truncate file to {written} bytes: {e}");
     }
 
-    if let Err(e) = file.sync_data().await {
-        let ignorable = !strict_sync
-            && matches!(
-                e.kind(),
-                std::io::ErrorKind::InvalidInput
-                    | std::io::ErrorKind::Unsupported
-                    | std::io::ErrorKind::PermissionDenied
-            );
-        if ignorable {
-            tracing::warn!("Could not sync file data: {e}");
-        } else {
-            return Err(format!("Failed to sync file: {e}"));
+    if write_err.is_none() {
+        if let Err(e) = file.sync_data().await {
+            let ignorable = !strict_sync
+                && matches!(
+                    e.kind(),
+                    std::io::ErrorKind::InvalidInput
+                        | std::io::ErrorKind::Unsupported
+                        | std::io::ErrorKind::PermissionDenied
+                );
+            if ignorable {
+                tracing::warn!("Could not sync file data: {e}");
+            } else {
+                write_err = Some(format!("Failed to sync file: {e}"));
+            }
         }
     }
 
@@ -417,7 +567,7 @@ async fn write_file_from_receiver(
     // Best-effort: the provider backing an Android file descriptor may not
     // support changing timestamps, which must not fail the completed transfer.
     let std_file = file.into_std().await;
-    if !timestamps.is_empty() {
+    if write_err.is_none() && !timestamps.is_empty() {
         let mut times = std::fs::FileTimes::new();
         if let Some(modified) = timestamps.modified {
             times = times.set_modified(modified);
@@ -442,5 +592,193 @@ async fn write_file_from_receiver(
         .await;
     }
 
-    Ok(())
+    match write_err {
+        None => Ok(()),
+        Some(err) => Err(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    async fn read_dir_names(dir: &Path) -> Vec<String> {
+        let mut entries = tokio::fs::read_dir(dir).await.unwrap();
+        let mut names = Vec::new();
+        while let Some(entry) = entries.next_entry().await.unwrap() {
+            names.push(entry.file_name().to_string_lossy().to_string());
+        }
+        names
+    }
+
+    #[tokio::test]
+    async fn staging_file_basename_is_short_and_independent_of_destination() {
+        let temp_dir = std::env::temp_dir().join(format!("ls-save-short-{}", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(&temp_dir).await.unwrap();
+
+        let long_name = format!("{}.bin", "a".repeat(180));
+        let dest = temp_dir.join(&long_name);
+        let (file, guard) = create_staging_file(&dest).await.unwrap();
+        let staged_name = guard
+            .path()
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(guard.path().parent(), dest.parent());
+        assert!(
+            staged_name.len() < 64,
+            "staged name too long: {staged_name}"
+        );
+        assert!(!staged_name.contains(&"a".repeat(20)));
+
+        let std_file = file.into_std().await;
+        drop(std_file);
+        guard.cleanup().await;
+
+        let names = read_dir_names(&temp_dir).await;
+        assert!(names.is_empty(), "expected empty dir, found {names:?}");
+        tokio::fs::remove_dir_all(&temp_dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn staging_file_creation_retries_on_already_exists_without_deleting_existing() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("ls-save-collide-{}", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(&temp_dir).await.unwrap();
+
+        let existing_path = temp_dir.join(".localsend-existing.part");
+        tokio::fs::write(&existing_path, b"keep-me").await.unwrap();
+
+        let attempt = Arc::new(AtomicUsize::new(0));
+        let attempt_clone = attempt.clone();
+        let dest = temp_dir.join("target.bin");
+        let (file, guard) = create_staging_file_with_namer(&dest, move || {
+            let idx = attempt_clone.fetch_add(1, Ordering::Relaxed);
+            if idx == 0 {
+                ".localsend-existing.part".to_string()
+            } else {
+                ".localsend-retry.part".to_string()
+            }
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(guard.path(), temp_dir.join(".localsend-retry.part"));
+        let std_file = file.into_std().await;
+        drop(std_file);
+        guard.cleanup().await;
+
+        assert_eq!(tokio::fs::read(&existing_path).await.unwrap(), b"keep-me");
+        tokio::fs::remove_dir_all(&temp_dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn staging_file_creation_failure_preserves_existing_file() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("ls-save-exhaust-{}", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(&temp_dir).await.unwrap();
+
+        let existing_path = temp_dir.join(".localsend-existing.part");
+        tokio::fs::write(&existing_path, b"do-not-delete")
+            .await
+            .unwrap();
+
+        let dest = temp_dir.join("target.bin");
+        let err = create_staging_file_with_namer(&dest, || ".localsend-existing.part".to_string())
+            .await
+            .unwrap_err();
+        assert!(err.contains("Failed to create staging file"));
+        assert_eq!(
+            tokio::fs::read(&existing_path).await.unwrap(),
+            b"do-not-delete"
+        );
+        tokio::fs::remove_dir_all(&temp_dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn writer_cleans_up_staged_file_when_handler_drops_mid_upload() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("ls-save-drop-mid-{}", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(&temp_dir).await.unwrap();
+
+        let dest = temp_dir.join("video.mp4");
+        let (opened_tx, opened_rx) = oneshot::channel();
+        let (binary_tx, result_rx) = spawn_file_writer(
+            async move {
+                let (file, guard) = create_staging_file(&dest).await?;
+                let _ = opened_tx.send(guard.path().to_path_buf());
+                Ok((file, Some(guard)))
+            },
+            100,
+            None,
+            FileTimestamps::default(),
+            true,
+        );
+
+        binary_tx
+            .send(Bytes::from_static(b"partial"))
+            .await
+            .unwrap();
+        let staged_path = opened_rx.await.unwrap();
+        assert!(tokio::fs::try_exists(&staged_path).await.unwrap());
+
+        drop(result_rx);
+        drop(binary_tx);
+
+        for _ in 0..100 {
+            if !tokio::fs::try_exists(&staged_path).await.unwrap() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let names = read_dir_names(&temp_dir).await;
+        assert!(
+            names.is_empty(),
+            "expected no leftover files, found {names:?}"
+        );
+        tokio::fs::remove_dir_all(&temp_dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn writer_cleans_up_staged_file_when_handler_drops_after_full_write() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("ls-save-drop-done-{}", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(&temp_dir).await.unwrap();
+
+        let dest = temp_dir.join("complete.bin");
+        let (opened_tx, opened_rx) = oneshot::channel();
+        let (binary_tx, result_rx) = spawn_file_writer(
+            async move {
+                let (file, guard) = create_staging_file(&dest).await?;
+                let _ = opened_tx.send(guard.path().to_path_buf());
+                Ok((file, Some(guard)))
+            },
+            5,
+            None,
+            FileTimestamps::default(),
+            true,
+        );
+
+        binary_tx.send(Bytes::from_static(b"12345")).await.unwrap();
+        let staged_path = opened_rx.await.unwrap();
+        drop(result_rx);
+        drop(binary_tx);
+
+        for _ in 0..100 {
+            if !tokio::fs::try_exists(&staged_path).await.unwrap() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let names = read_dir_names(&temp_dir).await;
+        assert!(
+            names.is_empty(),
+            "expected no leftover files, found {names:?}"
+        );
+        tokio::fs::remove_dir_all(&temp_dir).await.unwrap();
+    }
 }

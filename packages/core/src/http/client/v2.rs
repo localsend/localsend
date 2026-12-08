@@ -285,9 +285,13 @@ impl LsHttpClientV2 {
         // Cancellation must also cover reading an error body.
         let response = async {
             let mut req = self.client.post(&url);
-            if let Some(len) = content_length {
-                req = req.header(reqwest::header::CONTENT_LENGTH, len);
-            }
+            let body = match content_length {
+                Some(len) => {
+                    req = req.header(reqwest::header::CONTENT_LENGTH, len);
+                    super::prepare_fixed_length_body(body, len).await?
+                }
+                None => body,
+            };
             let res = req.body(body).send().await?;
 
             if protocol == ProtocolType::Https {

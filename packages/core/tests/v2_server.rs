@@ -1569,7 +1569,361 @@ async fn test_failed_upload_leaves_no_partial_or_final_file() {
     while let Some(entry) = entries.next_entry().await.unwrap() {
         names.push(entry.file_name().to_string_lossy().to_string());
     }
-    assert!(names.is_empty(), "expected no leftover files, found {names:?}");
+    assert!(
+        names.is_empty(),
+        "expected no leftover files, found {names:?}"
+    );
 
+    tokio::fs::remove_dir_all(&save_dir).await.unwrap();
+}
+
+#[tokio::test]
+async fn test_upload_with_length_rejects_unreadable_empty_source() {
+    let save_dir = std::env::temp_dir().join(format!("localsend-test-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&save_dir).await.unwrap();
+
+    let server = start_test_server(None, true, Some(save_dir.clone())).await;
+    let identity = localsend::crypto::cert::generate_self_signed().unwrap();
+    let client = LsHttpClient::new(
+        &identity.private_key_pem,
+        &identity.certificate_pem,
+        localsend::http::client::LsHttpClientVersion::V2,
+        None,
+        None,
+    )
+    .unwrap();
+
+    let file = file_dto("empty-missing", "empty.txt", 0);
+    let response = LsHttpClientV2::try_new_without_cert()
+        .unwrap()
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    let missing_path =
+        std::env::temp_dir().join(format!("localsend-missing-{}", uuid::Uuid::new_v4()));
+    let result = client
+        .upload_with_length(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            &response.session_id,
+            "empty-missing",
+            &response.files["empty-missing"],
+            FileContent::Path(missing_path),
+            Some(0),
+            |_| {},
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(result.is_err(), "unreadable empty source must fail");
+
+    let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+    let mut names = Vec::new();
+    while let Some(entry) = entries.next_entry().await.unwrap() {
+        names.push(entry.file_name().to_string_lossy().to_string());
+    }
+    assert!(names.is_empty(), "expected no saved files, found {names:?}");
+    tokio::fs::remove_dir_all(&save_dir).await.unwrap();
+}
+
+#[tokio::test]
+async fn test_upload_with_length_accepts_readable_empty_source() {
+    let save_dir = std::env::temp_dir().join(format!("localsend-test-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&save_dir).await.unwrap();
+    let src_file = std::env::temp_dir().join(format!("localsend-empty-{}", uuid::Uuid::new_v4()));
+    tokio::fs::write(&src_file, b"").await.unwrap();
+
+    let server = start_test_server(None, true, Some(save_dir.clone())).await;
+    let identity = localsend::crypto::cert::generate_self_signed().unwrap();
+    let client = LsHttpClient::new(
+        &identity.private_key_pem,
+        &identity.certificate_pem,
+        localsend::http::client::LsHttpClientVersion::V2,
+        None,
+        None,
+    )
+    .unwrap();
+
+    let file = file_dto("empty-ok", "empty.txt", 0);
+    let response = LsHttpClientV2::try_new_without_cert()
+        .unwrap()
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    client
+        .upload_with_length(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            &response.session_id,
+            "empty-ok",
+            &response.files["empty-ok"],
+            FileContent::Path(src_file.clone()),
+            Some(0),
+            |_| {},
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    let saved = tokio::fs::read(save_dir.join("empty-ok")).await.unwrap();
+    assert!(saved.is_empty());
+
+    let _ = tokio::fs::remove_file(&src_file).await;
+    tokio::fs::remove_dir_all(&save_dir).await.unwrap();
+}
+
+#[tokio::test]
+async fn test_upload_with_length_rejects_oversized_source_after_exact_length() {
+    let save_dir = std::env::temp_dir().join(format!("localsend-test-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&save_dir).await.unwrap();
+
+    let server =
+        start_test_server_with_verification(None, true, Some(save_dir.clone()), false).await;
+    let identity = localsend::crypto::cert::generate_self_signed().unwrap();
+    let client = LsHttpClient::new(
+        &identity.private_key_pem,
+        &identity.certificate_pem,
+        localsend::http::client::LsHttpClientVersion::V2,
+        None,
+        None,
+    )
+    .unwrap();
+
+    let file = file_dto("exact-then-extra", "grow.bin", 5);
+    let response = LsHttpClientV2::try_new_without_cert()
+        .unwrap()
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    let (tx, rx) = mpsc::channel(4);
+    tx.send(Bytes::from_static(b"12345")).await.unwrap();
+    tx.send(Bytes::from_static(b"678")).await.unwrap();
+    drop(tx);
+
+    let result = client
+        .upload_with_length(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            &response.session_id,
+            "exact-then-extra",
+            &response.files["exact-then-extra"],
+            FileContent::Stream(rx),
+            Some(5),
+            |_| {},
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(
+        result.is_err(),
+        "oversized source after exact length must fail"
+    );
+
+    for _ in 0..50 {
+        let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+        if entries.next_entry().await.unwrap().is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+    let mut names = Vec::new();
+    while let Some(entry) = entries.next_entry().await.unwrap() {
+        names.push(entry.file_name().to_string_lossy().to_string());
+    }
+    assert!(
+        names.is_empty(),
+        "expected no leftover files, found {names:?}"
+    );
+    tokio::fs::remove_dir_all(&save_dir).await.unwrap();
+}
+
+#[tokio::test]
+async fn test_upload_with_length_rejects_read_error_after_exact_length() {
+    let save_dir = std::env::temp_dir().join(format!("localsend-test-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&save_dir).await.unwrap();
+
+    let server =
+        start_test_server_with_verification(None, true, Some(save_dir.clone()), false).await;
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+
+    let file = file_dto("exact-then-err", "err.bin", 5);
+    let response = client
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    let items: Vec<Result<Bytes, std::io::Error>> = vec![
+        Ok(Bytes::from_static(b"12345")),
+        Err(std::io::Error::other("read failure after exact length")),
+    ];
+    let body = reqwest::Body::wrap_stream(futures_util::stream::iter(items));
+
+    let result = client
+        .upload_with_length(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            &response.session_id,
+            "exact-then-err",
+            &response.files["exact-then-err"],
+            body,
+            Some(5),
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(result.is_err(), "read error after exact length must fail");
+
+    for _ in 0..50 {
+        let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+        if entries.next_entry().await.unwrap().is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+    let mut names = Vec::new();
+    while let Some(entry) = entries.next_entry().await.unwrap() {
+        names.push(entry.file_name().to_string_lossy().to_string());
+    }
+    assert!(
+        names.is_empty(),
+        "expected no leftover files, found {names:?}"
+    );
+    tokio::fs::remove_dir_all(&save_dir).await.unwrap();
+}
+
+#[tokio::test]
+async fn test_server_stop_mid_upload_leaves_no_part_file() {
+    let save_dir = std::env::temp_dir().join(format!("localsend-test-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&save_dir).await.unwrap();
+
+    let server = start_test_server(None, true, Some(save_dir.clone())).await;
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+
+    let file = file_dto("stop-mid", "large.bin", 1024);
+    let response = client
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(4);
+    tx.send(Ok(Bytes::from(vec![1u8; 64]))).await.unwrap();
+    let body = reqwest::Body::wrap_stream(ReceiverStream::new(rx));
+
+    let upload_task = tokio::spawn({
+        let session_id = response.session_id.clone();
+        let token = response.files["stop-mid"].clone();
+        let port = server.port;
+        async move {
+            client
+                .upload_with_length(
+                    ProtocolType::Http,
+                    "127.0.0.1",
+                    port,
+                    None,
+                    &session_id,
+                    "stop-mid",
+                    &token,
+                    body,
+                    Some(1024),
+                    CancellationToken::new(),
+                )
+                .await
+        }
+    });
+
+    for _ in 0..100 {
+        let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+        if entries.next_entry().await.unwrap().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    drop(server);
+
+    for _ in 0..100 {
+        let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+        if entries.next_entry().await.unwrap().is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    drop(tx);
+    let upload_result = tokio::time::timeout(Duration::from_secs(5), upload_task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(upload_result.is_err());
+
+    let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+    let mut names = Vec::new();
+    while let Some(entry) = entries.next_entry().await.unwrap() {
+        names.push(entry.file_name().to_string_lossy().to_string());
+    }
+    assert!(
+        names.is_empty(),
+        "expected no leftover files, found {names:?}"
+    );
     tokio::fs::remove_dir_all(&save_dir).await.unwrap();
 }
