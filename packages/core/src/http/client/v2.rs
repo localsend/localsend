@@ -249,6 +249,25 @@ impl LsHttpClientV2 {
         body: reqwest::Body,
         cancel: CancellationToken,
     ) -> Result<(), ClientError> {
+        self.upload_with_length(
+            protocol, ip, port, public_key, session_id, file_id, token, body, None, cancel,
+        )
+        .await
+    }
+
+    pub async fn upload_with_length(
+        &self,
+        protocol: ProtocolType,
+        ip: &str,
+        port: u16,
+        public_key: Option<String>,
+        session_id: &str,
+        file_id: &str,
+        token: &str,
+        body: reqwest::Body,
+        content_length: Option<u64>,
+        cancel: CancellationToken,
+    ) -> Result<(), ClientError> {
         let url = TargetUrl {
             version: ApiVersion::V2,
             protocol: protocol.as_str(),
@@ -265,7 +284,11 @@ impl LsHttpClientV2 {
 
         // Cancellation must also cover reading an error body.
         let response = async {
-            let res = self.client.post(&url).body(body).send().await?;
+            let mut req = self.client.post(&url);
+            if let Some(len) = content_length {
+                req = req.header(reqwest::header::CONTENT_LENGTH, len);
+            }
+            let res = req.body(body).send().await?;
 
             if protocol == ProtocolType::Https {
                 super::verify_cert_from_res(&res, public_key)?;

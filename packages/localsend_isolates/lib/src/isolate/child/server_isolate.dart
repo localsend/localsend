@@ -375,7 +375,22 @@ class _ReceiveSession {
   /// of being saved next to it under a numbered name.
   final Map<String, FileSaveTarget> targets = {};
 
+  final Set<String> reservedPaths = {};
+
+  final Set<String> failedSafUris = {};
+
   _ReceiveSession(this.config);
+}
+
+Future<void> _cleanupFailedSafFiles(_ReceiveSession? session) async {
+  if (session == null || !Platform.isAndroid || session.failedSafUris.isEmpty) {
+    return;
+  }
+  final uris = session.failedSafUris.toList();
+  session.failedSafUris.clear();
+  for (final uri in uris) {
+    await deleteDocumentAndroid(uri: uri);
+  }
 }
 
 /// Holds the active receive session, set when a prepare-upload request is accepted.
@@ -465,6 +480,7 @@ Future<void> setupHttpServerIsolate(
                 case RsServerEvent_PrepareUpload(:final sessionId, :final ip, :final info, :final senderFingerprint, :final files):
                   // The Rust server is the authority on the single-session
                   // invariant: a new request means the old session is over.
+                  unawaited(_cleanupFailedSafFiles(holder.session));
                   holder.session = null;
                   emit(
                     HttpServerPrepareUploadEvent(
@@ -511,6 +527,7 @@ Future<void> setupHttpServerIsolate(
                   });
                 case RsServerEvent_SessionEnd(:final sessionId, :final reason):
                   if (holder.session?.config.sessionId == sessionId) {
+                    unawaited(_cleanupFailedSafFiles(holder.session));
                     holder.session = null;
                   }
                   emit(
@@ -665,6 +682,7 @@ Future<void> _handleFileUpload({
             fileName: desiredName,
             saveToGallery: shouldSaveToGallery,
             createdDirectories: session.createdDirectories,
+            reservedPaths: session.reservedPaths,
             androidSdkInt: config.androidSdkInt,
           );
     session.targets[fileId] = target;
@@ -704,12 +722,15 @@ Future<void> _handleFileUpload({
       );
     }
   } catch (e, st) {
-    // The incomplete file is kept: a retry of this file overwrites it, and
-    // otherwise it stays behind as the partial file of a failed transfer.
+    if (target.path == null && target.displayPath.startsWith('content://')) {
+      session.failedSafUris.add(target.displayPath);
+    }
     _logger.severe('Failed to save file', e, st);
     emitFailed(e);
     return;
   }
+
+  session.failedSafUris.remove(target.displayPath);
 
   try {
     String? filePath;

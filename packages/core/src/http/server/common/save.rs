@@ -5,7 +5,11 @@ use hyper::body::Incoming;
 use hyper::Request;
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
+
+static PART_FILE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// Channel capacity for file upload chunks (provides backpressure).
 const UPLOAD_CHANNEL_CAPACITY: usize = 16;
@@ -116,6 +120,7 @@ pub(crate) async fn save_req_to_target(
     // For [FileUploadTarget::Path] and [FileUploadTarget::Fd], the application's
     // result channel is answered by this function once the complete outcome
     // (including the checksum verification) is known.
+    let mut staged_path: Option<(PathBuf, PathBuf)> = None;
     let (binary_tx, result_rx, app_result_tx) = match target {
         FileUploadTarget::Stream {
             binary_tx,
@@ -126,15 +131,24 @@ pub(crate) async fn save_req_to_target(
             result_tx,
             progress_tx,
         } => {
+            let seq = PART_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+            let part_path = path.with_file_name(format!(".{name}.localsend.{seq}.part"));
+            let open_path = part_path.clone();
+            staged_path = Some((part_path, path));
             let (binary_tx, result_rx) = spawn_file_writer(
                 async move {
-                    tokio::fs::File::create(&path)
+                    tokio::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&open_path)
                         .await
-                        .map_err(|e| format!("Failed to create {}: {e}", path.display()))
+                        .map_err(|e| format!("Failed to create {}: {e}", open_path.display()))
                 },
                 file_size,
                 progress_tx,
                 timestamps,
+                true,
             );
             (binary_tx, result_rx, Some(result_tx))
         }
@@ -156,6 +170,7 @@ pub(crate) async fn save_req_to_target(
                 file_size,
                 progress_tx,
                 timestamps,
+                false,
             );
             (binary_tx, result_rx, Some(result_tx))
         }
@@ -233,8 +248,43 @@ pub(crate) async fn save_req_to_target(
             }
         }
 
+        if let Some((part_path, final_path)) = &staged_path {
+            let mut rename_err = None;
+            for delay in [0u64, 50, 150, 300] {
+                if delay > 0 {
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                }
+                match tokio::fs::rename(part_path, final_path).await {
+                    Ok(()) => {
+                        rename_err = None;
+                        break;
+                    }
+                    Err(e) => {
+                        let retryable = matches!(
+                            e.kind(),
+                            std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::WouldBlock
+                        );
+                        rename_err = Some(format!("Failed to finalize {}: {e}", final_path.display()));
+                        if !retryable {
+                            break;
+                        }
+                    }
+                }
+            }
+            if let Some(err) = rename_err {
+                tracing::warn!("{err}");
+                break 'outcome (SaveResult::Failed, Some(err));
+            }
+        }
+
         (SaveResult::Success, None)
     };
+
+    if result != SaveResult::Success {
+        if let Some((part_path, _)) = staged_path {
+            let _ = tokio::fs::remove_file(&part_path).await;
+        }
+    }
 
     if let Some(app_result_tx) = app_result_tx {
         let _ = app_result_tx.send(match error {
@@ -254,14 +304,21 @@ fn spawn_file_writer(
     expected_size: u64,
     progress_tx: Option<mpsc::Sender<u64>>,
     timestamps: FileTimestamps,
+    strict_sync: bool,
 ) -> (mpsc::Sender<Bytes>, oneshot::Receiver<Result<(), String>>) {
     let (binary_tx, mut binary_rx) = mpsc::channel::<Bytes>(UPLOAD_CHANNEL_CAPACITY);
     let (internal_tx, internal_rx) = oneshot::channel::<Result<(), String>>();
 
     tokio::spawn(async move {
-        let result =
-            write_file_from_receiver(open, expected_size, &mut binary_rx, progress_tx, timestamps)
-                .await;
+        let result = write_file_from_receiver(
+            open,
+            expected_size,
+            &mut binary_rx,
+            progress_tx,
+            timestamps,
+            strict_sync,
+        )
+        .await;
         // Unblock the request handler if it is still sending chunks.
         binary_rx.close();
         let _ = internal_tx.send(result);
@@ -287,6 +344,7 @@ async fn write_file_from_receiver(
     rx: &mut mpsc::Receiver<Bytes>,
     progress_tx: Option<mpsc::Sender<u64>>,
     timestamps: FileTimestamps,
+    strict_sync: bool,
 ) -> Result<(), String> {
     use tokio::io::AsyncWriteExt;
 
@@ -327,7 +385,30 @@ async fn write_file_from_receiver(
     // Best-effort: a provider may back the descriptor by something that cannot
     // be truncated (e.g. a pipe), which must not fail the completed transfer.
     if let Err(e) = file.set_len(written).await {
+        if let Ok(meta) = file.metadata().await {
+            if meta.len() > written {
+                return Err(format!(
+                    "Failed to truncate file to {written} bytes (actual {}): {e}",
+                    meta.len()
+                ));
+            }
+        }
         tracing::warn!("Could not truncate file to {written} bytes: {e}");
+    }
+
+    if let Err(e) = file.sync_data().await {
+        let ignorable = !strict_sync
+            && matches!(
+                e.kind(),
+                std::io::ErrorKind::InvalidInput
+                    | std::io::ErrorKind::Unsupported
+                    | std::io::ErrorKind::PermissionDenied
+            );
+        if ignorable {
+            tracing::warn!("Could not sync file data: {e}");
+        } else {
+            return Err(format!("Failed to sync file: {e}"));
+        }
     }
 
     // The timestamps are applied last because the writes and the truncation
@@ -335,6 +416,7 @@ async fn write_file_from_receiver(
     //
     // Best-effort: the provider backing an Android file descriptor may not
     // support changing timestamps, which must not fail the completed transfer.
+    let std_file = file.into_std().await;
     if !timestamps.is_empty() {
         let mut times = std::fs::FileTimes::new();
         if let Some(modified) = timestamps.modified {
@@ -343,12 +425,21 @@ async fn write_file_from_receiver(
         if let Some(accessed) = timestamps.accessed {
             times = times.set_accessed(accessed);
         }
-        let file = file.into_std().await;
         // Also closes the file, off the async runtime like tokio::fs does.
-        let result = tokio::task::spawn_blocking(move || file.set_times(times)).await;
+        let result = tokio::task::spawn_blocking(move || {
+            let res = std_file.set_times(times);
+            drop(std_file);
+            res
+        })
+        .await;
         if let Ok(Err(e)) = result {
             tracing::warn!("Could not set file timestamps: {e}");
         }
+    } else {
+        let _ = tokio::task::spawn_blocking(move || {
+            drop(std_file);
+        })
+        .await;
     }
 
     Ok(())

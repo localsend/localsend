@@ -117,3 +117,15 @@ Future<int> openFileForWritingAndroid({required String uri}) async {
   }
   return fileDescriptor;
 }
+
+Future<bool> deleteDocumentAndroid({required String uri}) async {
+  try {
+    final deleted = await _methodChannel.invokeMethod<bool>('deleteDocument', {
+      'uri': uri,
+    });
+    return deleted ?? false;
+  } catch (e, st) {
+    _logger.warning('Could not delete SAF document: $uri', e, st);
+    return false;
+  }
+}
