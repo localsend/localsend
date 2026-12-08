@@ -179,8 +179,12 @@ impl LsHttpClientV2 {
         ip: &str,
         url: &str,
         body_json: String,
-        fallback_on_timeout: bool,
     ) -> Result<(Response, reqwest::Client, Option<IpAddr>), ClientError> {
+        let deadline = self
+            .config
+            .as_ref()
+            .and_then(|c| c.timeout)
+            .map(|t| tokio::time::Instant::now() + t);
         let (client, bound_addr) = self.client_for_host(ip);
         match client
             .post(url)
@@ -192,18 +196,28 @@ impl LsHttpClientV2 {
             Ok(res) => Ok((res, client, bound_addr)),
             Err(err) if bound_addr.is_some() => {
                 let is_timeout = err.is_timeout();
+                let is_connect = err.is_connect();
                 let err = ClientError::from(err);
-                if err.is_unreachable() && (fallback_on_timeout || !is_timeout) {
-                    let res = self
+                if err.is_unreachable() && (!is_timeout || is_connect) {
+                    let mut req = self
                         .client
                         .post(url)
                         .header("Content-Type", "application/json")
-                        .body(body_json)
-                        .send()
-                        .await?;
+                        .body(body_json);
+                    if let Some(deadline) = deadline {
+                        let remaining =
+                            deadline.saturating_duration_since(tokio::time::Instant::now());
+                        if remaining.is_zero() {
+                            return Err(err);
+                        }
+                        req = req.timeout(remaining);
+                    }
+                    let res = req.send().await?;
                     if let Some(addr) = bound_addr {
-                        if let Ok(mut guard) = self.bound_clients.lock() {
-                            guard.remove(&addr);
+                        if !is_timeout {
+                            if let Ok(mut guard) = self.bound_clients.lock() {
+                                guard.remove(&addr);
+                            }
                         }
                     }
                     Ok((res, self.client.clone(), None))
@@ -245,9 +259,7 @@ impl LsHttpClientV2 {
         .to_string();
 
         let body_json = serde_json::to_string(&payload)?;
-        let (res, _, _) = self
-            .post_json_with_fallback(ip, &url, body_json, false)
-            .await?;
+        let (res, _, _) = self.post_json_with_fallback(ip, &url, body_json).await?;
 
         if res.status() != StatusCode::OK {
             return res.into_error().await;
@@ -328,9 +340,8 @@ impl LsHttpClientV2 {
         // cancelled request alive.
         let response = async {
             let body_json = serde_json::to_string(&payload)?;
-            let (res, used_client, used_bound_addr) = self
-                .post_json_with_fallback(ip, &url, body_json, true)
-                .await?;
+            let (res, used_client, used_bound_addr) =
+                self.post_json_with_fallback(ip, &url, body_json).await?;
 
             if protocol == ProtocolType::Https {
                 super::verify_cert_from_res(&res, public_key)?;
@@ -1012,5 +1023,194 @@ mod tests {
             .is_none());
 
         server_task.abort();
+    }
+
+    fn test_tls_acceptor(cert_pem: &str, key_pem: &str) -> tokio_rustls::TlsAcceptor {
+        use rustls::pki_types::pem::PemObject;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+        use std::sync::Arc;
+
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let certs = vec![CertificateDer::from_pem_slice(cert_pem.as_bytes()).unwrap()];
+        let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes()).unwrap();
+        let mut cfg = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .unwrap();
+        cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+        tokio_rustls::TlsAcceptor::from(Arc::new(cfg))
+    }
+
+    fn sample_register_payload() -> RegisterDtoV2 {
+        RegisterDtoV2 {
+            alias: "Sender".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            fingerprint: "SENDER-FP".to_string(),
+            port: 53317,
+            protocol: ProtocolType::Https,
+            download: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn register_falls_back_to_unbound_after_bound_connect_timeout() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let _hint_guard = TEST_HINT_LOCK.lock().await;
+        let client_id = crypto::cert::generate_self_signed().unwrap();
+        let server_id = crypto::cert::generate_self_signed().unwrap();
+        let acceptor = test_tls_acceptor(&server_id.certificate_pem, &server_id.private_key_pem);
+        let expected_fp = server_id.fingerprint.clone();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_server = attempts.clone();
+
+        let server_task = tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let attempt = attempts_server.fetch_add(1, Ordering::SeqCst);
+                let acceptor = acceptor.clone();
+                let fp = expected_fp.clone();
+                tokio::spawn(async move {
+                    if attempt == 0 {
+                        let _held = stream;
+                        std::future::pending::<()>().await;
+                        return;
+                    }
+                    let Ok(mut tls) = acceptor.accept(stream).await else {
+                        return;
+                    };
+                    let mut buf = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    loop {
+                        let Ok(n) = tls.read(&mut tmp).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&tmp[..n]);
+                        let Some(header_end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
+                            continue;
+                        };
+                        let header = String::from_utf8_lossy(&buf[..header_end]);
+                        let content_len = header
+                            .lines()
+                            .find_map(|line| {
+                                let (k, v) = line.split_once(':')?;
+                                k.eq_ignore_ascii_case("content-length")
+                                    .then(|| v.trim().parse::<usize>().ok())
+                                    .flatten()
+                            })
+                            .unwrap_or(0);
+                        if buf.len() < header_end + 4 + content_len {
+                            continue;
+                        }
+                        let body = format!(
+                            "{{\"alias\":\"Peer\",\"version\":\"2.2\",\"fingerprint\":\"{fp}\",\"download\":false}}"
+                        );
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = tls.write_all(resp.as_bytes()).await;
+                        let _ = tls.flush().await;
+                        return;
+                    }
+                });
+            }
+        });
+
+        let mut client = LsHttpClientV2::try_new(
+            &client_id.private_key_pem,
+            &client_id.certificate_pem,
+            None,
+            Some(Duration::from_millis(800)),
+        )
+        .unwrap();
+        client.local_address_selector = loopback_local_addr;
+
+        let res = client
+            .register(
+                ProtocolType::Https,
+                "127.0.0.1",
+                port,
+                sample_register_payload(),
+            )
+            .await
+            .unwrap();
+
+        server_task.abort();
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(res.body.alias, "Peer");
+        assert_eq!(
+            res.cert_fingerprint.as_deref(),
+            Some(server_id.fingerprint.as_str())
+        );
+        assert!(client
+            .bound_clients
+            .lock()
+            .unwrap()
+            .contains_key(&IpAddr::V4(Ipv4Addr::LOCALHOST)));
+    }
+
+    #[tokio::test]
+    async fn register_timeout_fallback_stays_within_total_timeout() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+
+        let _hint_guard = TEST_HINT_LOCK.lock().await;
+        let client_id = crypto::cert::generate_self_signed().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_server = attempts.clone();
+
+        let server_task = tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                attempts_server.fetch_add(1, Ordering::SeqCst);
+                held.push(stream);
+            }
+        });
+
+        let total_timeout = Duration::from_millis(600);
+        let mut client = LsHttpClientV2::try_new(
+            &client_id.private_key_pem,
+            &client_id.certificate_pem,
+            None,
+            Some(total_timeout),
+        )
+        .unwrap();
+        client.local_address_selector = loopback_local_addr;
+
+        let started = Instant::now();
+        let result = client
+            .register(
+                ProtocolType::Https,
+                "127.0.0.1",
+                port,
+                sample_register_payload(),
+            )
+            .await;
+        let elapsed = started.elapsed();
+
+        server_task.abort();
+        assert!(result.is_err());
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert!(
+            elapsed < Duration::from_millis(1000),
+            "fallback exceeded total timeout budget: {elapsed:?}"
+        );
     }
 }

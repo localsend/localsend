@@ -31,12 +31,19 @@ pub(super) struct ClientBuildConfig {
 
 impl ClientBuildConfig {
     pub fn build(&self, local_address: Option<IpAddr>) -> Result<reqwest::Client, ClientError> {
+        let connect_timeout = match (local_address, self.timeout) {
+            (Some(_), Some(total)) => {
+                let half = (total / 2).max(Duration::from_millis(1));
+                Some(self.connect_timeout.map_or(half, |ct| ct.min(half)))
+            }
+            _ => self.connect_timeout,
+        };
         build_reqwest_client(
             &self.private_key,
             &self.cert,
             self.expected_fingerprint.clone(),
             self.timeout,
-            self.connect_timeout,
+            connect_timeout,
             local_address,
         )
     }

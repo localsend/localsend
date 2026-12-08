@@ -30,9 +30,19 @@ class StartSmartScan extends AsyncGlobalAction {
     final prevIps = ref.read(localIpProvider).localIps;
     await ref.redux(localIpProvider).dispatchAsync(FetchLocalIpAction());
     final currentIps = ref.read(localIpProvider).localIps;
-    final restartFlagged = localIpNotifier.consumeDiscoveryRestartNeeded();
-    final needsRestart = !const ListEquality<String>().equals(prevIps, currentIps) || restartFlagged;
-    if (needsRestart) {
+    if (!const ListEquality<String>().equals(prevIps, currentIps)) {
+      localIpNotifier.markDiscoveryRestartNeeded();
+    }
+
+    while (true) {
+      final pending = restartTracker.pending;
+      if (pending != null) {
+        await pending;
+        continue;
+      }
+      if (!localIpNotifier.consumeDiscoveryRestartNeeded()) {
+        break;
+      }
       final done = Completer<void>();
       restartTracker.pending = done.future;
       try {
@@ -52,10 +62,6 @@ class StartSmartScan extends AsyncGlobalAction {
           done.complete();
         }
       }
-    }
-
-    while (restartTracker.pending != null) {
-      await restartTracker.pending;
     }
 
     final latestIps = ref.read(localIpProvider).localIps;
