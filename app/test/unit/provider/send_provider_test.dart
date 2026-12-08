@@ -352,6 +352,214 @@ void main() {
       isEmpty,
     );
   });
+
+  test('completing initial task does not clobber active retry or finalize session while retry task is still running', () async {
+    final client = _HttpClient();
+    final task1Events = StreamController<HttpUploadEvent>();
+    final task2Events = StreamController<HttpUploadEvent>();
+    var nextTaskId = 1;
+
+    final ref = RefenaContainer(
+      overrides: [
+        persistenceProvider.overrideWithValue(MockPersistenceService()),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {
+            IsolateDiscoveryReportOutboundAction: null,
+            IsolateHttpUploadFilesAction: (state) {
+              final taskId = nextTaskId++;
+              final stream = taskId == 1 ? task1Events.stream : task2Events.stream;
+              return (
+                state,
+                IsolateHttpUploadActionResult(taskId: taskId, events: stream),
+              );
+            },
+          },
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+
+    final crossFiles = [
+      for (final name in ['Folder/a.txt', 'Folder/b.txt'])
+        CrossFile(
+          name: name,
+          fileType: FileType.text,
+          size: 5,
+          thumbnail: null,
+          asset: null,
+          path: null,
+          bytes: utf8.encode('hello'),
+          lastModified: null,
+          lastAccessed: null,
+        ),
+    ];
+
+    final sessionFuture = ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: crossFiles,
+          background: true,
+        );
+
+    await client.prepareUploadCalled.future;
+    final sessionId = ref.read(sendProvider).keys.single;
+    final fileIds = client.payload!.files.keys.toList();
+
+    client.prepareUploadResponse.complete(
+      PrepareUploadResult(
+        statusCode: 200,
+        response: PrepareUploadResponseDto(
+          sessionId: 'remote-session',
+          files: {
+            for (var i = 0; i < fileIds.length; i++) fileIds[i]: 'token-$i',
+          },
+        ),
+      ),
+    );
+    await pumpEventQueue();
+
+    // Task 1: file 0 fails (terminal in task 1), file 1 starts sending.
+    task1Events.add(HttpUploadFileStartedEvent(fileId: fileIds[0]));
+    task1Events.add(HttpUploadFileFailedEvent(fileId: fileIds[0], error: '[500] Internal Server Error'));
+    task1Events.add(HttpUploadFileStartedEvent(fileId: fileIds[1]));
+    await pumpEventQueue();
+
+    // Start retry task 2 for file 0 while task 1 is still active on file 1.
+    final retryFuture = ref
+        .notifier(sendProvider)
+        .sendFile(
+          sessionId: sessionId,
+          file: ref.read(sendProvider)[sessionId]!.files[fileIds[0]]!,
+          isRetry: true,
+        );
+    task2Events.add(HttpUploadFileStartedEvent(fileId: fileIds[0]));
+    await pumpEventQueue();
+
+    // Task 1 exits prematurely while retry task 2 is still running for file 0.
+    await task1Events.close();
+    await sessionFuture;
+
+    final transferNotifier = ref.read(fileTransferProvider);
+    expect(ref.read(sendProvider)[sessionId]?.status, SessionStatus.sending);
+    expect(transferNotifier.getStatus(sessionId: sessionId, fileId: fileIds[0]), FileStatus.sending);
+    expect(transferNotifier.getStatus(sessionId: sessionId, fileId: fileIds[1]), FileStatus.failed);
+    expect(ref.read(sendProvider)[sessionId]?.files[fileIds[1]]?.errorMessage, 'Upload did not complete');
+
+    // Now retry task 2 succeeds and closes; the session should finalize cleanly.
+    task2Events.add(HttpUploadFileProgressEvent(fileId: fileIds[0], progress: 1.0));
+    task2Events.add(HttpUploadFileFinishedEvent(fileId: fileIds[0]));
+    await task2Events.close();
+    await retryFuture;
+
+    expect(transferNotifier.getStatus(sessionId: sessionId, fileId: fileIds[0]), FileStatus.finished);
+    expect(transferNotifier.getStatus(sessionId: sessionId, fileId: fileIds[1]), FileStatus.failed);
+    expect(ref.read(sendProvider)[sessionId]?.status, SessionStatus.finishedWithErrors);
+  });
+
+  test('retry task finishing first waits for remaining initial task before finalizing session', () async {
+    final client = _HttpClient();
+    final task1Events = StreamController<HttpUploadEvent>();
+    final task2Events = StreamController<HttpUploadEvent>();
+    var nextTaskId = 1;
+
+    final ref = RefenaContainer(
+      overrides: [
+        persistenceProvider.overrideWithValue(MockPersistenceService()),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {
+            IsolateDiscoveryReportOutboundAction: null,
+            IsolateHttpUploadFilesAction: (state) {
+              final taskId = nextTaskId++;
+              final stream = taskId == 1 ? task1Events.stream : task2Events.stream;
+              return (
+                state,
+                IsolateHttpUploadActionResult(taskId: taskId, events: stream),
+              );
+            },
+          },
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+
+    final crossFiles = [
+      for (final name in ['Folder/a.txt', 'Folder/b.txt'])
+        CrossFile(
+          name: name,
+          fileType: FileType.text,
+          size: 5,
+          thumbnail: null,
+          asset: null,
+          path: null,
+          bytes: utf8.encode('hello'),
+          lastModified: null,
+          lastAccessed: null,
+        ),
+    ];
+
+    final sessionFuture = ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: crossFiles,
+          background: true,
+        );
+
+    await client.prepareUploadCalled.future;
+    final sessionId = ref.read(sendProvider).keys.single;
+    final fileIds = client.payload!.files.keys.toList();
+
+    client.prepareUploadResponse.complete(
+      PrepareUploadResult(
+        statusCode: 200,
+        response: PrepareUploadResponseDto(
+          sessionId: 'remote-session',
+          files: {
+            for (var i = 0; i < fileIds.length; i++) fileIds[i]: 'token-$i',
+          },
+        ),
+      ),
+    );
+    await pumpEventQueue();
+
+    task1Events.add(HttpUploadFileStartedEvent(fileId: fileIds[0]));
+    task1Events.add(HttpUploadFileFailedEvent(fileId: fileIds[0], error: '[500] Internal Server Error'));
+    task1Events.add(HttpUploadFileStartedEvent(fileId: fileIds[1]));
+    await pumpEventQueue();
+
+    final retryFuture = ref
+        .notifier(sendProvider)
+        .sendFile(
+          sessionId: sessionId,
+          file: ref.read(sendProvider)[sessionId]!.files[fileIds[0]]!,
+          isRetry: true,
+        );
+
+    // Retry finishes first while task 1 is still active on file 1.
+    task2Events.add(HttpUploadFileStartedEvent(fileId: fileIds[0]));
+    task2Events.add(HttpUploadFileFinishedEvent(fileId: fileIds[0]));
+    await task2Events.close();
+    await retryFuture;
+
+    expect(ref.read(sendProvider)[sessionId]?.status, SessionStatus.sending);
+    expect(ref.read(fileTransferProvider).getStatus(sessionId: sessionId, fileId: fileIds[0]), FileStatus.finished);
+
+    // Now task 1 completes file 1; background session removes itself only now.
+    task1Events.add(HttpUploadFileFinishedEvent(fileId: fileIds[1]));
+    await task1Events.close();
+    await sessionFuture;
+
+    expect(ref.read(sendProvider)[sessionId], isNull);
+  });
 }
 
 Device _createDevice({required String fingerprint}) {

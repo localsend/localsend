@@ -447,7 +447,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private data class ChildDocument(val uri: Uri, val mimeType: String?)
+    private data class ChildDocument(val uri: Uri, val mimeType: String?, val flags: Int)
 
     // A pure tree URI (content://…/tree/X) must be converted to its
     // document form before it can be used as a parent document.
@@ -479,6 +479,11 @@ class MainActivity : FlutterActivity() {
             if (existing != null) {
                 if (DocumentsContract.Document.MIME_TYPE_DIR == existing.mimeType) {
                     if (allowExisting) {
+                        val canCreate = (existing.flags and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE) != 0
+                        if (!canCreate) {
+                            result.error("DIR_NOT_WRITABLE", "Directory $directoryName is not writable", null)
+                            return
+                        }
                         result.success(existing.uri.toString())
                     } else {
                         result.error("ALREADY_EXISTS", "Directory $directoryName already exists", null)
@@ -520,7 +525,8 @@ class MainActivity : FlutterActivity() {
                 arrayOf(
                     DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                     DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_FLAGS
                 ),
                 null,
                 null,
@@ -532,10 +538,11 @@ class MainActivity : FlutterActivity() {
                     val documentId = cursor.getString(0)
                     val displayName = cursor.getString(1)
                     val mimeType = cursor.getString(2)
+                    val flags = if (cursor.columnCount > 3 && !cursor.isNull(3)) cursor.getInt(3) else 0
 
                     if (childName == displayName && documentId != null) {
                         val childUri = DocumentsContract.buildDocumentUriUsingTree(parentDocumentUri, documentId)
-                        return ChildDocument(uri = childUri, mimeType = mimeType)
+                        return ChildDocument(uri = childUri, mimeType = mimeType, flags = flags)
                     }
                 }
             }

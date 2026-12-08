@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_isolates/rust/frb_generated.dart';
 import 'package:localsend_isolates/src/task/server/file_saver.dart';
+import 'package:localsend_isolates/util/android_channel.dart';
 import 'package:localsend_isolates/util/content_uri_helper.dart';
 import 'package:path/path.dart' as p;
 
@@ -188,9 +189,11 @@ void main() {
     );
   });
 
-  test('SAF merges into existing directory using resolved document URI', () async {
+  test('SAF merges into existing directory using opaque document URIs', () async {
     const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADownload';
     final rootDocUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: treeUri, suffix: null);
+    const opaqueFolderUri = '$treeUri/document/opaque-doc-folder-1';
+    const opaqueSubUri = '$treeUri/document/opaque-doc-sub-2';
     final dirCalls = <(String documentUri, String directoryName, bool allowExisting)>[];
     final fileCalls = <(String parentUri, String fileName)>[];
     var nextFd = 100;
@@ -203,18 +206,19 @@ void main() {
           final directoryName = args['directoryName'] as String;
           final allowExisting = args['allowExisting'] as bool;
           dirCalls.add((documentUri, directoryName, allowExisting));
-          if (directoryName == 'Folder') {
-            return '$rootDocUri%2FFolder';
+          if (directoryName == 'Folder' && documentUri == rootDocUri) {
+            return opaqueFolderUri;
           }
-          if (directoryName == 'sub') {
-            return '$rootDocUri%2FFolder%2Fsub';
+          if (directoryName == 'sub' && documentUri == opaqueFolderUri) {
+            return opaqueSubUri;
           }
-          throw StateError('Unexpected directoryName: $directoryName');
+          throw StateError('Unexpected directoryName: $directoryName in $documentUri');
         case 'createFile':
           final parentUri = args['parentUri'] as String;
           final fileName = args['fileName'] as String;
           fileCalls.add((parentUri, fileName));
-          return {'uri': '$parentUri%2F$fileName', 'fd': nextFd++};
+          final id = nextFd++;
+          return {'uri': '$treeUri/document/opaque-file-$id', 'fd': id};
         default:
           throw UnsupportedError('Unexpected method ${call.method}');
       }
@@ -247,8 +251,8 @@ void main() {
 
     expect(targets[0].path, isNull);
     expect(targets[0].fileDescriptor, isNotNull);
-    expect(targets[0].displayPath, '$rootDocUri%2FFolder%2Fa.txt');
-    expect(targets[1].displayPath, '$rootDocUri%2FFolder%2Fsub%2Fb.txt');
+    expect(targets[0].displayPath, startsWith('$treeUri/document/opaque-file-'));
+    expect(targets[1].displayPath, startsWith('$treeUri/document/opaque-file-'));
     expect(
       dirCalls.where((call) => call.$2 == 'Folder').toList(),
       [(rootDocUri, 'Folder', true)],
@@ -256,15 +260,17 @@ void main() {
     expect(
       fileCalls,
       containsAll([
-        ('$rootDocUri%2FFolder', 'a.txt'),
-        ('$rootDocUri%2FFolder%2Fsub', 'b.txt'),
+        (opaqueFolderUri, 'a.txt'),
+        (opaqueSubUri, 'b.txt'),
       ]),
     );
   });
 
-  test('SAF auto-renames root folder cleanly when SAF returns collision or permission failure', () async {
+  test('SAF auto-renames root folder cleanly when SAF returns collision or DIR_NOT_WRITABLE', () async {
     const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADownload';
     final rootDocUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: treeUri, suffix: null);
+    const opaqueRenamedUri = '$treeUri/document/opaque-v1-3';
+    const opaqueRenamedSubUri = '$treeUri/document/opaque-v1-3-sub';
     final attemptedDirs = <String>[];
     final createdFiles = <(String parentUri, String fileName)>[];
     var nextFd = 200;
@@ -280,20 +286,21 @@ void main() {
             throw PlatformException(code: 'COLLISION_NOT_DIR', message: 'A file exists at v1.0');
           }
           if (directoryName == 'v1.0 (2)') {
-            throw PlatformException(code: 'PERMISSION_DENIED', message: 'Unwritable existing folder');
+            throw PlatformException(code: 'DIR_NOT_WRITABLE', message: 'Directory v1.0 (2) is not writable');
           }
-          if (directoryName == 'v1.0 (3)') {
-            return '$rootDocUri%2Fv1.0%20(3)';
+          if (directoryName == 'v1.0 (3)' && documentUri == rootDocUri) {
+            return opaqueRenamedUri;
           }
-          if (directoryName == 'sub' && documentUri == '$rootDocUri%2Fv1.0%20(3)') {
-            return '$rootDocUri%2Fv1.0%20(3)%2Fsub';
+          if (directoryName == 'sub' && documentUri == opaqueRenamedUri) {
+            return opaqueRenamedSubUri;
           }
           throw StateError('Unexpected dir call: $documentUri / $directoryName');
         case 'createFile':
           final parentUri = args['parentUri'] as String;
           final fileName = args['fileName'] as String;
           createdFiles.add((parentUri, fileName));
-          return {'uri': '$parentUri%2F$fileName', 'fd': nextFd++};
+          final id = nextFd++;
+          return {'uri': '$treeUri/document/opaque-created-$id', 'fd': id};
         default:
           throw UnsupportedError('Unexpected method ${call.method}');
       }
@@ -325,15 +332,194 @@ void main() {
     ]);
 
     expect(attemptedDirs, ['v1.0', 'v1.0 (2)', 'v1.0 (3)', 'sub']);
-    expect(targets[0].displayPath, '$rootDocUri%2Fv1.0%20(3)%2Fa.txt');
-    expect(targets[1].displayPath, '$rootDocUri%2Fv1.0%20(3)%2Fsub%2Fb.txt');
+    expect(targets[0].fileDescriptor, isNotNull);
+    expect(targets[1].fileDescriptor, isNotNull);
     expect(
       createdFiles,
       containsAll([
-        ('$rootDocUri%2Fv1.0%20(3)', 'a.txt'),
-        ('$rootDocUri%2Fv1.0%20(3)%2Fsub', 'b.txt'),
+        (opaqueRenamedUri, 'a.txt'),
+        (opaqueRenamedSubUri, 'b.txt'),
       ]),
     );
+  });
+
+  test('SAF fails immediately on parent-level PERMISSION_DENIED without retrying candidates', () async {
+    const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADownload';
+    final attemptedDirs = <String>[];
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
+      final args = Map<Object?, Object?>.from(call.arguments as Map);
+      if (call.method == 'createDirectory') {
+        attemptedDirs.add(args['directoryName'] as String);
+        throw PlatformException(code: 'PERMISSION_DENIED', message: 'Tree grant revoked');
+      }
+      throw UnsupportedError('Unexpected method ${call.method}');
+    });
+
+    final state = ReceiveDirectoryState(sessionFileNames: ['Folder/a.txt']);
+    await expectLater(
+      prepareFileSaveTarget(
+        destinationDirectory: treeUri,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/a.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+        androidSdkInt: 33,
+      ),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'PERMISSION_DENIED'),
+      ),
+    );
+    expect(attemptedDirs, ['Folder']);
+  });
+
+  test('SAF directory ownership allows nested reuse by owner and rejects different incoming root', () async {
+    const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADownload';
+    const opaqueRenamedUri = '$treeUri/document/opaque-owned-dir-2';
+    const opaqueSubUri = '$treeUri/document/opaque-owned-sub-2';
+    final createdDirectories = <String>{};
+    final resolvedDirectoryUris = <String, String>{};
+    final directoryOwners = <String, String>{};
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
+      final args = Map<Object?, Object?>.from(call.arguments as Map);
+      if (call.method == 'createDirectory') {
+        final documentUri = args['documentUri'] as String;
+        final directoryName = args['directoryName'] as String;
+        if (directoryName == 'Folder (2)') {
+          return opaqueRenamedUri;
+        }
+        if (directoryName == 'sub' && documentUri == opaqueRenamedUri) {
+          return opaqueSubUri;
+        }
+      }
+      throw UnsupportedError('Unexpected call ${call.method}: ${call.arguments}');
+    });
+
+    final uri1 = await createMissingDirectoriesAndroid(
+      parentUri: treeUri,
+      fileName: 'Folder (2)/sub/a.txt',
+      createdDirectories: createdDirectories,
+      resolvedDirectoryUris: resolvedDirectoryUris,
+      directoryOwners: directoryOwners,
+      rootOwner: 'Folder',
+      allowExistingRoot: false,
+    );
+    expect(uri1, opaqueSubUri);
+
+    // Same incoming owner can nest more paths through Folder (2) without re-creating.
+    final uri2 = await createMissingDirectoriesAndroid(
+      parentUri: treeUri,
+      fileName: 'Folder (2)/other.txt',
+      createdDirectories: createdDirectories,
+      resolvedDirectoryUris: resolvedDirectoryUris,
+      directoryOwners: directoryOwners,
+      rootOwner: 'Folder',
+    );
+    expect(uri2, opaqueRenamedUri);
+
+    // A different incoming root literally named "Folder (2)" treats it as occupied.
+    await expectLater(
+      createMissingDirectoriesAndroid(
+        parentUri: treeUri,
+        fileName: 'Folder (2)/b.txt',
+        createdDirectories: createdDirectories,
+        resolvedDirectoryUris: resolvedDirectoryUris,
+        directoryOwners: directoryOwners,
+        rootOwner: 'Folder (2)',
+      ),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'ALREADY_EXISTS'),
+      ),
+    );
+  });
+
+  test('scopes resolved roots by parent directory so gallery staging does not poison final destination', () async {
+    File(p.join(destination.path, 'Folder')).writeAsStringSync('blocking-final-destination');
+    final state = ReceiveDirectoryState(
+      sessionFileNames: ['Folder/photo.jpg', 'Folder/doc.txt'],
+    );
+
+    final stagedTarget = await prepareFileSaveTarget(
+      destinationDirectory: destination.path,
+      cacheDirectory: cacheDir.path,
+      fileName: 'Folder/photo.jpg',
+      saveToGallery: true,
+      createdDirectories: state.createdDirectories,
+      directoryState: state,
+    );
+    final finalTarget = await prepareFileSaveTarget(
+      destinationDirectory: destination.path,
+      cacheDirectory: cacheDir.path,
+      fileName: 'Folder/doc.txt',
+      saveToGallery: false,
+      createdDirectories: state.createdDirectories,
+      directoryState: state,
+    );
+
+    expect(stagedTarget.path, p.join(cacheDir.path, 'Folder', 'photo.jpg'));
+    expect(finalTarget.path, p.join(destination.path, 'Folder (2)', 'doc.txt'));
+    expect(state.resolvedRootFoldersFor(cacheDir.path)['Folder'], 'Folder');
+    expect(state.resolvedRootFoldersFor(destination.path)['Folder'], 'Folder (2)');
+  });
+
+  test('excludes other incoming root names from fallback candidates and preserves destination ownership', () async {
+    File(p.join(destination.path, 'Folder')).writeAsStringSync('blocking-folder');
+    final state = ReceiveDirectoryState(
+      sessionFileNames: ['Folder/a.txt', 'Folder (2)/b.txt'],
+    );
+
+    final folderTarget = await prepareFileSaveTarget(
+      destinationDirectory: destination.path,
+      cacheDirectory: cacheDir.path,
+      fileName: 'Folder/a.txt',
+      saveToGallery: false,
+      createdDirectories: state.createdDirectories,
+      directoryState: state,
+    );
+    final siblingTarget = await prepareFileSaveTarget(
+      destinationDirectory: destination.path,
+      cacheDirectory: cacheDir.path,
+      fileName: 'Folder (2)/b.txt',
+      saveToGallery: false,
+      createdDirectories: state.createdDirectories,
+      directoryState: state,
+    );
+
+    expect(folderTarget.path, p.join(destination.path, 'Folder (3)', 'a.txt'));
+    expect(siblingTarget.path, p.join(destination.path, 'Folder (2)', 'b.txt'));
+  });
+
+  test('synchronous root resolution failure does not cache a stale rejected future', () async {
+    final blocker = File(p.join(tempDir.path, 'blocked_parent'))..writeAsStringSync('file');
+    final destPath = p.join(blocker.path, 'downloads');
+    final state = ReceiveDirectoryState(sessionFileNames: ['Folder/a.txt']);
+
+    await expectLater(
+      prepareFileSaveTarget(
+        destinationDirectory: destPath,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/a.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+
+    blocker.deleteSync();
+    Directory(destPath).createSync(recursive: true);
+
+    final recoveredTarget = await prepareFileSaveTarget(
+      destinationDirectory: destPath,
+      cacheDirectory: cacheDir.path,
+      fileName: 'Folder/a.txt',
+      saveToGallery: false,
+      createdDirectories: state.createdDirectories,
+      directoryState: state,
+    );
+    expect(recoveredTarget.path, p.join(destPath, 'Folder', 'a.txt'));
   });
 }
 

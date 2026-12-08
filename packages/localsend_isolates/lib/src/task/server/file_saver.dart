@@ -14,68 +14,110 @@ final _logger = Logger('FileSaver');
 const _maxCollisionAttempts = 1000;
 int _probeCounter = 0;
 
-/// Session-scoped directory and collision resolution state shared across all
-/// files of a receive session so files belonging to the same incoming folder
-/// land consistently under the same resolved root directory.
-class ReceiveDirectoryState {
-  final List<List<String>> _sessionPaths;
-  final Set<String> createdDirectories;
-
+class _DirectoryScopeState {
   /// Maps an incoming sanitized top-level folder name to the resolved
-  /// top-level folder name for this session (e.g. `Folder` -> `Folder (2)`).
+  /// top-level folder name for this parent destination (e.g. `Folder` -> `Folder (2)`).
   final Map<String, String> resolvedRootFolders = {};
 
+  /// Maps a selected destination root folder name to the incoming root folder
+  /// name that claimed it, preventing cross-root collisions.
+  final Map<String, String> destinationRootOwners = {};
+
   /// Synchronizes concurrent uploads resolving the same incoming root folder.
-  final Map<String, Future<String>> _inFlightRootResolutions = {};
+  final Map<String, Future<String>> inFlightRootResolutions = {};
+
+  /// Tracks created relative SAF/filesystem directory paths for this destination.
+  final Set<String> createdDirectories = {};
 
   /// Maps a SAF relative directory path to its resolved Android document URI.
   final Map<String, String> resolvedSafDirectoryUris = {};
 
   /// Synchronizes concurrent SAF directory creation per relative directory path.
-  final Map<String, Future<String>> _inFlightSafDirectories = {};
+  final Map<String, Future<String>> inFlightSafDirectories = {};
+
+  /// Maps a SAF root directory name to the incoming root folder that owns it.
+  final Map<String, String> safDirectoryOwners = {};
+}
+
+/// Session-scoped directory and collision resolution state shared across all
+/// files of a receive session so files belonging to the same incoming folder
+/// land consistently under the same resolved root directory per destination.
+class ReceiveDirectoryState {
+  final Map<String, List<List<String>>> _sessionPrefixesByRoot = {};
+  final Set<String> _sessionRootFolders = {};
+  final Map<String, _DirectoryScopeState> _scopes = {};
+  final Set<String> createdDirectories;
 
   ReceiveDirectoryState({
     Iterable<String> sessionFileNames = const [],
     Set<String>? createdDirectories,
-  }) : _sessionPaths = _collectSafeSessionPaths(sessionFileNames),
-       createdDirectories = createdDirectories ?? {};
+  }) : createdDirectories = createdDirectories ?? {} {
+    _indexSessionPaths(sessionFileNames);
+  }
 
-  static List<List<String>> _collectSafeSessionPaths(Iterable<String> names) {
-    final result = <List<String>>[];
+  void _indexSessionPaths(Iterable<String> names) {
+    final seenKeysByRoot = <String, Set<String>>{};
     for (final name in names) {
+      final List<String> components;
       try {
-        result.add(sanitizeRelativeName(name));
+        components = sanitizeRelativeName(name);
       } catch (_) {
         // Traversal or invalid paths are rejected individually during target prep.
+        continue;
+      }
+      if (components.length <= 1) {
+        continue;
+      }
+
+      final topFolder = components.first;
+      _sessionRootFolders.add(topFolder);
+      final prefixes = _sessionPrefixesByRoot.putIfAbsent(topFolder, () => []);
+      final seenKeys = seenKeysByRoot.putIfAbsent(topFolder, () => {});
+      for (int len = 1; len < components.length; len++) {
+        final prefix = components.sublist(0, len);
+        if (seenKeys.add(prefix.join('/'))) {
+          prefixes.add(prefix);
+        }
       }
     }
-    return result;
+
+    for (final prefixes in _sessionPrefixesByRoot.values) {
+      prefixes.sort((a, b) => a.length.compareTo(b.length));
+    }
+  }
+
+  _DirectoryScopeState _scopeFor(String parentDirectory) {
+    final key = parentDirectory.startsWith('content://') ? parentDirectory : p.normalize(parentDirectory);
+    return _scopes.putIfAbsent(key, _DirectoryScopeState.new);
+  }
+
+  /// Returns an unmodifiable view of cached incoming-root -> destination-root
+  /// mappings resolved for [parentDirectory].
+  Map<String, String> resolvedRootFoldersFor(String parentDirectory) {
+    return Map.unmodifiable(_scopeFor(parentDirectory).resolvedRootFolders);
   }
 
   /// Returns all unique directory prefix chains under [topFolder] required by
   /// [sessionFileNames] plus [extraComponents], sorted shallowest-first.
   List<List<String>> directoryPrefixesForRoot(String topFolder, List<String> extraComponents) {
-    final seen = <String>{};
-    final result = <List<String>>[];
-
-    void addPrefixes(List<String> components) {
-      if (components.length <= 1 || components.first != topFolder) {
-        return;
-      }
-      for (int len = 1; len < components.length; len++) {
-        final prefix = components.sublist(0, len);
-        final key = prefix.join('/');
-        if (seen.add(key)) {
-          result.add(prefix);
-        }
-      }
+    final indexed = _sessionPrefixesByRoot[topFolder];
+    if (extraComponents.length <= 1 || extraComponents.first != topFolder) {
+      return indexed ?? const [];
     }
 
-    for (final pathParts in _sessionPaths) {
-      addPrefixes(pathParts);
+    final result = indexed == null ? <List<String>>[] : List<List<String>>.from(indexed);
+    final seen = {for (final prefix in result) prefix.join('/')};
+    var added = false;
+    for (int len = 1; len < extraComponents.length; len++) {
+      final prefix = extraComponents.sublist(0, len);
+      if (seen.add(prefix.join('/'))) {
+        result.add(prefix);
+        added = true;
+      }
     }
-    addPrefixes(extraComponents);
-    result.sort((a, b) => a.length.compareTo(b.length));
+    if (added) {
+      result.sort((a, b) => a.length.compareTo(b.length));
+    }
     return result;
   }
 }
@@ -334,6 +376,7 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
 }) async {
   final components = sanitizeRelativeName(fileName);
   final effectiveState = directoryState ?? ReceiveDirectoryState(createdDirectories: createdDirectories);
+  final scope = effectiveState._scopeFor(parentDirectory);
 
   if (parentDirectory.startsWith('content://')) {
     if (components.length > 1) {
@@ -347,9 +390,11 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
       final documentUri = await android_channel.createMissingDirectoriesAndroid(
         parentUri: parentDirectory,
         fileName: effectiveFileName,
-        createdDirectories: effectiveState.createdDirectories,
-        resolvedDirectoryUris: effectiveState.resolvedSafDirectoryUris,
-        inFlightDirectories: effectiveState._inFlightSafDirectories,
+        createdDirectories: scope.createdDirectories,
+        resolvedDirectoryUris: scope.resolvedSafDirectoryUris,
+        inFlightDirectories: scope.inFlightSafDirectories,
+        directoryOwners: scope.safDirectoryOwners,
+        rootOwner: components.first,
       );
       final destinationUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: effectiveFileName);
       return (destinationUri, documentUri, effectiveComponents.last);
@@ -400,30 +445,76 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   return (destinationPath, null, p.basename(destinationPath));
 }
 
+Future<String> _resolveRootFolder({
+  required String parentDirectory,
+  required List<String> components,
+  required ReceiveDirectoryState state,
+  required Future<String> Function(_DirectoryScopeState scope, String topFolder, List<List<String>> allPrefixes) resolveCandidate,
+}) {
+  final scope = state._scopeFor(parentDirectory);
+  final topFolder = components.first;
+  final cached = scope.resolvedRootFolders[topFolder];
+  if (cached != null) {
+    return Future.value(cached);
+  }
+
+  final existingInFlight = scope.inFlightRootResolutions[topFolder];
+  if (existingInFlight != null) {
+    return existingInFlight;
+  }
+
+  final allPrefixes = state.directoryPrefixesForRoot(topFolder, components);
+  final resolutionFuture = resolveCandidate(scope, topFolder, allPrefixes);
+  scope.inFlightRootResolutions[topFolder] = resolutionFuture;
+  unawaited(
+    resolutionFuture.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(scope.inFlightRootResolutions[topFolder], resolutionFuture)) {
+        unawaited(scope.inFlightRootResolutions.remove(topFolder));
+      }
+    }),
+  );
+  return resolutionFuture;
+}
+
+bool _isCandidateOwnedByOtherRoot(
+  _DirectoryScopeState scope,
+  ReceiveDirectoryState state,
+  String topFolder,
+  String candidate, {
+  required bool isFallback,
+}) {
+  final destOwner = scope.destinationRootOwners[candidate];
+  if (destOwner != null && destOwner != topFolder) {
+    return true;
+  }
+  final safOwner = scope.safDirectoryOwners[candidate];
+  if (safOwner != null && safOwner != topFolder) {
+    return true;
+  }
+  if (isFallback && candidate != topFolder && state._sessionRootFolders.contains(candidate)) {
+    return true;
+  }
+  return false;
+}
+
 Future<String> _resolveFilesystemRootFolder({
   required String parentDirectory,
   required List<String> components,
   required ReceiveDirectoryState state,
-}) async {
-  final topFolder = components.first;
-  final cached = state.resolvedRootFolders[topFolder];
-  if (cached != null) {
-    return cached;
-  }
-
-  return state._inFlightRootResolutions.putIfAbsent(topFolder, () async {
-    try {
-      final existingCached = state.resolvedRootFolders[topFolder];
-      if (existingCached != null) {
-        return existingCached;
-      }
-
+}) {
+  return _resolveRootFolder(
+    parentDirectory: parentDirectory,
+    components: components,
+    state: state,
+    resolveCandidate: (scope, topFolder, allPrefixes) async {
       Directory(parentDirectory).createSync(recursive: true);
-      final allPrefixes = state.directoryPrefixesForRoot(topFolder, components);
 
       for (int counter = 1; counter <= _maxCollisionAttempts; counter++) {
         final candidate = counter == 1 ? topFolder : topFolder.withFolderCount(counter);
         if (counter > 1 && candidate == topFolder) {
+          continue;
+        }
+        if (_isCandidateOwnedByOtherRoot(scope, state, topFolder, candidate, isFallback: counter > 1)) {
           continue;
         }
 
@@ -437,17 +528,26 @@ Future<String> _resolveFilesystemRootFolder({
           if (rootType != FileSystemEntityType.notFound) {
             continue;
           }
-          Directory(candidateRoot).createSync(recursive: true);
-          _createSubdirectoriesForCandidate(parentDirectory, candidate, allPrefixes);
-          state.resolvedRootFolders[topFolder] = candidate;
-          return candidate;
+          try {
+            Directory(candidateRoot).createSync();
+            _createSubdirectoriesForCandidate(parentDirectory, candidate, allPrefixes);
+            scope.resolvedRootFolders[topFolder] = candidate;
+            scope.destinationRootOwners[candidate] = topFolder;
+            return candidate;
+          } on FileSystemException {
+            if (!_isDirectoryWritable(parentDirectory)) {
+              rethrow;
+            }
+            continue;
+          }
         }
 
         if (rootType == FileSystemEntityType.notFound) {
           try {
-            Directory(candidateRoot).createSync(recursive: true);
+            Directory(candidateRoot).createSync();
             _createSubdirectoriesForCandidate(parentDirectory, candidate, allPrefixes);
-            state.resolvedRootFolders[topFolder] = candidate;
+            scope.resolvedRootFolders[topFolder] = candidate;
+            scope.destinationRootOwners[candidate] = topFolder;
             return candidate;
           } on FileSystemException {
             if (!_isDirectoryWritable(parentDirectory)) {
@@ -465,19 +565,21 @@ Future<String> _resolveFilesystemRootFolder({
         if (await _canMergeIntoDirectory(parentDirectory, candidate, allPrefixes)) {
           try {
             _createSubdirectoriesForCandidate(parentDirectory, candidate, allPrefixes);
-            state.resolvedRootFolders[topFolder] = candidate;
+            scope.resolvedRootFolders[topFolder] = candidate;
+            scope.destinationRootOwners[candidate] = topFolder;
             return candidate;
           } on FileSystemException {
+            if (!_isDirectoryWritable(parentDirectory)) {
+              rethrow;
+            }
             continue;
           }
         }
       }
 
       throw FileSystemException('Could not resolve destination directory for folder', topFolder);
-    } finally {
-      unawaited(state._inFlightRootResolutions.remove(topFolder));
-    }
-  });
+    },
+  );
 }
 
 Future<bool> _canMergeIntoDirectory(
@@ -527,25 +629,18 @@ Future<String> _resolveSafRootFolder({
   required String parentDirectory,
   required List<String> components,
   required ReceiveDirectoryState state,
-}) async {
-  final topFolder = components.first;
-  final cached = state.resolvedRootFolders[topFolder];
-  if (cached != null) {
-    return cached;
-  }
-
-  return state._inFlightRootResolutions.putIfAbsent(topFolder, () async {
-    try {
-      final existingCached = state.resolvedRootFolders[topFolder];
-      if (existingCached != null) {
-        return existingCached;
-      }
-
-      final allPrefixes = state.directoryPrefixesForRoot(topFolder, components);
-
+}) {
+  return _resolveRootFolder(
+    parentDirectory: parentDirectory,
+    components: components,
+    state: state,
+    resolveCandidate: (scope, topFolder, allPrefixes) async {
       for (int counter = 1; counter <= _maxCollisionAttempts; counter++) {
         final candidate = counter == 1 ? topFolder : topFolder.withFolderCount(counter);
         if (counter > 1 && candidate == topFolder) {
+          continue;
+        }
+        if (_isCandidateOwnedByOtherRoot(scope, state, topFolder, candidate, isFallback: counter > 1)) {
           continue;
         }
 
@@ -555,17 +650,20 @@ Future<String> _resolveSafRootFolder({
             await android_channel.createMissingDirectoriesAndroid(
               parentUri: parentDirectory,
               fileName: '$candidatePrefix/_',
-              createdDirectories: state.createdDirectories,
-              resolvedDirectoryUris: state.resolvedSafDirectoryUris,
-              inFlightDirectories: state._inFlightSafDirectories,
+              createdDirectories: scope.createdDirectories,
+              resolvedDirectoryUris: scope.resolvedSafDirectoryUris,
+              inFlightDirectories: scope.inFlightSafDirectories,
+              directoryOwners: scope.safDirectoryOwners,
+              rootOwner: topFolder,
               allowExistingRoot: counter == 1,
             );
           }
-          state.resolvedRootFolders[topFolder] = candidate;
+          scope.resolvedRootFolders[topFolder] = candidate;
+          scope.destinationRootOwners[candidate] = topFolder;
           return candidate;
         } on PlatformException catch (e) {
-          _clearSafCacheForRoot(state, candidate);
-          if (_isSafCollisionOrPermissionError(e) && counter < _maxCollisionAttempts) {
+          _clearSafCacheForRoot(scope, candidate, topFolder);
+          if (_isSafRetryableCollisionError(e) && counter < _maxCollisionAttempts) {
             _logger.info('SAF folder collision/error for "$candidate" (${e.code}), trying next name');
             continue;
           }
@@ -574,19 +672,22 @@ Future<String> _resolveSafRootFolder({
       }
 
       throw StateError('Could not resolve SAF destination directory for $topFolder');
-    } finally {
-      unawaited(state._inFlightRootResolutions.remove(topFolder));
-    }
-  });
+    },
+  );
 }
 
-void _clearSafCacheForRoot(ReceiveDirectoryState state, String rootName) {
-  state.createdDirectories.removeWhere((dir) => dir == rootName || dir.startsWith('$rootName/'));
-  state.resolvedSafDirectoryUris.removeWhere((dir, _) => dir == rootName || dir.startsWith('$rootName/'));
+void _clearSafCacheForRoot(_DirectoryScopeState scope, String candidateRoot, String incomingRoot) {
+  final owner = scope.safDirectoryOwners[candidateRoot];
+  if (owner != null && owner != incomingRoot) {
+    return;
+  }
+  scope.createdDirectories.removeWhere((dir) => dir == candidateRoot || dir.startsWith('$candidateRoot/'));
+  scope.resolvedSafDirectoryUris.removeWhere((dir, _) => dir == candidateRoot || dir.startsWith('$candidateRoot/'));
+  scope.safDirectoryOwners.remove(candidateRoot);
 }
 
-bool _isSafCollisionOrPermissionError(PlatformException e) {
-  return const {'ALREADY_EXISTS', 'COLLISION_NOT_DIR', 'PERMISSION_DENIED', 'CREATE_FAILED'}.contains(e.code);
+bool _isSafRetryableCollisionError(PlatformException e) {
+  return const {'ALREADY_EXISTS', 'COLLISION_NOT_DIR', 'DIR_NOT_WRITABLE'}.contains(e.code);
 }
 
 final _sdCardPathRegex = RegExp(r'^/storage/([A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})/(.*)$');

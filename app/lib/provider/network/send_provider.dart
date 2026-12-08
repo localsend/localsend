@@ -59,6 +59,15 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   /// Session ID -> Cancel token
   final _prepareUploadCancelTokens = <String, rust_cancel.RsCancellationToken>{};
 
+  /// Tracks the latest upload task ID dispatched per file so stale events or
+  /// EOF fallbacks from an older task do not overwrite a newer retry attempt.
+  final _latestFileTaskIds = <String, Map<String, int>>{};
+
+  bool _isLatestFileTask(String sessionId, String fileId, int taskId) {
+    final latestTaskId = _latestFileTaskIds[sessionId]?[fileId];
+    return latestTaskId == null || latestTaskId == taskId;
+  }
+
   @override
   Map<String, SendSessionState> init() {
     return {};
@@ -566,9 +575,13 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     if (sessionState == null) {
       return;
     }
+    if (sessionState.sendingTasks?.isNotEmpty == true) {
+      return;
+    }
 
     // The transfer is over, the process no longer needs to be kept alive for it.
     TransferNotification.stop(sessionId);
+    _latestFileTaskIds.remove(sessionId);
 
     if (state[sessionId]!.status != SessionStatus.sending) {
       _logger.info('Transfer was canceled.');
@@ -633,14 +646,19 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       );
     }
 
-    await _sendFiles(
-      sessionId: sessionId,
-      files: [file],
-    );
-
-    if (isRetry) {
-      if (state[sessionId] != null && ref.read(fileTransferProvider).getStatuses(sessionId).isFinishedOrError) {
-        _finish(sessionId: sessionId);
+    try {
+      await _sendFiles(
+        sessionId: sessionId,
+        files: [file],
+      );
+    } finally {
+      if (isRetry) {
+        final sessionState = state[sessionId];
+        if (sessionState != null &&
+            (sessionState.sendingTasks?.isEmpty ?? true) &&
+            ref.read(fileTransferProvider).getStatuses(sessionId).isFinishedOrError) {
+          _finish(sessionId: sessionId);
+        }
       }
     }
   }
@@ -683,6 +701,11 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             device: sessionState.target,
           ),
         );
+    final taskId = taskResult.taskId;
+    final sessionFileTasks = _latestFileTaskIds.putIfAbsent(sessionId, () => {});
+    for (final file in uploadFiles) {
+      sessionFileTasks[file.fileId] = taskId;
+    }
 
     state = state.updateSession(
       sessionId: sessionId,
@@ -690,14 +713,21 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         sendingTasks: [
           ...?s.sendingTasks,
           SendingTask(
-            taskId: taskResult.taskId,
+            taskId: taskId,
           ),
         ],
       ),
     );
 
+    final terminalFileIds = <String>{};
     try {
       await for (final event in taskResult.events) {
+        if (!_isLatestFileTask(sessionId, event.fileId, taskId)) {
+          if (event is HttpUploadFileFinishedEvent || event is HttpUploadFileFailedEvent) {
+            terminalFileIds.add(event.fileId);
+          }
+          continue;
+        }
         switch (event) {
           case HttpUploadFileStartedEvent():
             _logger.info('Sending ${state[sessionId]?.files[event.fileId]?.file.fileName}');
@@ -712,6 +742,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                 );
             _updateForegroundServiceProgress(sessionId);
           case HttpUploadFileFinishedEvent():
+            terminalFileIds.add(event.fileId);
             // set progress to 100% when successfully finished
             ref
                 .notifier(fileTransferProvider)
@@ -723,6 +754,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             _updateForegroundServiceProgress(sessionId);
             ref.notifier(fileTransferProvider).setStatus(sessionId: sessionId, fileId: event.fileId, status: FileStatus.finished);
           case HttpUploadFileFailedEvent():
+            terminalFileIds.add(event.fileId);
             _logger.warning('Error while sending file ${state[sessionId]?.files[event.fileId]?.file.fileName}: ${event.error}');
             ref.notifier(fileTransferProvider).setStatus(sessionId: sessionId, fileId: event.fileId, status: FileStatus.failed);
             state = state.updateSession(
@@ -732,17 +764,23 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         }
       }
       if (state[sessionId]?.status == SessionStatus.sending) {
-        _markRemainingFilesFailed(sessionId, uploadFiles, 'Upload did not complete');
+        final remainingFiles = uploadFiles
+            .where((file) => !terminalFileIds.contains(file.fileId) && _isLatestFileTask(sessionId, file.fileId, taskId))
+            .toList();
+        _markRemainingFilesFailed(sessionId, remainingFiles, 'Upload did not complete');
       }
     } catch (e, st) {
       // the whole task failed, mark all files of this task that did not finish as failed
       _logger.warning('Error while sending files', e, st);
-      _markRemainingFilesFailed(sessionId, uploadFiles, e.humanErrorMessage);
+      final remainingFiles = uploadFiles
+          .where((file) => !terminalFileIds.contains(file.fileId) && _isLatestFileTask(sessionId, file.fileId, taskId))
+          .toList();
+      _markRemainingFilesFailed(sessionId, remainingFiles, e.humanErrorMessage);
     } finally {
       state = state.updateSession(
         sessionId: sessionId,
         state: (s) => s?.copyWith(
-          sendingTasks: s.sendingTasks?.where((task) => task.taskId != taskResult.taskId).toList(),
+          sendingTasks: s.sendingTasks?.where((task) => task.taskId != taskId).toList(),
         ),
       );
     }
@@ -855,6 +893,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     TransferNotification.stop(sessionId);
     _hashCancelTokens.remove(sessionId)?.cancel();
     _prepareUploadCancelTokens.remove(sessionId)?.cancel();
+    _latestFileTaskIds.remove(sessionId);
     state = state.removeSession(ref, sessionId);
     if (sessionState.status == SessionStatus.finished && ref.read(settingsProvider).sendMode == SendMode.single) {
       // clear selected files
@@ -874,6 +913,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       cancelToken.cancel();
     }
     _prepareUploadCancelTokens.clear();
+    _latestFileTaskIds.clear();
     state = {};
     ref.notifier(fileTransferProvider).removeAllSessions();
   }
