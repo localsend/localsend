@@ -9,6 +9,12 @@ import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
+class _PendingDiscoveryRestart {
+  Future<void>? pending;
+}
+
+final _pendingDiscoveryRestartProvider = Provider((ref) => _PendingDiscoveryRestart());
+
 /// Discovers devices in stages, cheapest first: multicast announcement and
 /// favorite probes right away, http-based discovery on the subnets only when
 /// nothing was confirmed within 1 second.
@@ -19,19 +25,43 @@ class StartSmartScan extends AsyncGlobalAction {
 
   @override
   Future<void> reduce() async {
+    final restartTracker = ref.read(_pendingDiscoveryRestartProvider);
+    final localIpNotifier = ref.notifier(localIpProvider);
     final prevIps = ref.read(localIpProvider).localIps;
     await ref.redux(localIpProvider).dispatchAsync(FetchLocalIpAction());
     final currentIps = ref.read(localIpProvider).localIps;
-    if (!const ListEquality<String>().equals(prevIps, currentIps)) {
-      final restartDone = ref.redux(parentIsolateProvider).dispatchTakeResult(IsolateDiscoveryRestartAction()).drain<void>();
-      await Future.wait<void>([
-        restartDone,
-        ref.notifier(serverProvider).ensureRunning(),
-      ]);
+    final restartFlagged = localIpNotifier.consumeDiscoveryRestartNeeded();
+    final needsRestart = !const ListEquality<String>().equals(prevIps, currentIps) || restartFlagged;
+    if (needsRestart) {
+      final done = Completer<void>();
+      restartTracker.pending = done.future;
+      try {
+        final restartDone = ref.redux(parentIsolateProvider).dispatchTakeResult(IsolateDiscoveryRestartAction()).drain<void>();
+        await Future.wait<void>([
+          restartDone,
+          ref.notifier(serverProvider).ensureRunning(),
+        ]);
+      } catch (_) {
+        localIpNotifier.markDiscoveryRestartNeeded();
+        rethrow;
+      } finally {
+        if (identical(restartTracker.pending, done.future)) {
+          restartTracker.pending = null;
+        }
+        if (!done.isCompleted) {
+          done.complete();
+        }
+      }
     }
+
+    while (restartTracker.pending != null) {
+      await restartTracker.pending;
+    }
+
+    final latestIps = ref.read(localIpProvider).localIps;
     final favorites = ref.read(favoritesProvider);
     final settings = ref.read(settingsProvider);
-    final networkInterfaces = currentIps.take(maxInterfaces).toList();
+    final networkInterfaces = latestIps.take(maxInterfaces).toList();
 
     await ref
         .redux(nearbyDevicesProvider)

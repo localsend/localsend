@@ -23,8 +23,19 @@ StreamSubscription? _subscription;
 
 class LocalIpService extends ReduxNotifier<NetworkState> {
   final SettingsService _settingsService;
+  bool _discoveryRestartNeeded = false;
 
   LocalIpService(this._settingsService);
+
+  void markDiscoveryRestartNeeded() {
+    _discoveryRestartNeeded = true;
+  }
+
+  bool consumeDiscoveryRestartNeeded() {
+    final needed = _discoveryRestartNeeded;
+    _discoveryRestartNeeded = false;
+    return needed;
+  }
 
   @override
   NetworkState init() {
@@ -69,11 +80,15 @@ class InitLocalIpAction extends ReduxAction<LocalIpService, NetworkState> {
 class FetchLocalIpAction extends AsyncReduxAction<LocalIpService, NetworkState> {
   @override
   Future<NetworkState> reduce() async {
+    final nextIps = await _getIp(
+      whitelist: notifier._settingsService.state.networkWhitelist,
+      blacklist: notifier._settingsService.state.networkBlacklist,
+    );
+    if (state.initialized && !const ListEquality<String>().equals(state.localIps, nextIps)) {
+      notifier.markDiscoveryRestartNeeded();
+    }
     return NetworkState(
-      localIps: await _getIp(
-        whitelist: notifier._settingsService.state.networkWhitelist,
-        blacklist: notifier._settingsService.state.networkBlacklist,
-      ),
+      localIps: nextIps,
       initialized: true,
     );
   }

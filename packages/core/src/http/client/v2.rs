@@ -16,7 +16,7 @@ use std::sync::{LazyLock, Mutex};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
-const SESSION_CLIENT_CACHE_CAP: usize = 64;
+const SESSION_CLIENT_CACHE_CAP: usize = 256;
 
 static SESSION_TRANSPORT_HINTS: LazyLock<Mutex<LruCache<String, Option<IpAddr>>>> =
     LazyLock::new(|| {
@@ -60,27 +60,6 @@ impl LsHttpClientV2 {
         Ok(Self {
             client,
             config: Some(config),
-            bound_clients: Mutex::new(HashMap::new()),
-            session_clients: Mutex::new(LruCache::new(
-                NonZeroUsize::new(SESSION_CLIENT_CACHE_CAP).unwrap(),
-            )),
-            local_address_selector: select_local_address_for_host,
-        })
-    }
-
-    pub fn try_new_with_local_address(
-        private_key: &str,
-        cert: &str,
-        expected_fingerprint: Option<String>,
-        timeout: Option<std::time::Duration>,
-        local_address: Option<IpAddr>,
-    ) -> Result<Self, ClientError> {
-        let config =
-            super::make_client_build_config(private_key, cert, expected_fingerprint, timeout);
-        let client = config.build(local_address)?;
-        Ok(Self {
-            client,
-            config: None,
             bound_clients: Mutex::new(HashMap::new()),
             session_clients: Mutex::new(LruCache::new(
                 NonZeroUsize::new(SESSION_CLIENT_CACHE_CAP).unwrap(),
@@ -163,19 +142,34 @@ impl LsHttpClientV2 {
         }
     }
 
+    fn forget_session(&self, session_id: &str) {
+        if let Ok(mut guard) = self.session_clients.lock() {
+            guard.pop(session_id);
+        }
+        if let Ok(mut guard) = SESSION_TRANSPORT_HINTS.lock() {
+            guard.pop(session_id);
+        }
+    }
+
     fn client_for_session(&self, session_id: &str, host: &str) -> reqwest::Client {
         if let Ok(mut guard) = self.session_clients.lock() {
             if let Some(client) = guard.get(session_id) {
                 return client.clone();
             }
         }
-        if let Ok(mut guard) = SESSION_TRANSPORT_HINTS.lock() {
-            if let Some(&hint) = guard.get(session_id) {
-                return match hint {
-                    Some(local_addr) => self.client_for_local_address(local_addr).0,
-                    None => self.client.clone(),
-                };
+        let shared_hint = SESSION_TRANSPORT_HINTS
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.get(session_id).copied());
+        if let Some(hint) = shared_hint {
+            let client = match hint {
+                Some(local_addr) => self.client_for_local_address(local_addr).0,
+                None => self.client.clone(),
+            };
+            if let Ok(mut guard) = self.session_clients.lock() {
+                guard.put(session_id.to_string(), client.clone());
             }
+            return client;
         }
         self.client_for_host(host).0
     }
@@ -185,6 +179,7 @@ impl LsHttpClientV2 {
         ip: &str,
         url: &str,
         body_json: String,
+        fallback_on_timeout: bool,
     ) -> Result<(Response, reqwest::Client, Option<IpAddr>), ClientError> {
         let (client, bound_addr) = self.client_for_host(ip);
         match client
@@ -196,13 +191,9 @@ impl LsHttpClientV2 {
         {
             Ok(res) => Ok((res, client, bound_addr)),
             Err(err) if bound_addr.is_some() => {
+                let is_timeout = err.is_timeout();
                 let err = ClientError::from(err);
-                if err.is_unreachable() {
-                    if let Some(addr) = bound_addr {
-                        if let Ok(mut guard) = self.bound_clients.lock() {
-                            guard.remove(&addr);
-                        }
-                    }
+                if err.is_unreachable() && (fallback_on_timeout || !is_timeout) {
                     let res = self
                         .client
                         .post(url)
@@ -210,6 +201,11 @@ impl LsHttpClientV2 {
                         .body(body_json)
                         .send()
                         .await?;
+                    if let Some(addr) = bound_addr {
+                        if let Ok(mut guard) = self.bound_clients.lock() {
+                            guard.remove(&addr);
+                        }
+                    }
                     Ok((res, self.client.clone(), None))
                 } else {
                     Err(err)
@@ -249,7 +245,9 @@ impl LsHttpClientV2 {
         .to_string();
 
         let body_json = serde_json::to_string(&payload)?;
-        let (res, _, _) = self.post_json_with_fallback(ip, &url, body_json).await?;
+        let (res, _, _) = self
+            .post_json_with_fallback(ip, &url, body_json, false)
+            .await?;
 
         if res.status() != StatusCode::OK {
             return res.into_error().await;
@@ -330,8 +328,9 @@ impl LsHttpClientV2 {
         // cancelled request alive.
         let response = async {
             let body_json = serde_json::to_string(&payload)?;
-            let (res, used_client, used_bound_addr) =
-                self.post_json_with_fallback(ip, &url, body_json).await?;
+            let (res, used_client, used_bound_addr) = self
+                .post_json_with_fallback(ip, &url, body_json, true)
+                .await?;
 
             if protocol == ProtocolType::Https {
                 super::verify_cert_from_res(&res, public_key)?;
@@ -465,7 +464,9 @@ impl LsHttpClientV2 {
         .to_string();
 
         let client = self.client_for_session(session_id, ip);
-        client.post(&url).send().await?;
+        let result = client.post(&url).send().await;
+        self.forget_session(session_id);
+        result?;
 
         Ok(())
     }
@@ -766,8 +767,11 @@ mod tests {
         (port, task)
     }
 
+    static TEST_HINT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn upload_reuses_fallback_client_after_bound_prepare_failure() {
+        let _hint_guard = TEST_HINT_LOCK.lock().await;
         let session_id = format!("sess-fallback-{}", uuid::Uuid::new_v4());
         let (port, server_task) = spawn_mock_v2_server(session_id.clone()).await;
         let identity = crypto::cert::generate_self_signed().unwrap();
@@ -846,6 +850,7 @@ mod tests {
 
     #[tokio::test]
     async fn upload_reuses_bound_client_when_bound_prepare_succeeded() {
+        let _hint_guard = TEST_HINT_LOCK.lock().await;
         let session_id = format!("sess-bound-{}", uuid::Uuid::new_v4());
         let (port, server_task) = spawn_mock_v2_server(session_id.clone()).await;
         let identity = crypto::cert::generate_self_signed().unwrap();
@@ -883,7 +888,16 @@ mod tests {
             Some(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)))
         );
 
-        client
+        let mut second_client = LsHttpClientV2::try_new(
+            &identity.private_key_pem,
+            &identity.certificate_pem,
+            None,
+            None,
+        )
+        .unwrap();
+        second_client.local_address_selector = unreachable_local_addr;
+
+        second_client
             .upload(
                 ProtocolType::Http,
                 "127.0.0.1",
@@ -897,6 +911,105 @@ mod tests {
             )
             .await
             .unwrap();
+
+        assert!(second_client
+            .bound_clients
+            .lock()
+            .unwrap()
+            .contains_key(&IpAddr::V4(Ipv4Addr::LOCALHOST)));
+
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn upload_client_retains_fallback_transport_after_shared_hint_eviction() {
+        let _hint_guard = TEST_HINT_LOCK.lock().await;
+        let session_id = format!("sess-evict-{}", uuid::Uuid::new_v4());
+        let (port, server_task) = spawn_mock_v2_server(session_id.clone()).await;
+        let identity = crypto::cert::generate_self_signed().unwrap();
+
+        let mut prepare_client = LsHttpClientV2::try_new(
+            &identity.private_key_pem,
+            &identity.certificate_pem,
+            None,
+            None,
+        )
+        .unwrap();
+        prepare_client.local_address_selector = unreachable_local_addr;
+
+        let prepared = prepare_client
+            .prepare_upload(
+                ProtocolType::Http,
+                "127.0.0.1",
+                port,
+                None,
+                sample_prepare_payload(),
+                None,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap()
+            .response
+            .unwrap();
+
+        let mut upload_client = LsHttpClientV2::try_new(
+            &identity.private_key_pem,
+            &identity.certificate_pem,
+            None,
+            None,
+        )
+        .unwrap();
+        upload_client.local_address_selector = unreachable_local_addr;
+
+        upload_client
+            .upload(
+                ProtocolType::Http,
+                "127.0.0.1",
+                port,
+                None,
+                &prepared.session_id,
+                "f1",
+                "tok-1",
+                reqwest::Body::from(b"file-1".to_vec()),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+
+        {
+            let mut guard = SESSION_TRANSPORT_HINTS.lock().unwrap();
+            for i in 0..(SESSION_CLIENT_CACHE_CAP + 16) {
+                guard.put(format!("evict-other-{i}"), None);
+            }
+            assert!(guard.get(&prepared.session_id).is_none());
+        }
+
+        upload_client
+            .upload(
+                ProtocolType::Http,
+                "127.0.0.1",
+                port,
+                None,
+                &prepared.session_id,
+                "f2",
+                "tok-2",
+                reqwest::Body::from(b"file-2".to_vec()),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+
+        upload_client
+            .cancel(ProtocolType::Http, "127.0.0.1", port, &prepared.session_id)
+            .await
+            .unwrap();
+
+        assert!(upload_client
+            .session_clients
+            .lock()
+            .unwrap()
+            .get(&prepared.session_id)
+            .is_none());
 
         server_task.abort();
     }

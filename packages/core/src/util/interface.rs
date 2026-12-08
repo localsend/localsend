@@ -5,9 +5,30 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const VIRTUAL_PATTERNS: &[&str] = &[
-    "tun", "tap", "utun", "wintun", "wireguard", "tailscale", "vethernet", "docker", "veth",
-    "vboxnet", "vmnet", "virbr", "hamachi", "zerotier", "nordlynx", "proton", "clash", "mihomo",
-    "sing-box", "openvpn", "npcap", "loopback", "wsl", "ppp",
+    "tun",
+    "tap",
+    "utun",
+    "wintun",
+    "wireguard",
+    "tailscale",
+    "vethernet",
+    "docker",
+    "veth",
+    "vboxnet",
+    "vmnet",
+    "virbr",
+    "hamachi",
+    "zerotier",
+    "nordlynx",
+    "proton",
+    "clash",
+    "mihomo",
+    "sing-box",
+    "openvpn",
+    "npcap",
+    "loopback",
+    "wsl",
+    "ppp",
 ];
 
 pub fn is_virtual_interface_name(name: &str) -> bool {
@@ -88,8 +109,14 @@ pub fn select_local_address_for_host(host: &str) -> Option<IpAddr> {
         .filter(|i| !i.is_loopback())
         .map(|i| {
             let (addr, prefix) = match i.addr {
-                if_addrs::IfAddr::V4(v4) => (IpAddr::V4(v4.ip), u32::from(v4.netmask).leading_ones() as u8),
-                if_addrs::IfAddr::V6(v6) => (IpAddr::V6(v6.ip), u128::from(v6.netmask).leading_ones() as u8),
+                if_addrs::IfAddr::V4(v4) => (
+                    IpAddr::V4(v4.ip),
+                    u32::from(v4.netmask).leading_ones() as u8,
+                ),
+                if_addrs::IfAddr::V6(v6) => (
+                    IpAddr::V6(v6.ip),
+                    u128::from(v6.netmask).leading_ones() as u8,
+                ),
             };
             (addr, prefix, is_virtual_interface_name(&i.name))
         })
@@ -380,14 +407,38 @@ mod tests {
         assert!(!is_virtual_interface_name("eth0"));
 
         let candidates = [
+            (ip("192.168.0.10"), 24, false),
+            (ip("192.168.0.50"), 24, true),
+            (ip("192.168.0.130"), 25, false),
+        ];
+        assert_eq!(
+            select_local_address_for_target(ip("192.168.0.2"), &candidates),
+            Some(ip("192.168.0.10"))
+        );
+        let reversed_candidates = [
             (ip("192.168.0.50"), 24, true),
             (ip("192.168.0.10"), 24, false),
             (ip("192.168.0.130"), 25, false),
         ];
-        assert_eq!(select_local_address_for_target(ip("192.168.0.2"), &candidates), Some(ip("192.168.0.10")));
-        assert_eq!(select_local_address_for_target(ip("192.168.0.200"), &candidates), Some(ip("192.168.0.130")));
-        assert_eq!(select_local_address_for_target(ip("192.168.1.2"), &candidates), None);
-        assert_eq!(select_local_address_for_target(ip("127.0.0.1"), &candidates), None);
-        assert_eq!(select_local_address_for_target(ip("100.64.0.2"), &candidates), None);
+        assert_eq!(
+            select_local_address_for_target(ip("192.168.0.2"), &reversed_candidates),
+            Some(ip("192.168.0.10"))
+        );
+        assert_eq!(
+            select_local_address_for_target(ip("192.168.0.200"), &candidates),
+            Some(ip("192.168.0.130"))
+        );
+        assert_eq!(
+            select_local_address_for_target(ip("192.168.1.2"), &candidates),
+            None
+        );
+        assert_eq!(
+            select_local_address_for_target(ip("127.0.0.1"), &candidates),
+            None
+        );
+        assert_eq!(
+            select_local_address_for_target(ip("100.64.0.2"), &candidates),
+            None
+        );
     }
 }

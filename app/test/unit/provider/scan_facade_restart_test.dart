@@ -205,4 +205,131 @@ void main() {
     expect(events, ['staged:192.168.1.10']);
     expect(serverService.ensureRunningCalled, isFalse);
   });
+
+  test('overlapping StartSmartScan waits for pending discovery restart before dispatching StartStagedScan', () async {
+    final events = <String>[];
+    final restartStream = StreamController<void>();
+    addTearDown(restartStream.close);
+
+    final persistence = MockPersistenceService();
+    final settingsService = _TestSettingsService(persistence);
+    final favoritesService = _TestFavoritesService(persistence);
+    final serverService = _TestServerService();
+    final localIpService = _TestLocalIpService(settingsService, initialIps: const ['192.168.1.10']);
+
+    late final RefenaContainer container;
+    container = RefenaContainer(
+      observers: [
+        _ActionObserver((action) {
+          if (action is FetchLocalIpAction) {
+            container.redux(localIpProvider).dispatch(_SetIpsAction(const ['192.168.2.20']));
+          } else if (action is StartStagedScan) {
+            events.add('staged:${action.interfaces.join(',')}');
+          }
+        }),
+      ],
+      overrides: [
+        persistenceProvider.overrideWithValue(persistence),
+        settingsProvider.overrideWithNotifier((ref) => settingsService),
+        favoritesProvider.overrideWithNotifier((ref) => favoritesService),
+        serverProvider.overrideWithNotifier((ref) => serverService),
+        localIpProvider.overrideWithReducer(
+          notifier: (ref) => localIpService,
+          reducer: {FetchLocalIpAction: null},
+        ),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (ref) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {
+            IsolateDiscoveryRestartAction: (state) {
+              events.add('restart');
+              return (state, restartStream.stream);
+            },
+          },
+        ),
+        nearbyDevicesProvider.overrideWithReducer(
+          notifier: (ref) => NearbyDevicesService(
+            isolateController: ref.notifier(parentIsolateProvider),
+            favoriteService: favoritesService,
+            discoveryLogs: ref.notifier(discoveryLoggerProvider),
+          ),
+          reducer: {StartStagedScan: null},
+        ),
+      ],
+    );
+    addTearDown(container.disposeContainer);
+
+    final scanA = container.global.dispatchAsync(StartSmartScan());
+    await Future<void>.delayed(Duration.zero);
+    expect(events, ['restart']);
+
+    final scanB = container.global.dispatchAsync(StartSmartScan());
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(events, ['restart']);
+
+    await restartStream.close();
+    await Future.wait([scanA, scanB]).timeout(const Duration(seconds: 2));
+
+    expect(events, ['restart', 'staged:192.168.2.20', 'staged:192.168.2.20']);
+  });
+
+  test('StartSmartScan restarts discovery when IPs changed earlier before scan started', () async {
+    final events = <String>[];
+    final restartStream = StreamController<void>();
+    addTearDown(restartStream.close);
+
+    final persistence = MockPersistenceService();
+    final settingsService = _TestSettingsService(persistence);
+    final favoritesService = _TestFavoritesService(persistence);
+    final serverService = _TestServerService();
+    final localIpService = _TestLocalIpService(settingsService, initialIps: const ['192.168.2.20']);
+    localIpService.markDiscoveryRestartNeeded();
+
+    final container = RefenaContainer(
+      observers: [
+        _ActionObserver((action) {
+          if (action is StartStagedScan) {
+            events.add('staged:${action.interfaces.join(',')}');
+          }
+        }),
+      ],
+      overrides: [
+        persistenceProvider.overrideWithValue(persistence),
+        settingsProvider.overrideWithNotifier((ref) => settingsService),
+        favoritesProvider.overrideWithNotifier((ref) => favoritesService),
+        serverProvider.overrideWithNotifier((ref) => serverService),
+        localIpProvider.overrideWithReducer(
+          notifier: (ref) => localIpService,
+          reducer: {FetchLocalIpAction: null},
+        ),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (ref) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {
+            IsolateDiscoveryRestartAction: (state) {
+              events.add('restart');
+              return (state, restartStream.stream);
+            },
+          },
+        ),
+        nearbyDevicesProvider.overrideWithReducer(
+          notifier: (ref) => NearbyDevicesService(
+            isolateController: ref.notifier(parentIsolateProvider),
+            favoriteService: favoritesService,
+            discoveryLogs: ref.notifier(discoveryLoggerProvider),
+          ),
+          reducer: {StartStagedScan: null},
+        ),
+      ],
+    );
+    addTearDown(container.disposeContainer);
+
+    final scanFuture = container.global.dispatchAsync(StartSmartScan());
+    await Future<void>.delayed(Duration.zero);
+    expect(events, ['restart']);
+
+    await restartStream.close();
+    await scanFuture.timeout(const Duration(seconds: 2));
+
+    expect(events, ['restart', 'staged:192.168.2.20']);
+    expect(serverService.ensureRunningCalled, isTrue);
+  });
 }
