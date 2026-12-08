@@ -65,7 +65,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
 
   bool _isLatestFileTask(String sessionId, String fileId, int taskId) {
     final latestTaskId = _latestFileTaskIds[sessionId]?[fileId];
-    return latestTaskId == null || latestTaskId == taskId;
+    return latestTaskId != null && latestTaskId == taskId;
   }
 
   @override
@@ -629,6 +629,10 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     }
 
     if (isRetry) {
+      if (ref.read(fileTransferProvider).getStatus(sessionId: sessionId, fileId: file.file.id) != FileStatus.failed) {
+        return;
+      }
+
       _logger.info('Retrying ${file.file.fileName}');
 
       ref.notifier(fileTransferProvider).setStatus(sessionId: sessionId, fileId: file.file.id, status: FileStatus.queue);
