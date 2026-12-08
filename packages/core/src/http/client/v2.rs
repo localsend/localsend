@@ -7,18 +7,31 @@ use crate::http::dto_v2::{
 use crate::model::discovery::ProtocolType;
 use crate::util::interface::select_local_address_for_host;
 use futures_util::StreamExt;
+use lru::LruCache;
 use reqwest::{Response, StatusCode};
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::Mutex;
+use std::num::NonZeroUsize;
+use std::sync::{LazyLock, Mutex};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
+
+const SESSION_CLIENT_CACHE_CAP: usize = 64;
+
+static SESSION_TRANSPORT_HINTS: LazyLock<Mutex<LruCache<String, Option<IpAddr>>>> =
+    LazyLock::new(|| {
+        Mutex::new(LruCache::new(
+            NonZeroUsize::new(SESSION_CLIENT_CACHE_CAP).unwrap(),
+        ))
+    });
 
 /// HTTP client for LocalSend Protocol v2.2.
 pub struct LsHttpClientV2 {
     client: reqwest::Client,
     config: Option<ClientBuildConfig>,
     bound_clients: Mutex<HashMap<IpAddr, reqwest::Client>>,
+    session_clients: Mutex<LruCache<String, reqwest::Client>>,
+    local_address_selector: fn(&str) -> Option<IpAddr>,
 }
 
 impl LsHttpClientV2 {
@@ -48,6 +61,10 @@ impl LsHttpClientV2 {
             client,
             config: Some(config),
             bound_clients: Mutex::new(HashMap::new()),
+            session_clients: Mutex::new(LruCache::new(
+                NonZeroUsize::new(SESSION_CLIENT_CACHE_CAP).unwrap(),
+            )),
+            local_address_selector: select_local_address_for_host,
         })
     }
 
@@ -65,6 +82,10 @@ impl LsHttpClientV2 {
             client,
             config: None,
             bound_clients: Mutex::new(HashMap::new()),
+            session_clients: Mutex::new(LruCache::new(
+                NonZeroUsize::new(SESSION_CLIENT_CACHE_CAP).unwrap(),
+            )),
+            local_address_selector: select_local_address_for_host,
         })
     }
 
@@ -88,19 +109,20 @@ impl LsHttpClientV2 {
             client,
             config: None,
             bound_clients: Mutex::new(HashMap::new()),
+            session_clients: Mutex::new(LruCache::new(
+                NonZeroUsize::new(SESSION_CLIENT_CACHE_CAP).unwrap(),
+            )),
+            local_address_selector: select_local_address_for_host,
         })
     }
 
-    fn client_for_host(&self, host: &str) -> (reqwest::Client, bool) {
+    fn client_for_local_address(&self, local_addr: IpAddr) -> (reqwest::Client, Option<IpAddr>) {
         let Some(config) = &self.config else {
-            return (self.client.clone(), false);
-        };
-        let Some(local_addr) = select_local_address_for_host(host) else {
-            return (self.client.clone(), false);
+            return (self.client.clone(), None);
         };
         if let Ok(guard) = self.bound_clients.lock() {
             if let Some(existing) = guard.get(&local_addr) {
-                return (existing.clone(), true);
+                return (existing.clone(), Some(local_addr));
             }
         }
         match config.build(Some(local_addr)) {
@@ -108,12 +130,92 @@ impl LsHttpClientV2 {
                 if let Ok(mut guard) = self.bound_clients.lock() {
                     guard.insert(local_addr, bound.clone());
                 }
-                (bound, true)
+                (bound, Some(local_addr))
             }
             Err(err) => {
                 tracing::debug!("Could not bind local address {local_addr}: {err}");
-                (self.client.clone(), false)
+                (self.client.clone(), None)
             }
+        }
+    }
+
+    fn client_for_host(&self, host: &str) -> (reqwest::Client, Option<IpAddr>) {
+        if self.config.is_none() {
+            return (self.client.clone(), None);
+        }
+        let Some(local_addr) = (self.local_address_selector)(host) else {
+            return (self.client.clone(), None);
+        };
+        self.client_for_local_address(local_addr)
+    }
+
+    fn record_session_client(
+        &self,
+        session_id: &str,
+        client: reqwest::Client,
+        bound_addr: Option<IpAddr>,
+    ) {
+        if let Ok(mut guard) = self.session_clients.lock() {
+            guard.put(session_id.to_string(), client);
+        }
+        if let Ok(mut guard) = SESSION_TRANSPORT_HINTS.lock() {
+            guard.put(session_id.to_string(), bound_addr);
+        }
+    }
+
+    fn client_for_session(&self, session_id: &str, host: &str) -> reqwest::Client {
+        if let Ok(mut guard) = self.session_clients.lock() {
+            if let Some(client) = guard.get(session_id) {
+                return client.clone();
+            }
+        }
+        if let Ok(mut guard) = SESSION_TRANSPORT_HINTS.lock() {
+            if let Some(&hint) = guard.get(session_id) {
+                return match hint {
+                    Some(local_addr) => self.client_for_local_address(local_addr).0,
+                    None => self.client.clone(),
+                };
+            }
+        }
+        self.client_for_host(host).0
+    }
+
+    async fn post_json_with_fallback(
+        &self,
+        ip: &str,
+        url: &str,
+        body_json: String,
+    ) -> Result<(Response, reqwest::Client, Option<IpAddr>), ClientError> {
+        let (client, bound_addr) = self.client_for_host(ip);
+        match client
+            .post(url)
+            .header("Content-Type", "application/json")
+            .body(body_json.clone())
+            .send()
+            .await
+        {
+            Ok(res) => Ok((res, client, bound_addr)),
+            Err(err) if bound_addr.is_some() => {
+                let err = ClientError::from(err);
+                if err.is_unreachable() {
+                    if let Some(addr) = bound_addr {
+                        if let Ok(mut guard) = self.bound_clients.lock() {
+                            guard.remove(&addr);
+                        }
+                    }
+                    let res = self
+                        .client
+                        .post(url)
+                        .header("Content-Type", "application/json")
+                        .body(body_json)
+                        .send()
+                        .await?;
+                    Ok((res, self.client.clone(), None))
+                } else {
+                    Err(err)
+                }
+            }
+            Err(err) => Err(err.into()),
         }
     }
 
@@ -147,30 +249,7 @@ impl LsHttpClientV2 {
         .to_string();
 
         let body_json = serde_json::to_string(&payload)?;
-        let (client, is_bound) = self.client_for_host(ip);
-        let res = match client
-            .post(&url)
-            .header("Content-Type", "application/json")
-            .body(body_json.clone())
-            .send()
-            .await
-        {
-            Ok(res) => res,
-            Err(err) if is_bound => {
-                let err = ClientError::from(err);
-                if err.is_unreachable() {
-                    self.client
-                        .post(&url)
-                        .header("Content-Type", "application/json")
-                        .body(body_json)
-                        .send()
-                        .await?
-                } else {
-                    return Err(err);
-                }
-            }
-            Err(err) => return Err(err.into()),
-        };
+        let (res, _, _) = self.post_json_with_fallback(ip, &url, body_json).await?;
 
         if res.status() != StatusCode::OK {
             return res.into_error().await;
@@ -251,30 +330,8 @@ impl LsHttpClientV2 {
         // cancelled request alive.
         let response = async {
             let body_json = serde_json::to_string(&payload)?;
-            let (client, is_bound) = self.client_for_host(ip);
-            let res = match client
-                .post(&url)
-                .header("Content-Type", "application/json")
-                .body(body_json.clone())
-                .send()
-                .await
-            {
-                Ok(res) => res,
-                Err(err) if is_bound => {
-                    let err = ClientError::from(err);
-                    if err.is_unreachable() {
-                        self.client
-                            .post(&url)
-                            .header("Content-Type", "application/json")
-                            .body(body_json)
-                            .send()
-                            .await?
-                    } else {
-                        return Err(err);
-                    }
-                }
-                Err(err) => return Err(err.into()),
-            };
+            let (res, used_client, used_bound_addr) =
+                self.post_json_with_fallback(ip, &url, body_json).await?;
 
             if protocol == ProtocolType::Https {
                 super::verify_cert_from_res(&res, public_key)?;
@@ -294,6 +351,7 @@ impl LsHttpClientV2 {
             }
 
             let body = res.json::<PrepareUploadResponseDtoV2>().await?;
+            self.record_session_client(&body.session_id, used_client, used_bound_addr);
 
             Ok(PrepareUploadResultV2 {
                 status_code: status.as_u16(),
@@ -359,7 +417,7 @@ impl LsHttpClientV2 {
 
         // Cancellation must also cover reading an error body.
         let response = async {
-            let (client, _) = self.client_for_host(ip);
+            let client = self.client_for_session(session_id, ip);
             let res = client.post(&url).body(body).send().await?;
 
             if protocol == ProtocolType::Https {
@@ -406,7 +464,7 @@ impl LsHttpClientV2 {
         }
         .to_string();
 
-        let (client, _) = self.client_for_host(ip);
+        let client = self.client_for_session(session_id, ip);
         client.post(&url).send().await?;
 
         Ok(())
@@ -592,5 +650,254 @@ impl LsHttpClientV2 {
         writer.flush().await?;
 
         Ok(total_bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crypto;
+    use crate::model::transfer::FileDto;
+    use std::net::Ipv4Addr;
+    use tokio::io::AsyncReadExt;
+
+    fn unreachable_local_addr(_: &str) -> Option<IpAddr> {
+        Some(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 1)))
+    }
+
+    fn loopback_local_addr(_: &str) -> Option<IpAddr> {
+        Some(IpAddr::V4(Ipv4Addr::LOCALHOST))
+    }
+
+    fn sample_prepare_payload() -> PrepareUploadRequestDtoV2 {
+        let mut files = HashMap::new();
+        files.insert(
+            "f1".to_string(),
+            FileDto {
+                id: "f1".to_string(),
+                file_name: "a.bin".to_string(),
+                size: 4,
+                file_type: "application/octet-stream".to_string(),
+                sha256: None,
+                preview: None,
+                metadata: None,
+            },
+        );
+        PrepareUploadRequestDtoV2 {
+            info: RegisterDtoV2 {
+                alias: "Sender".to_string(),
+                version: "2.2".to_string(),
+                device_model: None,
+                device_type: None,
+                fingerprint: "SENDER-FP".to_string(),
+                port: 53317,
+                protocol: ProtocolType::Http,
+                download: false,
+            },
+            files,
+        }
+    }
+
+    async fn spawn_mock_v2_server(session_id: String) -> (u16, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let task = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let session_id = session_id.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    loop {
+                        let Ok(n) = stream.read(&mut tmp).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&tmp[..n]);
+                        let Some(header_end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
+                            continue;
+                        };
+                        let header = String::from_utf8_lossy(&buf[..header_end]);
+                        let first_line = header.lines().next().unwrap_or("");
+                        let content_len = header
+                            .lines()
+                            .find_map(|line| {
+                                let (k, v) = line.split_once(':')?;
+                                k.eq_ignore_ascii_case("content-length")
+                                    .then(|| v.trim().parse::<usize>().ok())
+                                    .flatten()
+                            })
+                            .unwrap_or(0);
+                        let is_chunked = header.lines().any(|line| {
+                            line.to_ascii_lowercase().starts_with("transfer-encoding:")
+                                && line.to_ascii_lowercase().contains("chunked")
+                        });
+                        let complete = if is_chunked {
+                            buf[header_end + 4..].ends_with(b"0\r\n\r\n")
+                        } else {
+                            buf.len() >= header_end + 4 + content_len
+                        };
+                        if !complete {
+                            continue;
+                        }
+                        let response = if first_line.contains("/prepare-upload") {
+                            let body = format!(
+                                "{{\"sessionId\":\"{session_id}\",\"files\":{{\"f1\":\"tok-1\"}}}}"
+                            );
+                            format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                body.len(),
+                                body
+                            )
+                        } else {
+                            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                .to_string()
+                        };
+                        let _ = stream.write_all(response.as_bytes()).await;
+                        return;
+                    }
+                });
+            }
+        });
+        (port, task)
+    }
+
+    #[tokio::test]
+    async fn upload_reuses_fallback_client_after_bound_prepare_failure() {
+        let session_id = format!("sess-fallback-{}", uuid::Uuid::new_v4());
+        let (port, server_task) = spawn_mock_v2_server(session_id.clone()).await;
+        let identity = crypto::cert::generate_self_signed().unwrap();
+
+        let mut client = LsHttpClientV2::try_new(
+            &identity.private_key_pem,
+            &identity.certificate_pem,
+            None,
+            None,
+        )
+        .unwrap();
+        client.local_address_selector = unreachable_local_addr;
+
+        let prepared = client
+            .prepare_upload(
+                ProtocolType::Http,
+                "127.0.0.1",
+                port,
+                None,
+                sample_prepare_payload(),
+                None,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap()
+            .response
+            .unwrap();
+        assert_eq!(prepared.session_id, session_id);
+
+        client
+            .upload(
+                ProtocolType::Http,
+                "127.0.0.1",
+                port,
+                None,
+                &prepared.session_id,
+                "f1",
+                "tok-1",
+                reqwest::Body::from(b"data".to_vec()),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+
+        let mut second_client = LsHttpClientV2::try_new(
+            &identity.private_key_pem,
+            &identity.certificate_pem,
+            None,
+            None,
+        )
+        .unwrap();
+        second_client.local_address_selector = unreachable_local_addr;
+
+        second_client
+            .upload(
+                ProtocolType::Http,
+                "127.0.0.1",
+                port,
+                None,
+                &prepared.session_id,
+                "f1",
+                "tok-1",
+                reqwest::Body::from(b"data".to_vec()),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+
+        client
+            .cancel(ProtocolType::Http, "127.0.0.1", port, &prepared.session_id)
+            .await
+            .unwrap();
+
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn upload_reuses_bound_client_when_bound_prepare_succeeded() {
+        let session_id = format!("sess-bound-{}", uuid::Uuid::new_v4());
+        let (port, server_task) = spawn_mock_v2_server(session_id.clone()).await;
+        let identity = crypto::cert::generate_self_signed().unwrap();
+
+        let mut client = LsHttpClientV2::try_new(
+            &identity.private_key_pem,
+            &identity.certificate_pem,
+            None,
+            None,
+        )
+        .unwrap();
+        client.local_address_selector = loopback_local_addr;
+
+        let prepared = client
+            .prepare_upload(
+                ProtocolType::Http,
+                "127.0.0.1",
+                port,
+                None,
+                sample_prepare_payload(),
+                None,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap()
+            .response
+            .unwrap();
+        assert_eq!(prepared.session_id, session_id);
+        assert_eq!(
+            SESSION_TRANSPORT_HINTS
+                .lock()
+                .unwrap()
+                .get(&prepared.session_id)
+                .copied(),
+            Some(Some(IpAddr::V4(Ipv4Addr::LOCALHOST)))
+        );
+
+        client
+            .upload(
+                ProtocolType::Http,
+                "127.0.0.1",
+                port,
+                None,
+                &prepared.session_id,
+                "f1",
+                "tok-1",
+                reqwest::Body::from(b"data".to_vec()),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+
+        server_task.abort();
     }
 }

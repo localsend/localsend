@@ -23,9 +23,11 @@ class StartSmartScan extends AsyncGlobalAction {
     await ref.redux(localIpProvider).dispatchAsync(FetchLocalIpAction());
     final currentIps = ref.read(localIpProvider).localIps;
     if (!const ListEquality<String>().equals(prevIps, currentIps)) {
-      ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryRestartAction());
-      await ref.notifier(serverProvider).ensureRunning();
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      final restartDone = ref.redux(parentIsolateProvider).dispatchTakeResult(IsolateDiscoveryRestartAction()).drain<void>();
+      await Future.wait<void>([
+        restartDone,
+        ref.notifier(serverProvider).ensureRunning(),
+      ]);
     }
     final favorites = ref.read(favoritesProvider);
     final settings = ref.read(settingsProvider);

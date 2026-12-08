@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/discovery_event.dart';
@@ -17,21 +17,153 @@ final discoveryProvider = Provider((ref) {
   return DiscoveryService(ref);
 });
 
+@visibleForTesting
+abstract interface class DiscoveryHandle {
+  Future<String?> multicastError();
+  Future<void> setAnswerAnnouncements({required bool answer});
+  Future<void> announce();
+  Stream<DiscoveryEvent> listen();
+  Future<void> stop();
+  Future<void> scanSubnet({
+    required String interfaceIp,
+    required int port,
+    required rust_model.ProtocolType protocol,
+  });
+  Future<void> discoverStaged({
+    required List<RsDeviceChannel> channels,
+    required List<String> interfaceIps,
+    required int port,
+    required rust_model.ProtocolType protocol,
+    required BigInt graceMs,
+  });
+  Future<List<DeviceLog>> deviceLogs({required String fingerprint});
+  Future<void> observeInbound({required RsDiscoveredDevice device});
+  Future<bool> reportOutbound({
+    required String fingerprint,
+    required RsDeviceChannel channel,
+    String? error,
+  });
+}
+
+class _RsDiscoveryAdapter implements DiscoveryHandle {
+  final RsDiscovery _inner;
+
+  _RsDiscoveryAdapter(this._inner);
+
+  @override
+  Future<String?> multicastError() => _inner.multicastError();
+
+  @override
+  Future<void> setAnswerAnnouncements({required bool answer}) => _inner.setAnswerAnnouncements(answer: answer);
+
+  @override
+  Future<void> announce() => _inner.announce();
+
+  @override
+  Stream<DiscoveryEvent> listen() => _inner.listen().map((event) => event.toDiscoveryEvent());
+
+  @override
+  Future<void> stop() => _inner.stop();
+
+  @override
+  Future<void> scanSubnet({
+    required String interfaceIp,
+    required int port,
+    required rust_model.ProtocolType protocol,
+  }) => _inner.scanSubnet(interfaceIp: interfaceIp, port: port, protocol: protocol);
+
+  @override
+  Future<void> discoverStaged({
+    required List<RsDeviceChannel> channels,
+    required List<String> interfaceIps,
+    required int port,
+    required rust_model.ProtocolType protocol,
+    required BigInt graceMs,
+  }) => _inner.discoverStaged(
+    channels: channels,
+    interfaceIps: interfaceIps,
+    port: port,
+    protocol: protocol,
+    graceMs: graceMs,
+  );
+
+  @override
+  Future<List<DeviceLog>> deviceLogs({required String fingerprint}) async {
+    final logs = await _inner.deviceLogs(fingerprint: fingerprint);
+    return logs.map((log) => log.toDeviceLog()).toList();
+  }
+
+  @override
+  Future<void> observeInbound({required RsDiscoveredDevice device}) => _inner.observeInbound(device: device);
+
+  @override
+  Future<bool> reportOutbound({
+    required String fingerprint,
+    required RsDeviceChannel channel,
+    String? error,
+  }) => _inner.reportOutbound(fingerprint: fingerprint, channel: channel, error: error);
+}
+
 /// Owns the Rust discovery (`core/discovery`): the multicast sockets, the
 /// register requests answering announcements, the subnet scans and the store
 /// of devices all live on the Rust side. This service configures it from the
 /// [syncProvider] state and maps every observation to a [DiscoveryEvent].
 class DiscoveryService {
-  DiscoveryService(this._ref);
+  DiscoveryService(
+    this._ref, {
+    @visibleForTesting Future<DiscoveryHandle> Function(SyncState syncState)? startDiscoveryFn,
+    @visibleForTesting Duration unexpectedStopBackoff = const Duration(seconds: 1),
+  }) : _startDiscoveryFn = startDiscoveryFn ?? _defaultStartDiscovery,
+       _unexpectedStopBackoff = unexpectedStopBackoff;
 
   final Ref _ref;
-  RsDiscovery? _discovery;
-  Completer<void> _retryCompleter = Completer();
+  final Future<DiscoveryHandle> Function(SyncState syncState) _startDiscoveryFn;
+  final Duration _unexpectedStopBackoff;
+  DiscoveryHandle? _discovery;
+  Completer<void>? _retryCompleter;
   bool _listening = false;
+  int _desiredGeneration = 0;
+  final List<(int, Completer<void>)> _readyWaiters = [];
 
   /// Whether the current discovery was stopped by [restartListener], as
   /// opposed to stopping itself because the multicast sockets failed.
   bool _restartRequested = false;
+
+  static Future<DiscoveryHandle> _defaultStartDiscovery(SyncState syncState) async {
+    final discovery = await startDiscovery(
+      group: syncState.multicastGroup,
+      port: syncState.port,
+      networkWhitelist: syncState.networkWhitelist,
+      networkBlacklist: syncState.networkBlacklist,
+      alias: syncState.alias,
+      version: protocolVersion,
+      deviceModel: syncState.deviceInfo.deviceModel,
+      deviceType: syncState.deviceInfo.deviceType.toRust(),
+      fingerprint: syncState.securityContext.certificateHash,
+      protocol: syncState.protocol.toRust(),
+      download: syncState.download,
+      certPem: syncState.securityContext.certificate,
+      privateKeyPem: syncState.securityContext.privateKey,
+      timeoutMs: BigInt.from(syncState.discoveryTimeout),
+    );
+    return _RsDiscoveryAdapter(discovery);
+  }
+
+  void _completeReadyWaitersUpTo(int generation) {
+    final remaining = <(int, Completer<void>)>[];
+    for (final waiter in _readyWaiters) {
+      if (waiter.$1 <= generation) {
+        if (!waiter.$2.isCompleted) {
+          waiter.$2.complete();
+        }
+      } else {
+        remaining.add(waiter);
+      }
+    }
+    _readyWaiters
+      ..clear()
+      ..addAll(remaining);
+  }
 
   /// Starts the discovery and emits its events on this one stream.
   ///
@@ -56,47 +188,32 @@ class DiscoveryService {
   Future<void> _runListener(StreamController<DiscoveryEvent> events) async {
     // Announcements are only answered while the server runs: the answer would
     // advertise an HTTP port that nobody listens on otherwise.
-    const listEq = ListEquality<String>();
     _ref.stream(syncProvider).listen((event) {
       if (event.prev.serverRunning != event.next.serverRunning) {
         unawaited(_discovery?.setAnswerAnnouncements(answer: event.next.serverRunning));
       }
-      final networkChanged =
-          !listEq.equals(event.prev.networkWhitelist, event.next.networkWhitelist) ||
-          !listEq.equals(event.prev.networkBlacklist, event.next.networkBlacklist) ||
-          event.prev.multicastGroup != event.next.multicastGroup ||
-          event.prev.port != event.next.port;
-      if (networkChanged) {
-        restartListener();
-      }
     });
 
     while (true) {
+      final generation = _desiredGeneration;
       final syncState = _ref.read(syncProvider);
 
-      final RsDiscovery discovery;
+      final DiscoveryHandle discovery;
       try {
-        discovery = await startDiscovery(
-          group: syncState.multicastGroup,
-          port: syncState.port,
-          networkWhitelist: syncState.networkWhitelist,
-          networkBlacklist: syncState.networkBlacklist,
-          alias: syncState.alias,
-          version: protocolVersion,
-          deviceModel: syncState.deviceInfo.deviceModel,
-          deviceType: syncState.deviceInfo.deviceType.toRust(),
-          fingerprint: syncState.securityContext.certificateHash,
-          protocol: syncState.protocol.toRust(),
-          download: syncState.download,
-          certPem: syncState.securityContext.certificate,
-          privateKeyPem: syncState.securityContext.privateKey,
-          timeoutMs: BigInt.from(syncState.discoveryTimeout),
-        );
+        discovery = await _startDiscoveryFn(syncState);
       } catch (e) {
         _logger.warning('Could not start discovery (group: ${syncState.multicastGroup}, port: ${syncState.port})', e);
+        if (_desiredGeneration != generation) {
+          continue;
+        }
+        _completeReadyWaitersUpTo(generation);
         // Wait for the next restart request instead of hot-looping
-        _retryCompleter = Completer();
-        await _retryCompleter.future;
+        final retry = Completer<void>();
+        _retryCompleter = retry;
+        await retry.future;
+        if (identical(_retryCompleter, retry)) {
+          _retryCompleter = null;
+        }
         continue;
       }
 
@@ -105,24 +222,34 @@ class DiscoveryService {
         _logger.warning('Discovery runs without multicast (group: ${syncState.multicastGroup}, port: ${syncState.port}): $multicastError');
       }
 
+      if (_desiredGeneration != generation) {
+        await discovery.stop();
+        continue;
+      }
+
       if (!_ref.read(syncProvider).serverRunning) {
         await discovery.setAnswerAnnouncements(answer: false);
+        if (_desiredGeneration != generation) {
+          await discovery.stop();
+          continue;
+        }
       }
 
       _discovery = discovery;
+      _completeReadyWaitersUpTo(generation);
 
       // Tell everyone in the network that I am online.
       unawaited(discovery.announce());
 
       await for (final event in discovery.listen()) {
         if (!events.isClosed) {
-          events.add(event.toDiscoveryEvent());
+          events.add(event);
         }
       }
 
       _discovery = null;
 
-      if (_restartRequested) {
+      if (_restartRequested || _desiredGeneration != generation) {
         // The stream ended because [restartListener] stopped the discovery.
         _restartRequested = false;
       } else {
@@ -131,22 +258,42 @@ class DiscoveryService {
         // The delay avoids hot-looping when binding keeps succeeding but the
         // sockets keep failing right away.
         _logger.warning('Discovery stopped unexpectedly (multicast sockets failed). Restarting discovery.');
-        await Future<void>.delayed(const Duration(seconds: 1));
+        final retry = Completer<void>();
+        _retryCompleter = retry;
+        await Future.any<void>([
+          Future<void>.delayed(_unexpectedStopBackoff),
+          retry.future,
+        ]);
+        if (identical(_retryCompleter, retry)) {
+          _retryCompleter = null;
+        }
       }
     }
   }
 
   /// Restarts the discovery, e.g. after the port or the network settings changed.
-  void restartListener() {
+  Future<void> restartListener() {
+    final targetGeneration = ++_desiredGeneration;
+    if (!_listening) {
+      return Future<void>.value();
+    }
+
     final discovery = _discovery;
     if (discovery != null) {
       // Ends the listen stream, which makes [startListener] rebind.
       _restartRequested = true;
       unawaited(discovery.stop());
-    } else if (!_retryCompleter.isCompleted) {
-      // Starting failed previously; let [startListener] try again.
-      _retryCompleter.complete();
     }
+
+    final retry = _retryCompleter;
+    if (retry != null && !retry.isCompleted) {
+      // Starting failed previously; let [startListener] try again.
+      retry.complete();
+    }
+
+    final completer = Completer<void>();
+    _readyWaiters.add((targetGeneration, completer));
+    return completer.future;
   }
 
   /// Sends an announcement which triggers a response on every LocalSend member of the network.
@@ -220,8 +367,7 @@ class DiscoveryService {
       return const [];
     }
 
-    final logs = await discovery.deviceLogs(fingerprint: fingerprint);
-    return logs.map((log) => log.toDeviceLog()).toList();
+    return await discovery.deviceLogs(fingerprint: fingerprint);
   }
 
   /// Feeds a device that reached this device's HTTP server into the store,
