@@ -87,6 +87,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
     }
 
     if (parentUri != null) {
+      reservedPaths?.remove(destinationPath);
       _logger.info('Using SAF to save file to $parentUri as $finalName');
       final createdFile = await android_channel.createFileAndroid(
         parentUri: parentUri,
@@ -146,6 +147,7 @@ Future<(bool, String?)> saveCachedFileToGallery({
   required String fileName,
   required bool isImage,
   required Set<String> createdDirectories,
+  Set<String>? reservedPaths,
 }) async {
   try {
     isImage ? await Gal.putImage(cachedPath) : await Gal.putVideo(cachedPath);
@@ -156,10 +158,15 @@ Future<(bool, String?)> saveCachedFileToGallery({
       parentDirectory: destinationDirectory,
       fileName: fileName,
       createdDirectories: createdDirectories,
+      reservedPaths: reservedPaths,
     );
 
     _logger.info('Moving file from $cachedPath to $fallbackPath');
-    await File(cachedPath).rename(fallbackPath);
+    try {
+      await File(cachedPath).rename(fallbackPath);
+    } finally {
+      reservedPaths?.remove(fallbackPath);
+    }
     return (false, fallbackPath);
   }
 

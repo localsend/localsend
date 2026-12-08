@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 struct TestServer {
     port: u16,
+    handle: localsend::http::server::ServerHandle,
     /// Uploaded file contents, mapped by file ID.
     received: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Ended sessions with their reasons.
@@ -101,6 +102,7 @@ async fn start_test_server_with_verification(
                                 let (result_tx, result_rx) = oneshot::channel();
                                 let _ = target_tx.send(FileUploadTarget::Path {
                                     path: path.clone(),
+                                    replace_existing: false,
                                     result_tx,
                                     progress_tx: None,
                                 });
@@ -151,6 +153,7 @@ async fn start_test_server_with_verification(
 
     TestServer {
         port: handle.port(),
+        handle,
         received,
         session_ends,
         _stop_tx: stop_tx,
@@ -1627,7 +1630,10 @@ async fn test_upload_with_length_rejects_unreadable_empty_source() {
             CancellationToken::new(),
         )
         .await;
-    assert!(result.is_err(), "unreadable empty source must fail");
+    assert!(
+        matches!(result, Err(ClientError::Reqwest(_))),
+        "unreadable empty source must fail with ClientError::Reqwest, got {result:?}"
+    );
 
     let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
     let mut names = Vec::new();
@@ -1891,30 +1897,43 @@ async fn test_server_stop_mid_upload_leaves_no_part_file() {
         }
     });
 
+    let mut saw_staged_file = false;
     for _ in 0..100 {
         let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
         if entries.next_entry().await.unwrap().is_some() {
+            saw_staged_file = true;
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    assert!(
+        saw_staged_file,
+        "expected staging file to be created before stopping server"
+    );
 
     drop(server);
 
-    for _ in 0..100 {
-        let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
-        if entries.next_entry().await.unwrap().is_none() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-
-    drop(tx);
     let upload_result = tokio::time::timeout(Duration::from_secs(5), upload_task)
         .await
         .unwrap()
         .unwrap();
     assert!(upload_result.is_err());
+
+    let mut dir_empty = false;
+    for _ in 0..100 {
+        let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+        if entries.next_entry().await.unwrap().is_none() {
+            dir_empty = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        dir_empty,
+        "expected staging file to disappear while request body stays open"
+    );
+
+    drop(tx);
 
     let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
     let mut names = Vec::new();
@@ -1925,5 +1944,123 @@ async fn test_server_stop_mid_upload_leaves_no_part_file() {
         names.is_empty(),
         "expected no leftover files, found {names:?}"
     );
+    tokio::fs::remove_dir_all(&save_dir).await.unwrap();
+}
+
+#[tokio::test]
+async fn test_cancelled_upload_does_not_overwrite_newer_session_file() {
+    let save_dir = std::env::temp_dir().join(format!("localsend-test-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&save_dir).await.unwrap();
+
+    let server = start_test_server(None, true, Some(save_dir.clone())).await;
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+
+    let file_a = file_dto("shared-name", "report.pdf", 8);
+    let resp_a = client
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&[file_a]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    let (tx_a, rx_a) = mpsc::channel::<Result<Bytes, std::io::Error>>(4);
+    tx_a.send(Ok(Bytes::from_static(b"AAAA"))).await.unwrap();
+    let body_a = reqwest::Body::wrap_stream(ReceiverStream::new(rx_a));
+
+    let upload_a = tokio::spawn({
+        let session_id = resp_a.session_id.clone();
+        let token = resp_a.files["shared-name"].clone();
+        let port = server.port;
+        async move {
+            LsHttpClientV2::try_new_without_cert()
+                .unwrap()
+                .upload_with_length(
+                    ProtocolType::Http,
+                    "127.0.0.1",
+                    port,
+                    None,
+                    &session_id,
+                    "shared-name",
+                    &token,
+                    body_a,
+                    Some(8),
+                    CancellationToken::new(),
+                )
+                .await
+        }
+    });
+
+    let mut saw_staged = false;
+    for _ in 0..100 {
+        let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+        if entries.next_entry().await.unwrap().is_some() {
+            saw_staged = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(saw_staged, "expected session A staging file");
+
+    assert!(server.handle.cancel_v2_session(&resp_a.session_id).await);
+
+    let file_b = file_dto("shared-name", "report.pdf", 8);
+    let resp_b = client
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&[file_b]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    client
+        .upload_with_length(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            &resp_b.session_id,
+            "shared-name",
+            &resp_b.files["shared-name"],
+            reqwest::Body::from(&b"BBBBBBBB"[..]),
+            Some(8),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    tx_a.send(Ok(Bytes::from_static(b"AAAA"))).await.unwrap();
+    drop(tx_a);
+
+    let result_a = upload_a.await.unwrap();
+    assert!(
+        result_a.is_err(),
+        "stale upload A must fail instead of overwriting session B's file"
+    );
+    assert_eq!(
+        tokio::fs::read(save_dir.join("shared-name")).await.unwrap(),
+        b"BBBBBBBB"
+    );
+
+    let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+    let mut names = Vec::new();
+    while let Some(entry) = entries.next_entry().await.unwrap() {
+        names.push(entry.file_name().to_string_lossy().to_string());
+    }
+    assert_eq!(names, vec!["shared-name"]);
     tokio::fs::remove_dir_all(&save_dir).await.unwrap();
 }

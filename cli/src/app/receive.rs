@@ -134,6 +134,7 @@ async fn receive_into(
     let (result_tx, result_rx) = oneshot::channel::<Result<(), String>>();
     let _ = target_tx.send(FileUploadTarget::Path {
         path: path.clone(),
+        replace_existing: true,
         result_tx,
         progress_tx: Some(progress_tx),
     });

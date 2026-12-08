@@ -377,22 +377,32 @@ class ReceiveSessionState {
   /// of being saved next to it under a numbered name.
   final Map<String, FileSaveTarget> targets = {};
 
-  final Set<String> reservedPaths = {};
+  final Set<String> reservedPaths;
 
-  final Set<String> failedSafUris = {};
+  final Map<String, String> _ownedReservedPaths = {};
 
-  int _activeUploads = 0;
-  Completer<void>? _idleCompleter;
-  bool _cleanupScheduled = false;
+  final Map<String, String> failedSafUris = {};
 
-  ReceiveSessionState(this.config);
+  final Map<String, int> _activeUploadsByFile = {};
+  final Map<String, Completer<void>> _fileIdleCompleters = {};
+  final List<Future<void>> _pendingCleanupDeletes = [];
+  bool _retired = false;
+  bool _enableSafCleanup = false;
+  Future<bool> Function(String uri)? _deleteDocument;
+
+  ReceiveSessionState(this.config, {Set<String>? reservedPaths}) : reservedPaths = reservedPaths ?? {};
+
+  void trackReservedPath(String fileId, String path) {
+    _ownedReservedPaths[fileId] = path;
+    reservedPaths.add(path);
+  }
 
   void enqueueUpload(
     String fileId,
     Future<void> Function() action, {
     void Function(Object error, StackTrace stackTrace)? onError,
   }) {
-    _activeUploads++;
+    _activeUploadsByFile[fileId] = (_activeUploadsByFile[fileId] ?? 0) + 1;
     final queue = uploads.putIfAbsent(
       fileId,
       () => FutureQueue(onError: onError),
@@ -401,50 +411,85 @@ class ReceiveSessionState {
       try {
         await action();
       } finally {
-        _activeUploads--;
-        if (_activeUploads == 0) {
-          _idleCompleter?.complete();
-          _idleCompleter = null;
+        final remaining = (_activeUploadsByFile[fileId] ?? 1) - 1;
+        if (remaining <= 0) {
+          _activeUploadsByFile.remove(fileId);
+          _fileIdleCompleters.remove(fileId)?.complete();
+          if (_retired) {
+            _settleFile(fileId);
+          }
+        } else {
+          _activeUploadsByFile[fileId] = remaining;
         }
       }
     });
   }
 
-  Future<void> waitForUploads() {
-    if (_activeUploads == 0) {
+  Future<void> waitForFileUploads(String fileId) {
+    if ((_activeUploadsByFile[fileId] ?? 0) == 0) {
       return Future<void>.value();
     }
-    return (_idleCompleter ??= Completer<void>()).future;
+    return (_fileIdleCompleters[fileId] ??= Completer<void>()).future;
   }
 
-  void recordFailedSafUri(String uri) {
-    failedSafUris.add(uri);
+  void recordFailedSafUri(String fileId, String uri) {
+    failedSafUris[fileId] = uri;
   }
 
-  void clearFailedSafUri(String uri) {
-    failedSafUris.remove(uri);
+  void clearFailedSafUri(String fileId) {
+    failedSafUris.remove(fileId);
+  }
+
+  void _settleFile(String fileId) {
+    if ((_activeUploadsByFile[fileId] ?? 0) > 0) {
+      return;
+    }
+    final reservedPath = _ownedReservedPaths.remove(fileId);
+    if (reservedPath != null) {
+      reservedPaths.remove(reservedPath);
+    }
+    final uri = failedSafUris.remove(fileId);
+    final deleteDocument = _deleteDocument;
+    if (uri != null && _enableSafCleanup && deleteDocument != null) {
+      final future = () async {
+        try {
+          await deleteDocument(uri);
+        } catch (e, st) {
+          _logger.warning('Failed to delete SAF document: $uri', e, st);
+        }
+      }();
+      _pendingCleanupDeletes.add(future);
+    }
   }
 
   Future<void> cleanupFailedSafFilesAfterUploads({
     required Future<bool> Function(String uri) deleteDocument,
     bool enabled = true,
   }) async {
-    if (_cleanupScheduled) {
+    if (_retired) {
       return;
     }
-    _cleanupScheduled = true;
-    await waitForUploads();
-    if (!enabled || failedSafUris.isEmpty) {
-      return;
+    _retired = true;
+    _deleteDocument = deleteDocument;
+    _enableSafCleanup = enabled;
+
+    final fileIds = <String>{
+      ..._ownedReservedPaths.keys,
+      ...failedSafUris.keys,
+    };
+    for (final fileId in fileIds) {
+      _settleFile(fileId);
     }
-    final uris = failedSafUris.toList();
-    failedSafUris.clear();
-    for (final uri in uris) {
-      try {
-        await deleteDocument(uri);
-      } catch (e, st) {
-        _logger.warning('Failed to delete SAF document: $uri', e, st);
-      }
+
+    while (_activeUploadsByFile.isNotEmpty) {
+      final activeIds = _activeUploadsByFile.keys.toList();
+      await Future.wait(activeIds.map(waitForFileUploads));
+    }
+
+    while (_pendingCleanupDeletes.isNotEmpty) {
+      final batch = List<Future<void>>.from(_pendingCleanupDeletes);
+      _pendingCleanupDeletes.clear();
+      await Future.wait(batch);
     }
   }
 }
@@ -455,6 +500,7 @@ final _receiveSessionProvider = Provider((ref) => ReceiveSessionHolder());
 @visibleForTesting
 class ReceiveSessionHolder {
   ReceiveSessionState? session;
+  final Set<String> reservedPaths = {};
 
   Future<void> retireSession({
     String? expectedSessionId,
@@ -484,7 +530,7 @@ class ReceiveSessionHolder {
       deleteDocument: deleteDocument,
       enableSafCleanup: enableSafCleanup,
     );
-    session = config == null || config.fileNameMap.isEmpty ? null : ReceiveSessionState(config);
+    session = config == null || config.fileNameMap.isEmpty ? null : ReceiveSessionState(config, reservedPaths: reservedPaths);
     return cleanup;
   }
 }
@@ -768,6 +814,9 @@ Future<void> _handleFileUpload({
             androidSdkInt: config.androidSdkInt,
           );
     session.targets[fileId] = target;
+    if (target.path != null) {
+      session.trackReservedPath(fileId, target.path!);
+    }
   } catch (e, st) {
     _logger.severe('Failed to prepare save target', e, st);
 
@@ -805,14 +854,14 @@ Future<void> _handleFileUpload({
     }
   } catch (e, st) {
     if (target.path == null && target.displayPath.startsWith('content://')) {
-      session.recordFailedSafUri(target.displayPath);
+      session.recordFailedSafUri(fileId, target.displayPath);
     }
     _logger.severe('Failed to save file', e, st);
     emitFailed(e);
     return;
   }
 
-  session.clearFailedSafUri(target.displayPath);
+  session.clearFailedSafUri(fileId);
 
   try {
     String? filePath;
@@ -824,6 +873,7 @@ Future<void> _handleFileUpload({
         fileName: desiredName,
         isImage: isImage,
         createdDirectories: session.createdDirectories,
+        reservedPaths: session.reservedPaths,
       );
     } else {
       filePath = target.displayPath;

@@ -238,7 +238,7 @@ pub(super) async fn prepare_fixed_length_body(
     let mut stream = Box::pin(body.into_data_stream());
     if expected_len == 0 {
         while let Some(item) = stream.next().await {
-            let chunk = item.map_err(|e| ClientError::Other(e.into()))?;
+            let chunk = item?;
             if !chunk.is_empty() {
                 return Err(ClientError::Other(anyhow::anyhow!(
                     "File grew during upload: expected 0 bytes, read at least {}",
