@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -987,6 +988,142 @@ void main() {
     );
     expect(recovered.path, p.join(destination.path, 'Folder', 'normal.txt'));
   });
+
+  test('recoverable ENOSPC allows later recovery in the same session while structural error stays cached', () async {
+    final state1 = ReceiveDirectoryState(
+      sessionFileNames: ['Folder/sub/file1.txt', 'Folder/sub/file2.txt'],
+    );
+
+    var simulateDiskFull = true;
+    var subCreateAttempts = 0;
+
+    await IOOverrides.runZoned(
+      createDirectory: (path) {
+        final realDir = Zone.root.run(() => Directory(path));
+        if (p.basename(path) != 'sub') {
+          return realDir;
+        }
+        return _InterceptingDirectory(
+          realDir,
+          onCreateSync: () {
+            if (!realDir.existsSync()) {
+              subCreateAttempts++;
+            }
+            if (simulateDiskFull) {
+              throw FileSystemException(
+                'No space left on device',
+                path,
+                OSError('No space left on device', Platform.isWindows ? 112 : 28),
+              );
+            }
+          },
+        );
+      },
+      () async {
+        await expectLater(
+          prepareFileSaveTarget(
+            destinationDirectory: destination.path,
+            cacheDirectory: cacheDir.path,
+            fileName: 'Folder/sub/file1.txt',
+            saveToGallery: false,
+            createdDirectories: state1.createdDirectories,
+            directoryState: state1,
+          ),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(subCreateAttempts, 1);
+        expect(destination.listSync(), isEmpty);
+
+        // Once disk space is freed, a later file in the same session recovers cleanly.
+        simulateDiskFull = false;
+        final target2 = await prepareFileSaveTarget(
+          destinationDirectory: destination.path,
+          cacheDirectory: cacheDir.path,
+          fileName: 'Folder/sub/file2.txt',
+          saveToGallery: false,
+          createdDirectories: state1.createdDirectories,
+          directoryState: state1,
+        );
+        expect(target2.path, p.join(destination.path, 'Folder', 'sub', 'file2.txt'));
+        expect(subCreateAttempts, 2);
+      },
+    );
+
+    // Structural path-length error IS cached for the session so later files fail fast.
+    final state2 = ReceiveDirectoryState(
+      sessionFileNames: ['Folder2/bad/a.txt', 'Folder2/bad/b.txt'],
+    );
+    var badCreateAttempts = 0;
+
+    await IOOverrides.runZoned(
+      createDirectory: (path) {
+        final realDir = Zone.root.run(() => Directory(path));
+        if (p.basename(path) != 'bad') {
+          return realDir;
+        }
+        return _InterceptingDirectory(
+          realDir,
+          onCreateSync: () {
+            badCreateAttempts++;
+            throw FileSystemException(
+              'File name too long',
+              path,
+              OSError('File name too long', Platform.isWindows ? 206 : 36),
+            );
+          },
+        );
+      },
+      () async {
+        await expectLater(
+          prepareFileSaveTarget(
+            destinationDirectory: destination.path,
+            cacheDirectory: cacheDir.path,
+            fileName: 'Folder2/bad/a.txt',
+            saveToGallery: false,
+            createdDirectories: state2.createdDirectories,
+            directoryState: state2,
+          ),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(badCreateAttempts, 1);
+
+        await expectLater(
+          prepareFileSaveTarget(
+            destinationDirectory: destination.path,
+            cacheDirectory: cacheDir.path,
+            fileName: 'Folder2/bad/b.txt',
+            saveToGallery: false,
+            createdDirectories: state2.createdDirectories,
+            directoryState: state2,
+          ),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(badCreateAttempts, 1);
+      },
+    );
+  });
+}
+
+class _InterceptingDirectory implements Directory {
+  final Directory _inner;
+  final void Function() onCreateSync;
+
+  _InterceptingDirectory(this._inner, {required this.onCreateSync});
+
+  @override
+  void createSync({bool recursive = false}) {
+    onCreateSync();
+    _inner.createSync(recursive: recursive);
+  }
+
+  @override
+  bool existsSync() => _inner.existsSync();
+
+  @override
+  String get path => _inner.path;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnsupportedError('Not mocked: ${invocation.memberName}');
 }
 
 class _MockRustLibApi implements RustLibApi {

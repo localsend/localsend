@@ -621,8 +621,10 @@ Future<String> _resolveFilesystemRootFolder({
               continue;
             } on FileSystemException catch (e, st) {
               rootCreateFailures++;
-              if (!_isDirectoryWritable(parentDirectory) || _isPermanentFilesystemError(e) || rootCreateFailures >= 2) {
-                scope.failedRootResolutions[rawRoot] = (error: e, stackTrace: st);
+              if (!_isDirectoryWritable(parentDirectory) || _isNonRetryableFilesystemError(e) || rootCreateFailures >= 2) {
+                if (_isStructuralFilesystemError(e)) {
+                  scope.failedRootResolutions[rawRoot] = (error: e, stackTrace: st);
+                }
                 rethrow;
               }
               continue;
@@ -639,15 +641,16 @@ Future<String> _resolveFilesystemRootFolder({
           return candidate;
         } on FileSystemException catch (e, st) {
           _cleanupEmptyCreatedDirectories(candidateRoot, createdSubdirs, removeRoot: createdNewRoot);
-          if (createdNewRoot || _isPermanentFilesystemError(e) || !_isDirectoryWritable(parentDirectory)) {
-            scope.failedRootResolutions[rawRoot] = (error: e, stackTrace: st);
+          if (createdNewRoot || _isNonRetryableFilesystemError(e) || !_isDirectoryWritable(parentDirectory)) {
+            if (_isStructuralFilesystemError(e)) {
+              scope.failedRootResolutions[rawRoot] = (error: e, stackTrace: st);
+            }
             rethrow;
           }
           // Merging into an existing directory failed while creating a nested folder;
           // allow falling back to a fresh numbered sibling once.
           mergeSubdirFailures++;
           if (mergeSubdirFailures >= 2) {
-            scope.failedRootResolutions[rawRoot] = (error: e, stackTrace: st);
             rethrow;
           }
           continue;
@@ -661,15 +664,35 @@ Future<String> _resolveFilesystemRootFolder({
   );
 }
 
-bool _isPermanentFilesystemError(FileSystemException e) {
+/// Errors that cannot succeed for this incoming folder path within the same
+/// session (name too long or invalid path syntax), making session-wide failure
+/// caching safe.
+bool _isStructuralFilesystemError(FileSystemException e) {
   final code = e.osError?.errorCode;
   if (code == null) {
     return false;
   }
-  final permanentCodes = Platform.isWindows
-      ? const {19, 112, 123, 161, 206} // WRITE_PROTECT, DISK_FULL, INVALID_NAME, BAD_PATHNAME, FILENAME_EXCED_RANGE
-      : const {22, 28, 30, 36, 63, 69, 122}; // EINVAL, ENOSPC, EROFS, ENAMETOOLONG (Linux/Darwin), EDQUOT (Darwin/Linux)
-  return permanentCodes.contains(code);
+  final structuralCodes = Platform.isWindows
+      ? const {123, 161, 206} // ERROR_INVALID_NAME, ERROR_BAD_PATHNAME, ERROR_FILENAME_EXCED_RANGE
+      : const {22, 36, 63}; // EINVAL, ENAMETOOLONG (Linux/Darwin)
+  return structuralCodes.contains(code);
+}
+
+/// Errors where trying numbered sibling folders in the current resolution call
+/// cannot help (structural errors plus disk full, quota exceeded, or read-only
+/// volume), while recoverable storage errors remain uncached across files.
+bool _isNonRetryableFilesystemError(FileSystemException e) {
+  if (_isStructuralFilesystemError(e)) {
+    return true;
+  }
+  final code = e.osError?.errorCode;
+  if (code == null) {
+    return false;
+  }
+  final recoverableStorageCodes = Platform.isWindows
+      ? const {19, 112} // ERROR_WRITE_PROTECT, ERROR_DISK_FULL
+      : const {28, 30, 69, 122}; // ENOSPC, EROFS, EDQUOT (Darwin/Linux)
+  return recoverableStorageCodes.contains(code);
 }
 
 void _cleanupEmptyCreatedDirectories(
