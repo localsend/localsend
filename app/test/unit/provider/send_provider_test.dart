@@ -645,6 +645,90 @@ void main() {
     expect(ref.read(fileTransferProvider).getData(), isEmpty);
   });
 
+  test('late upload stream error after session removal does not recreate transfer records', () async {
+    final client = _HttpClient();
+    final uploadEvents = StreamController<HttpUploadEvent>();
+
+    final ref = RefenaContainer(
+      overrides: [
+        persistenceProvider.overrideWithValue(MockPersistenceService()),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {
+            IsolateDiscoveryReportOutboundAction: null,
+            IsolateHttpUploadFilesAction: (state) => (
+              state,
+              IsolateHttpUploadActionResult(taskId: 1, events: uploadEvents.stream),
+            ),
+            IsolateHttpUploadCancelAction: null,
+          },
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+
+    final crossFiles = [
+      for (final name in ['Folder/a.txt', 'Folder/b.txt'])
+        CrossFile(
+          name: name,
+          fileType: FileType.text,
+          size: 5,
+          thumbnail: null,
+          asset: null,
+          path: null,
+          bytes: utf8.encode('hello'),
+          lastModified: null,
+          lastAccessed: null,
+        ),
+    ];
+
+    final sessionFuture = ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: crossFiles,
+          background: true,
+        );
+
+    await client.prepareUploadCalled.future;
+    final sessionId = ref.read(sendProvider).keys.single;
+    final fileIds = client.payload!.files.keys.toList();
+
+    client.prepareUploadResponse.complete(
+      PrepareUploadResult(
+        statusCode: 200,
+        response: PrepareUploadResponseDto(
+          sessionId: 'remote-session',
+          files: {
+            for (var i = 0; i < fileIds.length; i++) fileIds[i]: 'token-$i',
+          },
+        ),
+      ),
+    );
+    await pumpEventQueue();
+
+    // Finish file 0 cleanly, leave file 1 without a terminal event, then remove the session.
+    uploadEvents.add(HttpUploadFileStartedEvent(fileId: fileIds[0]));
+    uploadEvents.add(HttpUploadFileFinishedEvent(fileId: fileIds[0]));
+    uploadEvents.add(HttpUploadFileStartedEvent(fileId: fileIds[1]));
+    await pumpEventQueue();
+
+    ref.notifier(sendProvider).cancelSession(sessionId);
+    expect(ref.read(sendProvider), isEmpty);
+    expect(ref.read(fileTransferProvider).getData(), isEmpty);
+
+    // Emit a stream error while file 1 never reached a terminal event.
+    uploadEvents.addError(StateError('Late stream failure'));
+    await uploadEvents.close();
+    await sessionFuture;
+
+    expect(ref.read(sendProvider), isEmpty);
+    expect(ref.read(fileTransferProvider).getData(), isEmpty);
+  });
+
   test('duplicate sendFile retry calls are ignored once the file is no longer failed', () async {
     final client = _HttpClient();
     final task1Events = StreamController<HttpUploadEvent>();

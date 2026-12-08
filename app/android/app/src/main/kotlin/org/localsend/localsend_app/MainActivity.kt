@@ -11,6 +11,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.MimeTypeMap
@@ -101,6 +102,8 @@ class MainActivity : FlutterActivity() {
                 "createDirectory" -> handleCreateDirectory(call, result)
 
                 "getFileDescriptor" -> handleGetFileDescriptor(call, result)
+
+                "closeFileDescriptor" -> handleCloseFileDescriptor(call, result)
 
                 "createFile" -> handleCreateFile(call, result)
 
@@ -220,6 +223,21 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun handleCloseFileDescriptor(call: MethodCall, result: MethodChannel.Result) {
+        val fd = call.argument<Int>("fileDescriptor")
+        if (fd == null || fd < 0) {
+            result.error("INVALID_ARGUMENT", "Missing or invalid fileDescriptor", null)
+            return
+        }
+
+        try {
+            ParcelFileDescriptor.adoptFd(fd).close()
+            result.success(null)
+        } catch (e: Exception) {
+            result.error("CLOSE_FAILED", e.message ?: "Failed to close file descriptor", null)
+        }
+    }
+
     /// Creates a new file inside a SAF directory and opens it for writing.
     ///
     /// Returns the URI of the created document (Android may rename the file on
@@ -310,6 +328,21 @@ class MainActivity : FlutterActivity() {
             result.error("PERMISSION_DENIED", e.message ?: "Permission denied for content URI", null)
         } catch (e: Exception) {
             result.error("OPEN_FAILED", e.message ?: "Failed to open content URI", null)
+        }
+    }
+
+    private fun handleCloseFileDescriptor(call: MethodCall, result: MethodChannel.Result) {
+        val fd = call.argument<Int>("fileDescriptor")
+        if (fd == null || fd < 0) {
+            result.error("INVALID_ARGUMENT", "Missing or invalid fileDescriptor", null)
+            return
+        }
+
+        try {
+            ParcelFileDescriptor.adoptFd(fd).close()
+            result.success(null)
+        } catch (e: Exception) {
+            result.error("CLOSE_FAILED", e.message ?: "Failed to close file descriptor", null)
         }
     }
 

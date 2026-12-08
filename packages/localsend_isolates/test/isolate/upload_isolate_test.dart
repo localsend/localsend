@@ -303,6 +303,231 @@ void main() {
     expect(events.last.done, isTrue);
     expect(events.last.error, isNull);
   });
+
+  test('content URI getFileDescriptor timeout unblocks remaining files and closes late descriptor', () async {
+    final fdCompleter = Completer<int>();
+    final closeCalled = Completer<void>();
+    final closedFds = <int>[];
+    final uploadedFileIds = <String>[];
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
+      final args = Map<Object?, Object?>.from(call.arguments as Map);
+      switch (call.method) {
+        case 'getFileDescriptor':
+          return fdCompleter.future;
+        case 'closeFileDescriptor':
+          closedFds.add(args['fileDescriptor'] as int);
+          if (!closeCalled.isCompleted) {
+            closeCalled.complete();
+          }
+          return null;
+        default:
+          throw UnsupportedError('Unexpected method ${call.method}');
+      }
+    });
+
+    final client = _FakeHttpClient((fileId, cancelToken) {
+      uploadedFileIds.add(fileId);
+      return Stream.value(const RsUploadEvent.progress(progress: 1.0));
+    });
+
+    final container = RefenaContainer(
+      overrides: [
+        httpProvider.overrideWithBuilder((_) => _FakeHttpClientCollection(client)),
+      ],
+    );
+    addTearDown(container.disposeContainer);
+
+    final events = <IsolateTaskStreamResult<HttpUploadEvent>>[];
+    await runHttpUploadTask(
+      ref: container.read(_refProvider),
+      taskId: 5,
+      uploadTask: HttpUploadFilesTask(
+        remoteSessionId: 'session-fd-timeout',
+        device: _targetDevice,
+        files: [
+          HttpUploadFile(
+            remoteFileToken: 'tok-1',
+            fileId: 'f1',
+            filePath: 'content://com.android.externalstorage.documents/document/hung',
+            fileBytes: null,
+            fileSize: 10,
+          ),
+          _makeFile('f2'),
+          _makeFile('f3'),
+        ],
+      ),
+      sendToMain: events.add,
+      inactivityTimeout: const Duration(milliseconds: 40),
+    );
+
+    expect(uploadedFileIds.toSet(), {'f2', 'f3'});
+    expect(events.map((e) => e.data).whereType<HttpUploadFileFailedEvent>().map((e) => e.fileId).toList(), ['f1']);
+    expect(events.map((e) => e.data).whereType<HttpUploadFileFinishedEvent>().map((e) => e.fileId).toSet(), {'f2', 'f3'});
+    expect(events.last.done, isTrue);
+    expect(events.last.error, isNull);
+
+    // Resolving the platform descriptor late closes it instead of leaking or using it.
+    fdCompleter.complete(77);
+    await closeCalled.future;
+    expect(closedFds, [77]);
+  });
+
+  test('cancelHttpUploadTask cancels pending getFileDescriptor immediately and closes late descriptor', () async {
+    final fdStarted = Completer<void>();
+    final f2Started = Completer<void>();
+    final fdCompleter = Completer<int>();
+    final closeCalled = Completer<void>();
+    final closedFds = <int>[];
+    final uploadedFileIds = <String>[];
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
+      final args = Map<Object?, Object?>.from(call.arguments as Map);
+      switch (call.method) {
+        case 'getFileDescriptor':
+          if (!fdStarted.isCompleted) {
+            fdStarted.complete();
+          }
+          return fdCompleter.future;
+        case 'closeFileDescriptor':
+          closedFds.add(args['fileDescriptor'] as int);
+          if (!closeCalled.isCompleted) {
+            closeCalled.complete();
+          }
+          return null;
+        default:
+          throw UnsupportedError('Unexpected method ${call.method}');
+      }
+    });
+
+    final client = _FakeHttpClient((fileId, cancelToken) {
+      uploadedFileIds.add(fileId);
+      if (fileId == 'f2') {
+        if (!f2Started.isCompleted) {
+          f2Started.complete();
+        }
+        final controller = StreamController<RsUploadEvent>();
+        final token = cancelToken as _FakeCancellationToken;
+        unawaited(
+          token.onCancel.then((_) {
+            if (!controller.isClosed) {
+              controller.add(const RsUploadEvent.failed(error: RsHttpClientError.other('Cancelled')));
+              unawaited(controller.close());
+            }
+          }),
+        );
+        return controller.stream;
+      }
+      return Stream.value(const RsUploadEvent.progress(progress: 1.0));
+    });
+
+    final container = RefenaContainer(
+      overrides: [
+        httpProvider.overrideWithBuilder((_) => _FakeHttpClientCollection(client)),
+      ],
+    );
+    addTearDown(container.disposeContainer);
+
+    final events = <IsolateTaskStreamResult<HttpUploadEvent>>[];
+    final taskFuture = runHttpUploadTask(
+      ref: container.read(_refProvider),
+      taskId: 6,
+      uploadTask: HttpUploadFilesTask(
+        remoteSessionId: 'session-fd-cancel',
+        device: _targetDevice,
+        files: [
+          HttpUploadFile(
+            remoteFileToken: 'tok-1',
+            fileId: 'f1',
+            filePath: 'content://com.android.externalstorage.documents/document/hung-cancel',
+            fileBytes: null,
+            fileSize: 10,
+          ),
+          _makeFile('f2'),
+          _makeFile('f3'),
+        ],
+      ),
+      sendToMain: events.add,
+      inactivityTimeout: const Duration(seconds: 30),
+    );
+
+    await Future.wait([fdStarted.future, f2Started.future]);
+    cancelHttpUploadTask(container.read(_refProvider), 6);
+    await taskFuture;
+
+    expect(uploadedFileIds, ['f2']);
+    expect(events.map((e) => e.data).whereType<HttpUploadFileFailedEvent>().map((e) => e.fileId).toSet(), {'f1', 'f2'});
+    expect(events.last.done, isTrue);
+    expect(events.last.error, isNull);
+
+    fdCompleter.complete(88);
+    await closeCalled.future;
+    expect(closedFds, [88]);
+  });
+
+  test('content URI upload keeps resettable inactivity timer intact across active HTTP progress', () async {
+    final closedFds = <int>[];
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
+      final args = Map<Object?, Object?>.from(call.arguments as Map);
+      switch (call.method) {
+        case 'getFileDescriptor':
+          return 42;
+        case 'closeFileDescriptor':
+          closedFds.add(args['fileDescriptor'] as int);
+          return null;
+        default:
+          throw UnsupportedError('Unexpected method ${call.method}');
+      }
+    });
+
+    final client = _FakeHttpClient((fileId, cancelToken) {
+      final controller = StreamController<RsUploadEvent>();
+      unawaited(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        controller.add(const RsUploadEvent.progress(progress: 0.25));
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        controller.add(const RsUploadEvent.progress(progress: 0.6));
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        controller.add(const RsUploadEvent.progress(progress: 1.0));
+        await controller.close();
+      }());
+      return controller.stream;
+    });
+
+    final container = RefenaContainer(
+      overrides: [
+        httpProvider.overrideWithBuilder((_) => _FakeHttpClientCollection(client)),
+      ],
+    );
+    addTearDown(container.disposeContainer);
+
+    final events = <IsolateTaskStreamResult<HttpUploadEvent>>[];
+    await runHttpUploadTask(
+      ref: container.read(_refProvider),
+      taskId: 7,
+      uploadTask: HttpUploadFilesTask(
+        remoteSessionId: 'session-fd-progress',
+        device: _targetDevice,
+        files: [
+          HttpUploadFile(
+            remoteFileToken: 'tok-1',
+            fileId: 'f1',
+            filePath: 'content://com.android.externalstorage.documents/document/active',
+            fileBytes: null,
+            fileSize: 100,
+          ),
+        ],
+      ),
+      sendToMain: events.add,
+      inactivityTimeout: const Duration(milliseconds: 50),
+    );
+
+    expect(events.map((e) => e.data).whereType<HttpUploadFileFinishedEvent>().map((e) => e.fileId).toList(), ['f1']);
+    expect(closedFds, isEmpty);
+    expect(events.last.done, isTrue);
+    expect(events.last.error, isNull);
+  });
 }
 
 HttpUploadFile _makeFile(String fileId) {

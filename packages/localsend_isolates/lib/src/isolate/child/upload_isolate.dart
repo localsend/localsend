@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_isolates/isolate.dart';
@@ -105,6 +107,9 @@ class HttpUploadFileFailedEvent extends HttpUploadEvent {
 class _UploadTaskCancellation {
   bool cancelled = false;
   final Set<RsCancellationToken> activeTokens = {};
+  final Completer<void> _cancelledCompleter = Completer<void>();
+
+  Future<void> get onCancel => _cancelledCompleter.future;
 
   RsCancellationToken createFileToken() {
     final token = createCancellationToken();
@@ -121,11 +126,76 @@ class _UploadTaskCancellation {
 
   void cancelAll() {
     cancelled = true;
+    if (!_cancelledCompleter.isCompleted) {
+      _cancelledCompleter.complete();
+    }
     for (final token in activeTokens.toList()) {
       token.cancel();
     }
     activeTokens.clear();
   }
+}
+
+Future<int> _openFileDescriptorForAttempt({
+  required String uri,
+  required _UploadTaskCancellation cancellation,
+  required Duration timeout,
+  required RsCancellationToken fileCancelToken,
+}) {
+  if (cancellation.cancelled) {
+    throw StateError('Upload cancelled');
+  }
+
+  final completer = Completer<int>();
+  Timer? timer;
+  var abandoned = false;
+
+  void abort(Object error) {
+    if (!abandoned && !completer.isCompleted) {
+      abandoned = true;
+      timer?.cancel();
+      completer.completeError(error);
+    }
+  }
+
+  if (timeout > Duration.zero) {
+    timer = Timer(timeout, () {
+      fileCancelToken.cancel();
+      abort(TimeoutException('Timed out opening file descriptor', timeout));
+    });
+  }
+
+  unawaited(
+    cancellation.onCancel.then((_) {
+      abort(StateError('Upload cancelled'));
+    }),
+  );
+
+  final openFuture = Future<int>.sync(() => getFileDescriptorAndroid(uri: uri));
+  unawaited(
+    openFuture.then(
+      (fd) {
+        timer?.cancel();
+        if (abandoned || cancellation.cancelled) {
+          unawaited(closeFileDescriptorAndroid(fileDescriptor: fd));
+          abort(StateError('Upload cancelled'));
+          return;
+        }
+        if (!completer.isCompleted) {
+          completer.complete(fd);
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        timer?.cancel();
+        if (!abandoned && !completer.isCompleted) {
+          abandoned = true;
+          completer.completeError(error, stackTrace);
+        }
+      },
+    ),
+  );
+
+  return completer.future;
 }
 
 /// Map of cancellation coordinators for each task.
@@ -181,7 +251,20 @@ Future<void> runHttpUploadTask({
         for (var attempt = 1; ; attempt++) {
           // The file descriptor is consumed by the upload, so a fresh one
           // is needed for every attempt.
-          final fileDescriptor = isContentUri ? await getFileDescriptorAndroid(uri: filePath!) : null;
+          final fileDescriptor = isContentUri
+              ? await _openFileDescriptorForAttempt(
+                  uri: filePath!,
+                  cancellation: cancellation,
+                  timeout: inactivityTimeout,
+                  fileCancelToken: fileCancelToken,
+                )
+              : null;
+          if (cancellation.cancelled) {
+            if (fileDescriptor != null) {
+              unawaited(closeFileDescriptorAndroid(fileDescriptor: fileDescriptor));
+            }
+            throw StateError('Upload cancelled');
+          }
 
           try {
             await ref

@@ -39,6 +39,17 @@ Future<int> getFileDescriptorAndroid({required String uri}) async {
   return fileDescriptor;
 }
 
+/// Closes a detached Linux [fileDescriptor] that was not consumed natively.
+Future<void> closeFileDescriptorAndroid({required int fileDescriptor}) async {
+  try {
+    await _methodChannel.invokeMethod<void>('closeFileDescriptor', {
+      'fileDescriptor': fileDescriptor,
+    });
+  } catch (e, st) {
+    _logger.warning('Failed to close unused file descriptor $fileDescriptor', e, st);
+  }
+}
+
 Future<String?> createDirectory({
   required String documentUri,
   required String directoryName,
