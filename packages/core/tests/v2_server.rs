@@ -102,7 +102,6 @@ async fn start_test_server_with_verification(
                                 let (result_tx, result_rx) = oneshot::channel();
                                 let _ = target_tx.send(FileUploadTarget::Path {
                                     path: path.clone(),
-                                    replace_existing: false,
                                     result_tx,
                                     progress_tx: None,
                                 });

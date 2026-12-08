@@ -28,6 +28,7 @@ use localsend::multicast::{DEFAULT_MULTICAST_GROUP, DEFAULT_MULTICAST_GROUP_V6, 
 use localsend::util::interface::{InterfaceFilter, local_interface_addresses};
 use receive::{Answer, PendingReceive, ReceiveSession};
 use sending::{Payload, SendState};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -56,6 +57,7 @@ pub enum AppEvent {
     ReceiveFileResult {
         session_id: String,
         file_id: String,
+        reserved_key: Option<String>,
         result: Result<(), String>,
     },
 
@@ -284,6 +286,7 @@ struct App {
 
     pending: Option<PendingReceive>,
     receive: Option<ReceiveSession>,
+    reserved_receive_paths: HashSet<String>,
 
     /// The uploads being received, including those of a cancelled session that
     /// still have to remove their incomplete file.
@@ -362,6 +365,7 @@ async fn run_interactive(
         storage,
         pending: None,
         receive: None,
+        reserved_receive_paths: HashSet::new(),
         uploads: TaskTracker::new(),
         send: None,
         overlay: Overlay::None,
@@ -424,8 +428,9 @@ impl App {
             AppEvent::ReceiveFileResult {
                 session_id,
                 file_id,
+                reserved_key,
                 result,
-            } => self.receive_file_result(session_id, file_id, result),
+            } => self.receive_file_result(session_id, file_id, reserved_key, result),
             AppEvent::SendDialed {
                 fingerprint,
                 channel,

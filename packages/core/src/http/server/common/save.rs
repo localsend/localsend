@@ -39,16 +39,15 @@ pub enum FileUploadTarget {
         result_rx: oneshot::Receiver<Result<(), String>>,
     },
 
-    /// The server writes the file to this path (created or truncated)
-    /// and reports the result on `result_tx`.
+    /// The server stages the upload in a temporary file and commits it to this
+    /// path without replacing an existing destination, then reports the result
+    /// on `result_tx`.
     ///
     /// Timestamps provided in the sender's file metadata are applied to the
     /// written file, so the application does not need to set them itself.
     Path {
         /// The path to write the file to.
         path: PathBuf,
-
-        replace_existing: bool,
 
         /// Channel on which the server reports whether the file was saved
         /// successfully, including the checksum verification if one was given.
@@ -190,7 +189,7 @@ async fn remove_staged_file_async(path: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(windows)]
-fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<()> {
+fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<bool> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
 
@@ -226,7 +225,7 @@ fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<()> {
     let dst = to_wide(dst_path.as_os_str())?;
     let ok = unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), 0) };
     if ok != 0 {
-        Ok(())
+        Ok(true)
     } else {
         Err(std::io::Error::last_os_error())
     }
@@ -247,19 +246,13 @@ fn is_hard_link_unsupported(err: &std::io::Error) -> bool {
 }
 
 #[cfg(unix)]
-fn hard_link_or_checked_rename(from: &Path, to: &Path) -> std::io::Result<()> {
+fn hard_link_or_checked_rename(from: &Path, to: &Path) -> std::io::Result<bool> {
     match std::fs::hard_link(from, to) {
-        Ok(()) => {
-            if let Err(remove_err) = std::fs::remove_file(from) {
-                if remove_err.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!(
-                        "Failed to remove staging link {}: {remove_err}",
-                        from.display()
-                    );
-                }
-            }
-            Ok(())
-        }
+        Ok(()) => match std::fs::remove_file(from) {
+            Ok(()) => Ok(true),
+            Err(remove_err) if remove_err.kind() == std::io::ErrorKind::NotFound => Ok(true),
+            Err(_) => Ok(false),
+        },
         Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Err(err),
         Err(err) if is_hard_link_unsupported(&err) => match std::fs::symlink_metadata(to) {
             Ok(_) => Err(std::io::Error::new(
@@ -267,7 +260,7 @@ fn hard_link_or_checked_rename(from: &Path, to: &Path) -> std::io::Result<()> {
                 format!("destination already exists: {}", to.display()),
             )),
             Err(meta_err) if meta_err.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::rename(from, to)
+                std::fs::rename(from, to).map(|()| true)
             }
             Err(meta_err) => Err(meta_err),
         },
@@ -276,7 +269,7 @@ fn hard_link_or_checked_rename(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<()> {
+fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<bool> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
 
@@ -297,7 +290,7 @@ fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<()> {
         )
     };
     if rc == 0 {
-        return Ok(());
+        return Ok(true);
     }
     let err = std::io::Error::last_os_error();
     if matches!(
@@ -310,7 +303,7 @@ fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<()> {
+fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<bool> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
 
@@ -321,7 +314,7 @@ fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<()> {
 
     let rc = unsafe { libc::renamex_np(src.as_ptr(), dst.as_ptr(), libc::RENAME_EXCL) };
     if rc == 0 {
-        return Ok(());
+        return Ok(true);
     }
     let err = std::io::Error::last_os_error();
     if matches!(err.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL)) {
@@ -339,14 +332,11 @@ fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<()> {
         target_os = "ios"
     ))
 ))]
-fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<()> {
+fn rename_no_replace_sync(from: &Path, to: &Path) -> std::io::Result<bool> {
     hard_link_or_checked_rename(from, to)
 }
 
-async fn commit_staged_file(from: &Path, to: &Path, replace_existing: bool) -> std::io::Result<()> {
-    if replace_existing {
-        return tokio::fs::rename(from, to).await;
-    }
+async fn commit_staged_file(from: &Path, to: &Path) -> std::io::Result<bool> {
     let from = from.to_path_buf();
     let to = to.to_path_buf();
     tokio::task::spawn_blocking(move || rename_no_replace_sync(&from, &to))
@@ -425,7 +415,7 @@ pub(crate) async fn save_req_to_target(
     // For [FileUploadTarget::Path] and [FileUploadTarget::Fd], the application's
     // result channel is answered by this function once the complete outcome
     // (including the checksum verification) is known.
-    let mut final_path: Option<(PathBuf, bool)> = None;
+    let mut final_path: Option<PathBuf> = None;
     let (binary_tx, result_rx, app_result_tx) = match target {
         FileUploadTarget::Stream {
             binary_tx,
@@ -433,11 +423,10 @@ pub(crate) async fn save_req_to_target(
         } => (binary_tx, WriterResultRx::Stream(result_rx), None),
         FileUploadTarget::Path {
             path,
-            replace_existing,
             result_tx,
             progress_tx,
         } => {
-            final_path = Some((path.clone(), replace_existing));
+            final_path = Some(path.clone());
             let (binary_tx, result_rx) = spawn_file_writer(
                 async move {
                     let (file, guard) = create_staging_file(&path).await?;
@@ -561,17 +550,17 @@ pub(crate) async fn save_req_to_target(
             }
         }
 
-        if let (Some(guard), Some((final_path, replace_existing))) =
-            (staged_guard.as_mut(), final_path.as_ref())
-        {
+        if let (Some(guard), Some(final_path)) = (staged_guard.as_mut(), final_path.as_ref()) {
             let mut rename_err = None;
             for delay in [0u64, 50, 150, 300] {
                 if delay > 0 {
                     tokio::time::sleep(Duration::from_millis(delay)).await;
                 }
-                match commit_staged_file(guard.path(), final_path, *replace_existing).await {
-                    Ok(()) => {
-                        guard.disarm();
+                match commit_staged_file(guard.path(), final_path).await {
+                    Ok(staged_removed) => {
+                        if staged_removed {
+                            guard.disarm();
+                        }
                         rename_err = None;
                         break;
                     }
@@ -1008,9 +997,10 @@ mod tests {
         let (mut file, guard) = create_staging_file(&final_path).await.unwrap();
         use tokio::io::AsyncWriteExt;
         file.write_all(b"session-a-stale").await.unwrap();
-        drop(file);
+        file.flush().await.unwrap();
+        drop(file.into_std().await);
 
-        let err = commit_staged_file(guard.path(), &final_path, false)
+        let err = commit_staged_file(guard.path(), &final_path)
             .await
             .unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
@@ -1021,33 +1011,6 @@ mod tests {
             b"session-b-content"
         );
         assert_eq!(read_dir_names(&temp_dir).await, vec!["report.pdf"]);
-        tokio::fs::remove_dir_all(&temp_dir).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn commit_replace_existing_overwrites_placeholder_file() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("ls-save-replace-{}", uuid::Uuid::new_v4()));
-        tokio::fs::create_dir_all(&temp_dir).await.unwrap();
-
-        let final_path = temp_dir.join("placeholder.bin");
-        tokio::fs::write(&final_path, b"").await.unwrap();
-
-        let (mut file, mut guard) = create_staging_file(&final_path).await.unwrap();
-        use tokio::io::AsyncWriteExt;
-        file.write_all(b"uploaded-data").await.unwrap();
-        drop(file);
-
-        commit_staged_file(guard.path(), &final_path, true)
-            .await
-            .unwrap();
-        guard.disarm();
-
-        assert_eq!(
-            tokio::fs::read(&final_path).await.unwrap(),
-            b"uploaded-data"
-        );
-        assert_eq!(read_dir_names(&temp_dir).await, vec!["placeholder.bin"]);
         tokio::fs::remove_dir_all(&temp_dir).await.unwrap();
     }
 
