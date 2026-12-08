@@ -94,7 +94,7 @@ Future<String> createMissingDirectoriesAndroid({
   for (int i = 0; i < parts.length - 1; i++) {
     final subDirPath = parts.sublist(0, i + 1).join('/');
     if (i == 0) {
-      final existingOwner = owners[subDirPath];
+      final existingOwner = owners[subDirPath.toLowerCase()];
       if (existingOwner != null && existingOwner != effectiveOwner) {
         throw PlatformException(
           code: 'ALREADY_EXISTS',
@@ -113,7 +113,7 @@ Future<String> createMissingDirectoriesAndroid({
     if (existingFuture != null) {
       currentParentUri = await existingFuture;
       if (i == 0) {
-        final ownerAfterAwait = owners[subDirPath];
+        final ownerAfterAwait = owners[subDirPath.toLowerCase()];
         if (ownerAfterAwait != null && ownerAfterAwait != effectiveOwner) {
           throw PlatformException(
             code: 'ALREADY_EXISTS',
@@ -141,7 +141,7 @@ Future<String> createMissingDirectoriesAndroid({
       uriCache[subDirPath] = resolvedUri;
       createdDirectories.add(subDirPath);
       if (i == 0) {
-        owners[subDirPath] = effectiveOwner;
+        owners[subDirPath.toLowerCase()] = effectiveOwner;
       }
       return resolvedUri;
     }();

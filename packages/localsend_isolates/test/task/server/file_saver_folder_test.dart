@@ -374,11 +374,10 @@ void main() {
     expect(attemptedDirs, ['Folder']);
   });
 
-  test('SAF retries to numbered root on directory-local PERMISSION_DENIED and CREATE_FAILED in nested folders', () async {
+  test('SAF retries to numbered root on directory-local PERMISSION_DENIED and skips genuine collisions', () async {
     const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADownload';
     final rootDocUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: treeUri, suffix: null);
     const opaqueDir1 = '$treeUri/document/opaque-local-1';
-    const opaqueDir2 = '$treeUri/document/opaque-local-2';
     const opaqueDir3 = '$treeUri/document/opaque-local-3';
     const opaqueSub3 = '$treeUri/document/opaque-local-3-sub';
     final dirCalls = <(String documentUri, String directoryName)>[];
@@ -399,10 +398,7 @@ void main() {
             throw PlatformException(code: 'PERMISSION_DENIED', message: 'Restricted subfolder in Folder');
           }
           if (directoryName == 'Folder (2)' && documentUri == rootDocUri) {
-            return opaqueDir2;
-          }
-          if (directoryName == 'sub' && documentUri == opaqueDir2) {
-            throw PlatformException(code: 'CREATE_FAILED', message: 'Could not create subfolder in Folder (2)');
+            throw PlatformException(code: 'COLLISION_NOT_DIR', message: 'Occupied by file');
           }
           if (directoryName == 'Folder (3)' && documentUri == rootDocUri) {
             return opaqueDir3;
@@ -454,7 +450,6 @@ void main() {
         (rootDocUri, 'Folder'),
         (opaqueDir1, 'sub'),
         (rootDocUri, 'Folder (2)'),
-        (opaqueDir2, 'sub'),
         (rootDocUri, 'Folder (3)'),
         (opaqueDir3, 'sub'),
       ],
@@ -466,6 +461,47 @@ void main() {
         (opaqueSub3, 'b.txt'),
       ]),
     );
+  });
+
+  test('SAF stops fast when deep nested paths repeat non-collision failures instead of retrying 1,000 times', () async {
+    const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADownload';
+    final rootDocUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: treeUri, suffix: null);
+    const opaqueDir1 = '$treeUri/document/opaque-deep-1';
+    const opaqueDir2 = '$treeUri/document/opaque-deep-2';
+    final rootAttempts = <String>[];
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
+      final args = Map<Object?, Object?>.from(call.arguments as Map);
+      if (call.method == 'createDirectory') {
+        final documentUri = args['documentUri'] as String;
+        final directoryName = args['directoryName'] as String;
+        if (documentUri == rootDocUri) {
+          rootAttempts.add(directoryName);
+          return directoryName == 'Folder' ? opaqueDir1 : opaqueDir2;
+        }
+        throw PlatformException(code: 'PERMISSION_DENIED', message: 'Deep nested failure');
+      }
+      throw UnsupportedError('Unexpected method ${call.method}');
+    });
+
+    final state = ReceiveDirectoryState(
+      sessionFileNames: ['Folder/a/b/file.txt'],
+    );
+    await expectLater(
+      prepareFileSaveTarget(
+        destinationDirectory: treeUri,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/a/b/file.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+        androidSdkInt: 33,
+      ),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'PERMISSION_DENIED'),
+      ),
+    );
+    expect(rootAttempts, ['Folder', 'Folder (2)']);
   });
 
   test('SAF retries candidate-level CREATE_FAILED once and stops fast if parent repeats CREATE_FAILED', () async {
@@ -686,11 +722,79 @@ void main() {
     );
     expect(recoveredTarget.path, p.join(destPath, 'Folder', 'a.txt'));
   });
+
+  test('separates concurrent case-variant incoming roots onto distinct directories', () async {
+    final state = ReceiveDirectoryState(
+      sessionFileNames: ['folder/a.txt', 'Folder/b.txt'],
+    );
+
+    final targets = await Future.wait([
+      prepareFileSaveTarget(
+        destinationDirectory: destination.path,
+        cacheDirectory: cacheDir.path,
+        fileName: 'folder/a.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+      ),
+      prepareFileSaveTarget(
+        destinationDirectory: destination.path,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/b.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+      ),
+    ]);
+
+    final rootA = p.basename(p.dirname(targets[0].path!));
+    final rootB = p.basename(p.dirname(targets[1].path!));
+    expect(rootA, 'folder');
+    expect(rootB, 'Folder (2)');
+    expect(rootA.toLowerCase(), isNot(rootB.toLowerCase()));
+  });
+
+  test('separates concurrent distinct raw roots that collide after filename sanitization', () async {
+    final state = ReceiveDirectoryState(
+      sessionFileNames: ['foo:bar/a.txt', 'foo:bar/sub/c.txt', 'foo*bar/b.txt'],
+    );
+
+    final targets = await Future.wait([
+      prepareFileSaveTarget(
+        destinationDirectory: destination.path,
+        cacheDirectory: cacheDir.path,
+        fileName: 'foo:bar/a.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+      ),
+      prepareFileSaveTarget(
+        destinationDirectory: destination.path,
+        cacheDirectory: cacheDir.path,
+        fileName: 'foo:bar/sub/c.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+      ),
+      prepareFileSaveTarget(
+        destinationDirectory: destination.path,
+        cacheDirectory: cacheDir.path,
+        fileName: 'foo*bar/b.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+      ),
+    ]);
+
+    expect(targets[0].path, p.join(destination.path, 'foo_bar', 'a.txt'));
+    expect(targets[1].path, p.join(destination.path, 'foo_bar', 'sub', 'c.txt'));
+    expect(targets[2].path, p.join(destination.path, 'foo_bar (2)', 'b.txt'));
+  });
 }
 
 class _MockRustLibApi implements RustLibApi {
   @override
-  String crateApiFilenameSanitizeFileName({required String name}) => name;
+  String crateApiFilenameSanitizeFileName({required String name}) => name.replaceAll(RegExp(r'[:*]'), '_');
 
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnsupportedError('Not mocked: ${invocation.memberName}');
