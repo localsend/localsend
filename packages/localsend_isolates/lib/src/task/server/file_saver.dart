@@ -31,6 +31,11 @@ class _DirectoryScopeState {
   /// Synchronizes concurrent uploads resolving the same incoming raw root folder.
   final Map<String, Future<String>> inFlightRootResolutions = {};
 
+  /// Caches non-collision / permanent root resolution failures per incoming raw
+  /// root for this scope so later files in the same session fail fast without
+  /// repeating the candidate walk or creating unusable directories.
+  final Map<String, ({Object error, StackTrace stackTrace})> failedRootResolutions = {};
+
   /// Tracks created relative SAF/filesystem directory paths for this destination.
   final Set<String> createdDirectories = {};
 
@@ -488,6 +493,10 @@ Future<String> _resolveRootFolder({
   if (cached != null) {
     return Future.value(cached);
   }
+  final cachedFailure = scope.failedRootResolutions[rawRoot];
+  if (cachedFailure != null) {
+    return Future.error(cachedFailure.error, cachedFailure.stackTrace);
+  }
 
   final existingInFlight = scope.inFlightRootResolutions[rawRoot];
   if (existingInFlight != null) {
@@ -506,6 +515,10 @@ Future<String> _resolveRootFolder({
       final cachedAfterWait = scope.resolvedRootFolders[rawRoot];
       if (cachedAfterWait != null) {
         return cachedAfterWait;
+      }
+      final failedAfterWait = scope.failedRootResolutions[rawRoot];
+      if (failedAfterWait != null) {
+        Error.throwWithStackTrace(failedAfterWait.error, failedAfterWait.stackTrace);
       }
       return await resolveCandidate(scope, rawRoot, sanitizedRoot, allPrefixes);
     } finally {
@@ -571,6 +584,9 @@ Future<String> _resolveFilesystemRootFolder({
     resolveCandidate: (scope, rawRoot, sanitizedRoot, allPrefixes) async {
       Directory(parentDirectory).createSync(recursive: true);
 
+      var rootCreateFailures = 0;
+      var mergeSubdirFailures = 0;
+
       for (int counter = 1; counter <= _maxCollisionAttempts; counter++) {
         final candidate = counter == 1 ? sanitizedRoot : sanitizedRoot.withFolderCount(counter);
         if (counter > 1 && candidate.toLowerCase() == sanitizedRoot.toLowerCase()) {
@@ -593,24 +609,84 @@ Future<String> _resolveFilesystemRootFolder({
           continue;
         }
 
+        var createdNewRoot = false;
+        final createdSubdirs = <String>[];
         try {
           if (canCreateNew) {
-            Directory(candidateRoot).createSync();
+            try {
+              Directory(candidateRoot).createSync();
+              createdNewRoot = true;
+            } on PathExistsException {
+              // Concurrent race created this entry after type inspection; try next sibling.
+              continue;
+            } on FileSystemException catch (e, st) {
+              rootCreateFailures++;
+              if (!_isDirectoryWritable(parentDirectory) || _isPermanentFilesystemError(e) || rootCreateFailures >= 2) {
+                scope.failedRootResolutions[rawRoot] = (error: e, stackTrace: st);
+                rethrow;
+              }
+              continue;
+            }
           }
-          _createSubdirectoriesForCandidate(parentDirectory, candidate, allPrefixes);
+
+          _createSubdirectoriesForCandidate(
+            parentDirectory,
+            candidate,
+            allPrefixes,
+            createdSubdirs: createdNewRoot ? createdSubdirs : null,
+          );
           _recordRootResolution(scope, rawRoot, candidate);
           return candidate;
-        } on FileSystemException {
-          if (!_isDirectoryWritable(parentDirectory)) {
+        } on FileSystemException catch (e, st) {
+          _cleanupEmptyCreatedDirectories(candidateRoot, createdSubdirs, removeRoot: createdNewRoot);
+          if (createdNewRoot || _isPermanentFilesystemError(e) || !_isDirectoryWritable(parentDirectory)) {
+            scope.failedRootResolutions[rawRoot] = (error: e, stackTrace: st);
+            rethrow;
+          }
+          // Merging into an existing directory failed while creating a nested folder;
+          // allow falling back to a fresh numbered sibling once.
+          mergeSubdirFailures++;
+          if (mergeSubdirFailures >= 2) {
+            scope.failedRootResolutions[rawRoot] = (error: e, stackTrace: st);
             rethrow;
           }
           continue;
         }
       }
 
-      throw FileSystemException('Could not resolve destination directory for folder', sanitizedRoot);
+      final exhausted = FileSystemException('Could not resolve destination directory for folder', sanitizedRoot);
+      scope.failedRootResolutions[rawRoot] = (error: exhausted, stackTrace: StackTrace.current);
+      throw exhausted;
     },
   );
+}
+
+bool _isPermanentFilesystemError(FileSystemException e) {
+  final code = e.osError?.errorCode;
+  if (code == null) {
+    return false;
+  }
+  final permanentCodes = Platform.isWindows
+      ? const {19, 112, 123, 161, 206} // WRITE_PROTECT, DISK_FULL, INVALID_NAME, BAD_PATHNAME, FILENAME_EXCED_RANGE
+      : const {22, 28, 30, 36, 63, 69, 122}; // EINVAL, ENOSPC, EROFS, ENAMETOOLONG (Linux/Darwin), EDQUOT (Darwin/Linux)
+  return permanentCodes.contains(code);
+}
+
+void _cleanupEmptyCreatedDirectories(
+  String candidateRoot,
+  List<String> createdSubdirs, {
+  required bool removeRoot,
+}) {
+  for (final dirPath in createdSubdirs.reversed) {
+    try {
+      Directory(dirPath).deleteSync();
+    } catch (_) {}
+  }
+  if (removeRoot) {
+    try {
+      Directory(candidateRoot).deleteSync();
+    } catch (_) {}
+  }
 }
 
 Future<bool> _canMergeIntoDirectory(
@@ -645,14 +721,23 @@ Future<bool> _canMergeIntoDirectory(
 void _createSubdirectoriesForCandidate(
   String parentDirectory,
   String candidate,
-  List<List<String>> allPrefixes,
-) {
+  List<List<String>> allPrefixes, {
+  List<String>? createdSubdirs,
+}) {
   for (final prefix in allPrefixes) {
+    if (prefix.length <= 1) {
+      continue;
+    }
     final dirPath = p.joinAll([parentDirectory, candidate, ...prefix.skip(1)]);
     if (!p.isWithin(parentDirectory, dirPath)) {
       throw 'Path traversal detected';
     }
-    Directory(dirPath).createSync(recursive: true);
+    final directory = Directory(dirPath);
+    final existed = createdSubdirs != null && directory.existsSync();
+    directory.createSync(recursive: true);
+    if (createdSubdirs != null && !existed) {
+      createdSubdirs.add(dirPath);
+    }
   }
 }
 
@@ -666,7 +751,11 @@ Future<String> _resolveSafRootFolder({
     nameParts: nameParts,
     state: state,
     resolveCandidate: (scope, rawRoot, sanitizedRoot, allPrefixes) async {
-      var nonCollisionFailures = 0;
+      // Bound non-collision failures per error code (max 1 retry per kind, max 2
+      // retries total) so repeated deep failures fail fast while allowing a mixed
+      // directory-local PERMISSION_DENIED -> CREATE_FAILED pair to reach Folder (3).
+      final nonCollisionCounts = <String, int>{};
+      var totalNonCollisionFailures = 0;
 
       for (int counter = 1; counter <= _maxCollisionAttempts; counter++) {
         final candidate = counter == 1 ? sanitizedRoot : sanitizedRoot.withFolderCount(counter);
@@ -695,25 +784,32 @@ Future<String> _resolveSafRootFolder({
           }
           _recordRootResolution(scope, rawRoot, candidate);
           return candidate;
-        } on PlatformException catch (e) {
+        } on PlatformException catch (e, st) {
           _clearSafCacheForRoot(scope, candidate, rawRoot);
+          var countForKind = 0;
           if (e.code == 'CREATE_FAILED' || (isNestedDirectory && e.code == 'PERMISSION_DENIED')) {
-            nonCollisionFailures++;
+            countForKind = (nonCollisionCounts[e.code] ?? 0) + 1;
+            nonCollisionCounts[e.code] = countForKind;
+            totalNonCollisionFailures++;
           }
           if (_isSafRetryableError(
                 e,
                 isNestedDirectory: isNestedDirectory,
-                nonCollisionFailures: nonCollisionFailures,
+                countForKind: countForKind,
+                totalNonCollisionFailures: totalNonCollisionFailures,
               ) &&
               counter < _maxCollisionAttempts) {
             _logger.info('SAF folder collision/error for "$candidate" (${e.code}), trying next name');
             continue;
           }
+          scope.failedRootResolutions[rawRoot] = (error: e, stackTrace: st);
           rethrow;
         }
       }
 
-      throw StateError('Could not resolve SAF destination directory for $sanitizedRoot');
+      final exhausted = StateError('Could not resolve SAF destination directory for $sanitizedRoot');
+      scope.failedRootResolutions[rawRoot] = (error: exhausted, stackTrace: StackTrace.current);
+      throw exhausted;
     },
   );
 }
@@ -732,13 +828,14 @@ void _clearSafCacheForRoot(_DirectoryScopeState scope, String candidateRoot, Str
 bool _isSafRetryableError(
   PlatformException e, {
   required bool isNestedDirectory,
-  required int nonCollisionFailures,
+  required int countForKind,
+  required int totalNonCollisionFailures,
 }) {
   if (const {'ALREADY_EXISTS', 'COLLISION_NOT_DIR', 'DIR_NOT_WRITABLE'}.contains(e.code)) {
     return true;
   }
   if (e.code == 'CREATE_FAILED' || (isNestedDirectory && e.code == 'PERMISSION_DENIED')) {
-    return nonCollisionFailures < 2;
+    return countForKind < 2 && totalNonCollisionFailures < 3;
   }
   return false;
 }

@@ -463,29 +463,42 @@ void main() {
     );
   });
 
-  test('SAF stops fast when deep nested paths repeat non-collision failures instead of retrying 1,000 times', () async {
+  test('SAF stops fast when deep nested paths repeat non-collision failures and caches session exhaustion', () async {
     const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADownload';
     final rootDocUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: treeUri, suffix: null);
     const opaqueDir1 = '$treeUri/document/opaque-deep-1';
     const opaqueDir2 = '$treeUri/document/opaque-deep-2';
+    const opaqueMid1 = '$treeUri/document/opaque-mid-1';
+    const opaqueMid2 = '$treeUri/document/opaque-mid-2';
     final rootAttempts = <String>[];
+    var totalDirCalls = 0;
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
       final args = Map<Object?, Object?>.from(call.arguments as Map);
       if (call.method == 'createDirectory') {
+        totalDirCalls++;
         final documentUri = args['documentUri'] as String;
         final directoryName = args['directoryName'] as String;
         if (documentUri == rootDocUri) {
           rootAttempts.add(directoryName);
           return directoryName == 'Folder' ? opaqueDir1 : opaqueDir2;
         }
-        throw PlatformException(code: 'PERMISSION_DENIED', message: 'Deep nested failure');
+        if (directoryName == 'a' && documentUri == opaqueDir1) {
+          return opaqueMid1;
+        }
+        if (directoryName == 'a' && documentUri == opaqueDir2) {
+          return opaqueMid2;
+        }
+        if (directoryName == 'b' && (documentUri == opaqueMid1 || documentUri == opaqueMid2)) {
+          throw PlatformException(code: 'PERMISSION_DENIED', message: 'Deep nested failure');
+        }
+        throw StateError('Unexpected dir call: $documentUri / $directoryName');
       }
       throw UnsupportedError('Unexpected method ${call.method}');
     });
 
     final state = ReceiveDirectoryState(
-      sessionFileNames: ['Folder/a/b/file.txt'],
+      sessionFileNames: ['Folder/a/b/file.txt', 'Folder/a/b/second.txt'],
     );
     await expectLater(
       prepareFileSaveTarget(
@@ -502,6 +515,144 @@ void main() {
       ),
     );
     expect(rootAttempts, ['Folder', 'Folder (2)']);
+    final callsAfterFirstFailure = totalDirCalls;
+
+    // A later file for the same raw root in the same session fails fast without creating Folder (3).
+    await expectLater(
+      prepareFileSaveTarget(
+        destinationDirectory: treeUri,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/a/b/second.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+        androidSdkInt: 33,
+      ),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'PERMISSION_DENIED'),
+      ),
+    );
+    expect(rootAttempts, ['Folder', 'Folder (2)']);
+    expect(totalDirCalls, callsAfterFirstFailure);
+
+    // A new receive session starts fresh and can resolve once the provider permits it.
+    const opaqueMidFresh = '$treeUri/document/opaque-mid-fresh';
+    const opaqueLeafFresh = '$treeUri/document/opaque-leaf-fresh';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
+      final args = Map<Object?, Object?>.from(call.arguments as Map);
+      switch (call.method) {
+        case 'createDirectory':
+          final documentUri = args['documentUri'] as String;
+          final directoryName = args['directoryName'] as String;
+          if (directoryName == 'Folder' && documentUri == rootDocUri) {
+            return opaqueDir1;
+          }
+          if (directoryName == 'a' && documentUri == opaqueDir1) {
+            return opaqueMidFresh;
+          }
+          if (directoryName == 'b' && documentUri == opaqueMidFresh) {
+            return opaqueLeafFresh;
+          }
+          throw StateError('Unexpected dir call: $documentUri / $directoryName');
+        case 'createFile':
+          return {'uri': '$treeUri/document/opaque-fresh-file', 'fd': 501};
+        default:
+          throw UnsupportedError('Unexpected method ${call.method}');
+      }
+    });
+
+    final freshState = ReceiveDirectoryState(sessionFileNames: ['Folder/a/b/file.txt']);
+    final freshTarget = await prepareFileSaveTarget(
+      destinationDirectory: treeUri,
+      cacheDirectory: cacheDir.path,
+      fileName: 'Folder/a/b/file.txt',
+      saveToGallery: false,
+      createdDirectories: freshState.createdDirectories,
+      directoryState: freshState,
+      androidSdkInt: 33,
+    );
+    expect(freshTarget.fileDescriptor, 501);
+  });
+
+  test('SAF allows a mixed directory-local PERMISSION_DENIED and CREATE_FAILED pair to reach Folder (3)', () async {
+    const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADownload';
+    final rootDocUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: treeUri, suffix: null);
+    const opaqueDir1 = '$treeUri/document/opaque-mixed-1';
+    const opaqueDir2 = '$treeUri/document/opaque-mixed-2';
+    const opaqueDir3 = '$treeUri/document/opaque-mixed-3';
+    const opaqueSub3 = '$treeUri/document/opaque-mixed-3-sub';
+    final createdFiles = <(String parentUri, String fileName)>[];
+    var nextFd = 600;
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_localsendChannel, (call) async {
+      final args = Map<Object?, Object?>.from(call.arguments as Map);
+      switch (call.method) {
+        case 'createDirectory':
+          final documentUri = args['documentUri'] as String;
+          final directoryName = args['directoryName'] as String;
+          if (directoryName == 'Folder' && documentUri == rootDocUri) {
+            return opaqueDir1;
+          }
+          if (directoryName == 'sub' && documentUri == opaqueDir1) {
+            throw PlatformException(code: 'PERMISSION_DENIED', message: 'Nested permission denied on Folder');
+          }
+          if (directoryName == 'Folder (2)' && documentUri == rootDocUri) {
+            return opaqueDir2;
+          }
+          if (directoryName == 'sub' && documentUri == opaqueDir2) {
+            throw PlatformException(code: 'CREATE_FAILED', message: 'Nested create failed on Folder (2)');
+          }
+          if (directoryName == 'Folder (3)' && documentUri == rootDocUri) {
+            return opaqueDir3;
+          }
+          if (directoryName == 'sub' && documentUri == opaqueDir3) {
+            return opaqueSub3;
+          }
+          throw StateError('Unexpected dir call: $documentUri / $directoryName');
+        case 'createFile':
+          final parentUri = args['parentUri'] as String;
+          final fileName = args['fileName'] as String;
+          createdFiles.add((parentUri, fileName));
+          final id = nextFd++;
+          return {'uri': '$treeUri/document/opaque-mixed-file-$id', 'fd': id};
+        default:
+          throw UnsupportedError('Unexpected method ${call.method}');
+      }
+    });
+
+    final state = ReceiveDirectoryState(
+      sessionFileNames: ['Folder/a.txt', 'Folder/sub/b.txt'],
+    );
+    final targets = await Future.wait([
+      prepareFileSaveTarget(
+        destinationDirectory: treeUri,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/a.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+        androidSdkInt: 33,
+      ),
+      prepareFileSaveTarget(
+        destinationDirectory: treeUri,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/sub/b.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+        androidSdkInt: 33,
+      ),
+    ]);
+
+    expect(targets[0].fileDescriptor, isNotNull);
+    expect(targets[1].fileDescriptor, isNotNull);
+    expect(
+      createdFiles,
+      containsAll([
+        (opaqueDir3, 'a.txt'),
+        (opaqueSub3, 'b.txt'),
+      ]),
+    );
   });
 
   test('SAF retries candidate-level CREATE_FAILED once and stops fast if parent repeats CREATE_FAILED', () async {
@@ -789,6 +940,52 @@ void main() {
     expect(targets[0].path, p.join(destination.path, 'foo_bar', 'a.txt'));
     expect(targets[1].path, p.join(destination.path, 'foo_bar', 'sub', 'c.txt'));
     expect(targets[2].path, p.join(destination.path, 'foo_bar (2)', 'b.txt'));
+  });
+
+  test('permanent nested filesystem failure cleans up empty root and fails fast without creating 1,000 dirs', () async {
+    final tooLongSubdir = 'x' * 300;
+    final state = ReceiveDirectoryState(
+      sessionFileNames: ['Folder/$tooLongSubdir/file.txt', 'Folder/$tooLongSubdir/second.txt'],
+    );
+
+    await expectLater(
+      prepareFileSaveTarget(
+        destinationDirectory: destination.path,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/$tooLongSubdir/file.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(destination.listSync(), isEmpty);
+
+    // Subsequent files for the same exhausted root in this session fail fast too.
+    await expectLater(
+      prepareFileSaveTarget(
+        destinationDirectory: destination.path,
+        cacheDirectory: cacheDir.path,
+        fileName: 'Folder/$tooLongSubdir/second.txt',
+        saveToGallery: false,
+        createdDirectories: state.createdDirectories,
+        directoryState: state,
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(destination.listSync(), isEmpty);
+
+    // A fresh session starts clean.
+    final freshState = ReceiveDirectoryState(sessionFileNames: ['Folder/normal.txt']);
+    final recovered = await prepareFileSaveTarget(
+      destinationDirectory: destination.path,
+      cacheDirectory: cacheDir.path,
+      fileName: 'Folder/normal.txt',
+      saveToGallery: false,
+      createdDirectories: freshState.createdDirectories,
+      directoryState: freshState,
+    );
+    expect(recovered.path, p.join(destination.path, 'Folder', 'normal.txt'));
   });
 }
 
