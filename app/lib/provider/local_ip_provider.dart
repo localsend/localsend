@@ -91,47 +91,58 @@ Future<List<String>> _getIp({
     _logger.warning('Failed to get wifi IP', e);
   }
 
-  final nativeResult =
-      (await getNetworkInterfaces(
-            whitelist: whitelist,
-            blacklist: blacklist,
-          ))
-          .map((interface) => interface.addresses.map((a) => a.address).toList())
-          .expand((ip) => ip)
-          .where((ip) => !ip.contains(':')) // ignore IPv6 for now
-          .toList();
+  final interfaces = await getNetworkInterfaces(
+    whitelist: whitelist,
+    blacklist: blacklist,
+  );
+  final virtualIps = <String>{};
+  final nativeResult = <String>[];
+  for (final interface in interfaces) {
+    final isVirtual = isVirtualInterfaceName(interface.name);
+    for (final addr in interface.addresses) {
+      if (addr.address.contains(':')) {
+        continue;
+      }
+      nativeResult.add(addr.address);
+      if (isVirtual) {
+        virtualIps.add(addr.address);
+      }
+    }
+  }
 
-  final addresses = rankIpAddresses(nativeResult, ip);
+  final addresses = rankIpAddresses(nativeResult, ip, virtualIps: virtualIps);
   _logger.info('Network state: $addresses');
   return addresses;
 }
 
-List<String> rankIpAddresses(List<String> nativeResult, String? thirdPartyResult) {
+List<String> rankIpAddresses(
+  List<String> nativeResult,
+  String? thirdPartyResult, {
+  Set<String> virtualIps = const {},
+}) {
   if (thirdPartyResult == null) {
-    // only take the list
-    return nativeResult._rankIpAddresses(null);
+    return nativeResult._rankIpAddresses(null, virtualIps);
   } else if (nativeResult.isEmpty) {
-    // only take the first IP from third party library
     return [thirdPartyResult];
   } else if (thirdPartyResult.endsWith('.1')) {
-    // merge
-    return {thirdPartyResult, ...nativeResult}.toList()._rankIpAddresses(null);
+    return {thirdPartyResult, ...nativeResult}.toList()._rankIpAddresses(null, virtualIps);
   } else {
-    // merge but prefer result from third party library
-    return {thirdPartyResult, ...nativeResult}.toList()._rankIpAddresses(thirdPartyResult);
+    return {thirdPartyResult, ...nativeResult}.toList()._rankIpAddresses(thirdPartyResult, virtualIps);
   }
 }
 
-/// Sorts Ip addresses with first being the most likely primary local address
-/// Currently,
-/// - sorts ending with ".1" last
-/// - primary is always first
 extension ListIpExt on List<String> {
-  List<String> _rankIpAddresses(String? primary) {
-    return sorted((a, b) {
-      int scoreA = a == primary ? 10 : (a.endsWith('.1') ? 0 : 1);
-      int scoreB = b == primary ? 10 : (b.endsWith('.1') ? 0 : 1);
-      return scoreB.compareTo(scoreA);
-    });
+  List<String> _rankIpAddresses(String? primary, Set<String> virtualIps) {
+    int score(String ip) {
+      if (ip == primary) {
+        return 10;
+      }
+      if (virtualIps.contains(ip)) {
+        return ip.endsWith('.1') ? -2 : -1;
+      }
+      return ip.endsWith('.1') ? 0 : 1;
+    }
+
+    return sorted((a, b) => score(b).compareTo(score(a)));
   }
 }

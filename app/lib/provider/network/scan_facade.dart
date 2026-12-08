@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
+import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_isolates/isolate.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 /// Discovers devices in stages, cheapest first: multicast announcement and
@@ -16,9 +19,17 @@ class StartSmartScan extends AsyncGlobalAction {
 
   @override
   Future<void> reduce() async {
+    final prevIps = ref.read(localIpProvider).localIps;
+    await ref.redux(localIpProvider).dispatchAsync(FetchLocalIpAction());
+    final currentIps = ref.read(localIpProvider).localIps;
+    if (!const ListEquality<String>().equals(prevIps, currentIps)) {
+      ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryRestartAction());
+      await ref.notifier(serverProvider).ensureRunning();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
     final favorites = ref.read(favoritesProvider);
     final settings = ref.read(settingsProvider);
-    final networkInterfaces = ref.read(localIpProvider).localIps.take(maxInterfaces).toList();
+    final networkInterfaces = currentIps.take(maxInterfaces).toList();
 
     await ref
         .redux(nearbyDevicesProvider)

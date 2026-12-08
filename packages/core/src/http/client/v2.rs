@@ -1,18 +1,24 @@
-use super::{ClientError, ResponseExt, ResultWithPublicKey};
+use super::{ClientBuildConfig, ClientError, ResponseExt, ResultWithPublicKey};
 use crate::http::client::url::{ApiVersion, TargetUrl};
 use crate::http::dto_v2::{
     InfoResponseDtoV2, PrepareDownloadResponseDtoV2, PrepareUploadRequestDtoV2,
     PrepareUploadResponseDtoV2, PrepareUploadResultV2, RegisterDtoV2, RegisterResponseDtoV2,
 };
 use crate::model::discovery::ProtocolType;
+use crate::util::interface::select_local_address_for_host;
 use futures_util::StreamExt;
 use reqwest::{Response, StatusCode};
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::Mutex;
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
 /// HTTP client for LocalSend Protocol v2.2.
 pub struct LsHttpClientV2 {
     client: reqwest::Client,
+    config: Option<ClientBuildConfig>,
+    bound_clients: Mutex<HashMap<IpAddr, reqwest::Client>>,
 }
 
 impl LsHttpClientV2 {
@@ -35,8 +41,30 @@ impl LsHttpClientV2 {
         expected_fingerprint: Option<String>,
         timeout: Option<std::time::Duration>,
     ) -> Result<Self, ClientError> {
+        let config =
+            super::make_client_build_config(private_key, cert, expected_fingerprint, timeout);
+        let client = config.build(None)?;
         Ok(Self {
-            client: super::create_reqwest_client(private_key, cert, expected_fingerprint, timeout)?,
+            client,
+            config: Some(config),
+            bound_clients: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub fn try_new_with_local_address(
+        private_key: &str,
+        cert: &str,
+        expected_fingerprint: Option<String>,
+        timeout: Option<std::time::Duration>,
+        local_address: Option<IpAddr>,
+    ) -> Result<Self, ClientError> {
+        let config =
+            super::make_client_build_config(private_key, cert, expected_fingerprint, timeout);
+        let client = config.build(local_address)?;
+        Ok(Self {
+            client,
+            config: None,
+            bound_clients: Mutex::new(HashMap::new()),
         })
     }
 
@@ -56,7 +84,37 @@ impl LsHttpClientV2 {
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
 
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            config: None,
+            bound_clients: Mutex::new(HashMap::new()),
+        })
+    }
+
+    fn client_for_host(&self, host: &str) -> (reqwest::Client, bool) {
+        let Some(config) = &self.config else {
+            return (self.client.clone(), false);
+        };
+        let Some(local_addr) = select_local_address_for_host(host) else {
+            return (self.client.clone(), false);
+        };
+        if let Ok(guard) = self.bound_clients.lock() {
+            if let Some(existing) = guard.get(&local_addr) {
+                return (existing.clone(), true);
+            }
+        }
+        match config.build(Some(local_addr)) {
+            Ok(bound) => {
+                if let Ok(mut guard) = self.bound_clients.lock() {
+                    guard.insert(local_addr, bound.clone());
+                }
+                (bound, true)
+            }
+            Err(err) => {
+                tracing::debug!("Could not bind local address {local_addr}: {err}");
+                (self.client.clone(), false)
+            }
+        }
     }
 
     /// Registers with another device for discovery.
@@ -88,13 +146,31 @@ impl LsHttpClientV2 {
         }
         .to_string();
 
-        let res = self
-            .client
+        let body_json = serde_json::to_string(&payload)?;
+        let (client, is_bound) = self.client_for_host(ip);
+        let res = match client
             .post(&url)
             .header("Content-Type", "application/json")
-            .body(serde_json::to_string(&payload)?)
+            .body(body_json.clone())
             .send()
-            .await?;
+            .await
+        {
+            Ok(res) => res,
+            Err(err) if is_bound => {
+                let err = ClientError::from(err);
+                if err.is_unreachable() {
+                    self.client
+                        .post(&url)
+                        .header("Content-Type", "application/json")
+                        .body(body_json)
+                        .send()
+                        .await?
+                } else {
+                    return Err(err);
+                }
+            }
+            Err(err) => return Err(err.into()),
+        };
 
         if res.status() != StatusCode::OK {
             return res.into_error().await;
@@ -174,13 +250,31 @@ impl LsHttpClientV2 {
         // that stalls after sending the headers would otherwise keep the
         // cancelled request alive.
         let response = async {
-            let res = self
-                .client
+            let body_json = serde_json::to_string(&payload)?;
+            let (client, is_bound) = self.client_for_host(ip);
+            let res = match client
                 .post(&url)
                 .header("Content-Type", "application/json")
-                .body(serde_json::to_string(&payload)?)
+                .body(body_json.clone())
                 .send()
-                .await?;
+                .await
+            {
+                Ok(res) => res,
+                Err(err) if is_bound => {
+                    let err = ClientError::from(err);
+                    if err.is_unreachable() {
+                        self.client
+                            .post(&url)
+                            .header("Content-Type", "application/json")
+                            .body(body_json)
+                            .send()
+                            .await?
+                    } else {
+                        return Err(err);
+                    }
+                }
+                Err(err) => return Err(err.into()),
+            };
 
             if protocol == ProtocolType::Https {
                 super::verify_cert_from_res(&res, public_key)?;
@@ -265,7 +359,8 @@ impl LsHttpClientV2 {
 
         // Cancellation must also cover reading an error body.
         let response = async {
-            let res = self.client.post(&url).body(body).send().await?;
+            let (client, _) = self.client_for_host(ip);
+            let res = client.post(&url).body(body).send().await?;
 
             if protocol == ProtocolType::Https {
                 super::verify_cert_from_res(&res, public_key)?;
@@ -311,7 +406,8 @@ impl LsHttpClientV2 {
         }
         .to_string();
 
-        self.client.post(&url).send().await?;
+        let (client, _) = self.client_for_host(ip);
+        client.post(&url).send().await?;
 
         Ok(())
     }
@@ -345,7 +441,8 @@ impl LsHttpClientV2 {
         }
         .to_string();
 
-        let res = self.client.get(&url).send().await?;
+        let (client, _) = self.client_for_host(ip);
+        let res = client.get(&url).send().await?;
 
         if res.status() != StatusCode::OK {
             return res.into_error().await;
@@ -403,7 +500,8 @@ impl LsHttpClientV2 {
         }
         .to_string();
 
-        let res = self.client.post(&url).send().await?;
+        let (client, _) = self.client_for_host(ip);
+        let res = client.post(&url).send().await?;
 
         if res.status() != StatusCode::OK {
             return res.into_error().await;
@@ -447,7 +545,8 @@ impl LsHttpClientV2 {
         }
         .to_string();
 
-        let res = self.client.get(&url).send().await?;
+        let (client, _) = self.client_for_host(ip);
+        let res = client.get(&url).send().await?;
 
         if res.status() != StatusCode::OK {
             return res.into_error().await;

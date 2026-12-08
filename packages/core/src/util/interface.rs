@@ -1,6 +1,105 @@
 //! Enumeration and filtering of the local network interfaces.
 
 use std::net::{IpAddr, Ipv4Addr};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const VIRTUAL_PATTERNS: &[&str] = &[
+    "tun", "tap", "utun", "wintun", "wireguard", "tailscale", "vethernet", "docker", "veth",
+    "vboxnet", "vmnet", "virbr", "hamachi", "zerotier", "nordlynx", "proton", "clash", "mihomo",
+    "sing-box", "openvpn", "npcap", "loopback", "wsl", "ppp",
+];
+
+pub fn is_virtual_interface_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    VIRTUAL_PATTERNS.iter().any(|p| lower.contains(p))
+        || lower == "wg"
+        || lower.starts_with("br-")
+        || (lower.starts_with("wg")
+            && lower
+                .as_bytes()
+                .get(2)
+                .is_some_and(|b| b.is_ascii_digit() || *b == b'-' || *b == b'_'))
+}
+
+fn is_private_lan_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            !v4.is_loopback()
+                && !v4.is_unspecified()
+                && !v4.is_multicast()
+                && (v4.is_private() || v4.is_link_local())
+        }
+        IpAddr::V6(v6) => {
+            !v6.is_loopback()
+                && !v6.is_unspecified()
+                && !v6.is_multicast()
+                && (v6.segments()[0] & 0xfe00) == 0xfc00
+        }
+    }
+}
+
+fn select_local_address_for_target(
+    target: IpAddr,
+    candidates: &[(IpAddr, u8, bool)],
+) -> Option<IpAddr> {
+    if !is_private_lan_ip(target) {
+        return None;
+    }
+    candidates
+        .iter()
+        .filter(|&&(addr, prefix, _)| match (target, addr) {
+            (IpAddr::V4(a), IpAddr::V4(b)) if prefix > 0 && prefix <= 32 => {
+                let mask = u32::MAX.checked_shl(32 - u32::from(prefix)).unwrap_or(0);
+                (u32::from(a) & mask) == (u32::from(b) & mask)
+            }
+            (IpAddr::V6(a), IpAddr::V6(b)) if prefix > 0 && prefix <= 128 => {
+                let mask = u128::MAX.checked_shl(128 - u32::from(prefix)).unwrap_or(0);
+                (u128::from(a) & mask) == (u128::from(b) & mask)
+            }
+            _ => false,
+        })
+        .max_by_key(|&&(_, prefix, is_virtual)| (!is_virtual, prefix))
+        .map(|&(addr, _, _)| addr)
+}
+
+static LOCAL_ADDR_CACHE: Mutex<Option<(Instant, Vec<(IpAddr, u8, bool)>)>> = Mutex::new(None);
+
+pub fn select_local_address_for_host(host: &str) -> Option<IpAddr> {
+    let trimmed = host.trim().trim_start_matches('[').trim_end_matches(']');
+    if trimmed.contains('%') {
+        return None;
+    }
+    let target: IpAddr = trimmed.parse().ok()?;
+    if !is_private_lan_ip(target) {
+        return None;
+    }
+    let now = Instant::now();
+    if let Ok(guard) = LOCAL_ADDR_CACHE.lock() {
+        if let Some((at, cached)) = guard.as_ref() {
+            if now.duration_since(*at) < Duration::from_secs(2) {
+                return select_local_address_for_target(target, cached);
+            }
+        }
+    }
+    let candidates: Vec<(IpAddr, u8, bool)> = if_addrs::get_if_addrs()
+        .ok()?
+        .into_iter()
+        .filter(|i| !i.is_loopback())
+        .map(|i| {
+            let (addr, prefix) = match i.addr {
+                if_addrs::IfAddr::V4(v4) => (IpAddr::V4(v4.ip), u32::from(v4.netmask).leading_ones() as u8),
+                if_addrs::IfAddr::V6(v6) => (IpAddr::V6(v6.ip), u128::from(v6.netmask).leading_ones() as u8),
+            };
+            (addr, prefix, is_virtual_interface_name(&i.name))
+        })
+        .collect();
+    let selected = select_local_address_for_target(target, &candidates);
+    if let Ok(mut guard) = LOCAL_ADDR_CACHE.lock() {
+        *guard = Some((now, candidates));
+    }
+    selected
+}
 
 /// Restricts the network interfaces that are used.
 ///
@@ -170,6 +269,13 @@ pub(crate) fn local_interfaces(filter: &InterfaceFilter) -> std::io::Result<Loca
         }
     }
 
+    result
+        .v4
+        .sort_by_key(|entry| is_virtual_interface_name(&entry.name));
+    result
+        .v6
+        .sort_by_key(|entry| is_virtual_interface_name(&entry.name));
+
     Ok(result)
 }
 
@@ -263,5 +369,25 @@ mod tests {
 
         assert!(!filter.is_ignored(&[ip("192.168.2.42")]));
         assert!(filter.is_ignored(&[ip("192.168.1.42")]));
+    }
+
+    #[test]
+    fn test_virtual_and_local_address_selection() {
+        assert!(is_virtual_interface_name("Tailscale"));
+        assert!(is_virtual_interface_name("wg0"));
+        assert!(is_virtual_interface_name("vEthernet (WSL)"));
+        assert!(!is_virtual_interface_name("Wi-Fi"));
+        assert!(!is_virtual_interface_name("eth0"));
+
+        let candidates = [
+            (ip("192.168.0.50"), 24, true),
+            (ip("192.168.0.10"), 24, false),
+            (ip("192.168.0.130"), 25, false),
+        ];
+        assert_eq!(select_local_address_for_target(ip("192.168.0.2"), &candidates), Some(ip("192.168.0.10")));
+        assert_eq!(select_local_address_for_target(ip("192.168.0.200"), &candidates), Some(ip("192.168.0.130")));
+        assert_eq!(select_local_address_for_target(ip("192.168.1.2"), &candidates), None);
+        assert_eq!(select_local_address_for_target(ip("127.0.0.1"), &candidates), None);
+        assert_eq!(select_local_address_for_target(ip("100.64.0.2"), &candidates), None);
     }
 }

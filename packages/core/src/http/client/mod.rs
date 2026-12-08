@@ -15,8 +15,32 @@ use reqwest::Response;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
 use std::sync::Arc;
+use std::time::Duration;
 use thiserror::Error;
+
+#[derive(Clone)]
+pub(super) struct ClientBuildConfig {
+    pub private_key: String,
+    pub cert: String,
+    pub expected_fingerprint: Option<String>,
+    pub timeout: Option<Duration>,
+    pub connect_timeout: Option<Duration>,
+}
+
+impl ClientBuildConfig {
+    pub fn build(&self, local_address: Option<IpAddr>) -> Result<reqwest::Client, ClientError> {
+        build_reqwest_client(
+            &self.private_key,
+            &self.cert,
+            self.expected_fingerprint.clone(),
+            self.timeout,
+            self.connect_timeout,
+            local_address,
+        )
+    }
+}
 
 pub enum LsHttpClient {
     V2(LsHttpClientV2),
@@ -237,7 +261,26 @@ pub(super) fn create_reqwest_client(
         expected_fingerprint,
         timeout,
         connect_timeout,
+        None,
     )
+}
+
+pub(super) fn make_client_build_config(
+    private_key: &str,
+    cert: &str,
+    expected_fingerprint: Option<String>,
+    timeout: Option<std::time::Duration>,
+) -> ClientBuildConfig {
+    let connect_timeout = expected_fingerprint
+        .is_some()
+        .then_some(PINNED_CONNECT_TIMEOUT);
+    ClientBuildConfig {
+        private_key: private_key.to_string(),
+        cert: cert.to_string(),
+        expected_fingerprint,
+        timeout,
+        connect_timeout,
+    }
 }
 
 /// [`create_reqwest_client`] with an explicit connect timeout, so tests do not
@@ -248,6 +291,7 @@ fn build_reqwest_client(
     expected_fingerprint: Option<String>,
     timeout: Option<std::time::Duration>,
     connect_timeout: Option<std::time::Duration>,
+    local_address: Option<IpAddr>,
 ) -> Result<reqwest::Client, ClientError> {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
@@ -284,6 +328,10 @@ fn build_reqwest_client(
         // than the one whose certificate is being verified.
         .redirect(reqwest::redirect::Policy::none())
         .dns_resolver(Arc::new(ScopedHostResolver));
+
+    if let Some(addr) = local_address {
+        builder = builder.local_address(addr);
+    }
 
     if let Some(connect_timeout) = connect_timeout {
         builder = builder.connect_timeout(connect_timeout);
@@ -603,6 +651,7 @@ mod tests {
             Some(identity.fingerprint),
             None,
             Some(TEST_CONNECT_TIMEOUT),
+            None,
         )
         .unwrap()
     }

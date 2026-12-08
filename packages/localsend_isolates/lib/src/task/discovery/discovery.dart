@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/discovery_event.dart';
@@ -55,9 +56,18 @@ class DiscoveryService {
   Future<void> _runListener(StreamController<DiscoveryEvent> events) async {
     // Announcements are only answered while the server runs: the answer would
     // advertise an HTTP port that nobody listens on otherwise.
+    const listEq = ListEquality<String>();
     _ref.stream(syncProvider).listen((event) {
       if (event.prev.serverRunning != event.next.serverRunning) {
         unawaited(_discovery?.setAnswerAnnouncements(answer: event.next.serverRunning));
+      }
+      final networkChanged =
+          !listEq.equals(event.prev.networkWhitelist, event.next.networkWhitelist) ||
+          !listEq.equals(event.prev.networkBlacklist, event.next.networkBlacklist) ||
+          event.prev.multicastGroup != event.next.multicastGroup ||
+          event.prev.port != event.next.port;
+      if (networkChanged) {
+        restartListener();
       }
     });
 
