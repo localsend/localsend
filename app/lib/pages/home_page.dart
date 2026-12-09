@@ -142,6 +142,10 @@ class _HomePageState extends State<HomePage> with Refena {
                       children: [
                         PageView(
                           controller: vm.controller,
+                          // Not horizontal: left/right focus traversal (TV remote, arrow keys) prefers any node in the same
+                          // horizontal Scrollable, which skipped the side menu for an off-screen button of the tab.
+                          // Tabs are switched without animation, so the axis is not visible.
+                          scrollDirection: Axis.vertical,
                           physics: const NeverScrollableScrollPhysics(),
                           children: const [
                             ReceiveTab(),
