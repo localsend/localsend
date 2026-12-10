@@ -10,6 +10,7 @@ import 'package:localsend_app/pages/settings/network_interfaces_page.dart';
 import 'package:localsend_app/pages/tabs/settings_tab_controller.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
@@ -682,12 +683,20 @@ class _BooleanEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return _SettingsEntry(
-      label: label,
-      description: description,
-      // The ring goes around the whole box, like the other entries, not around the switch.
-      child: TvFocusRing.around(
-        shape: RoundedRectangleBorder(borderRadius: theme.inputDecorationTheme.borderRadius),
+    final borderRadius = theme.inputDecorationTheme.borderRadius;
+    final toggle = Switch(
+      value: value,
+      onChanged: onChanged,
+      activeTrackColor: theme.colorScheme.primary,
+      activeThumbColor: theme.colorScheme.onPrimary,
+      inactiveThumbColor: theme.colorScheme.outline,
+      inactiveTrackColor: theme.colorScheme.surface,
+    );
+
+    if (!context.watch(tvProvider)) {
+      return _SettingsEntry(
+        label: label,
+        description: description,
         child: Stack(
           children: [
             Container(
@@ -695,22 +704,36 @@ class _BooleanEntry extends StatelessWidget {
               height: 50,
               decoration: BoxDecoration(
                 color: theme.inputDecorationTheme.fillColor,
-                borderRadius: theme.inputDecorationTheme.borderRadius,
+                borderRadius: borderRadius,
               ),
             ),
             Positioned.fill(
-              child: Center(
-                child: Switch(
-                  value: value,
-                  onChanged: onChanged,
-                  activeTrackColor: theme.colorScheme.primary,
-                  activeThumbColor: theme.colorScheme.onPrimary,
-                  inactiveThumbColor: theme.colorScheme.outline,
-                  inactiveTrackColor: theme.colorScheme.surface,
-                ),
-              ),
+              child: Center(child: toggle),
             ),
           ],
+        ),
+      );
+    }
+
+    // On TV the whole box takes focus and OK toggles it, not the narrow switch:
+    // directional focus measures from the focused control, and from the switch, buttons beside the box
+    // (such as the Server row's Stop) counted as being to its right or closer than the side menu.
+    return _SettingsEntry(
+      label: label,
+      description: description,
+      child: InkWell(
+        onTap: onChanged == null ? null : () => onChanged!(!value),
+        borderRadius: borderRadius,
+        child: TvFocusRing(
+          shape: RoundedRectangleBorder(borderRadius: borderRadius),
+          child: Ink(
+            height: 50,
+            decoration: BoxDecoration(
+              color: theme.inputDecorationTheme.fillColor,
+              borderRadius: borderRadius,
+            ),
+            child: Center(child: ExcludeFocus(child: toggle)),
+          ),
         ),
       ),
     );

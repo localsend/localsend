@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/util/i18n.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_app/widget/tv_focus_ring.dart';
@@ -13,6 +14,7 @@ class LanguagePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Translations.of(context);
     final activeLocale = context.ref.watch(settingsProvider.select((s) => s.locale));
+    final isTv = context.ref.watch(tvProvider);
     const shape = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10)));
     return Scaffold(
       appBar: AppBar(
@@ -29,6 +31,9 @@ class LanguagePage extends StatelessWidget {
               shape: shape,
               child: ListTile(
                 shape: shape,
+                // On TV, start on the first item instead of the AppBar's back button.
+                // Not on the active language: the list is lazy, so an item further down may not be built or be off-screen.
+                autofocus: isTv && locale == null,
                 onTap: () async {
                   await context.ref.notifier(settingsProvider).setLocale(locale);
                   if (locale == null) {

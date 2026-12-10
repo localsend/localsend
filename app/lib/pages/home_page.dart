@@ -10,9 +10,11 @@ import 'package:localsend_app/pages/tabs/receive_tab.dart';
 import 'package:localsend_app/pages/tabs/send_tab.dart';
 import 'package:localsend_app/pages/tabs/settings_tab.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:localsend_app/widget/tv_focus_ring.dart';
+import 'package:localsend_app/widget/tv_side_menu_focus.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 enum HomeTab {
@@ -107,68 +109,67 @@ class _HomePageState extends State<HomePage> with Refena {
       child: ResponsiveBuilder(
         builder: (sizingInformation) {
           return Scaffold(
-            body: Row(
-              children: [
-                if (!sizingInformation.isMobile)
-                  NavigationRail(
-                    selectedIndex: vm.currentTab.index,
-                    onDestinationSelected: (index) => vm.changeTab(HomeTab.values[index]),
-                    extended: sizingInformation.isDesktop,
-                    backgroundColor: Theme.of(context).cardColorWithElevation,
-                    leading: sizingInformation.isDesktop
-                        ? const Column(
-                            children: [
-                              SizedBox(height: 20),
-                              Text(
-                                'LocalSend',
-                                style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
-                                textAlign: TextAlign.center,
-                              ),
-                              SizedBox(height: 20),
-                            ],
-                          )
-                        : null,
-                    destinations: HomeTab.values.map((tab) {
-                      return NavigationRailDestination(
-                        icon: _RailIcon(icon: tab.icon),
-                        label: Text(tab.label),
-                      );
-                    }).toList(),
-                  ),
-                Expanded(
-                  child: SafeArea(
-                    left: sizingInformation.isMobile,
-                    child: Stack(
-                      children: [
-                        PageView(
-                          controller: vm.controller,
-                          physics: const NeverScrollableScrollPhysics(),
-                          children: const [
-                            ReceiveTab(),
-                            SendTab(),
-                            SettingsTab(),
-                          ],
-                        ),
-                        if (_dragAndDropIndicator)
-                          Container(
-                            width: double.infinity,
-                            decoration: BoxDecoration(
-                              color: Theme.of(context).scaffoldBackgroundColor,
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
+            body: TvSideMenuFocus(
+              selectedIndex: vm.currentTab.index,
+              menu: sizingInformation.isMobile
+                  ? null
+                  : NavigationRail(
+                      selectedIndex: vm.currentTab.index,
+                      onDestinationSelected: (index) => vm.changeTab(HomeTab.values[index]),
+                      extended: sizingInformation.isDesktop,
+                      backgroundColor: Theme.of(context).cardColorWithElevation,
+                      leading: sizingInformation.isDesktop
+                          ? const Column(
                               children: [
-                                const Icon(Icons.file_download, size: 128),
-                                const SizedBox(height: 30),
-                                Text(t.sendTab.placeItems, style: Theme.of(context).textTheme.titleLarge),
+                                SizedBox(height: 20),
+                                Text(
+                                  'LocalSend',
+                                  style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
+                                  textAlign: TextAlign.center,
+                                ),
+                                SizedBox(height: 20),
                               ],
-                            ),
-                          ),
+                            )
+                          : null,
+                      destinations: HomeTab.values.map((tab) {
+                        return NavigationRailDestination(
+                          // The initial tab, not the current one: the tab is only set after the first frame.
+                          icon: _RailIcon(icon: tab.icon, autofocus: tab == widget.initialTab),
+                          label: Text(tab.label),
+                        );
+                      }).toList(),
+                    ),
+              page: SafeArea(
+                left: sizingInformation.isMobile,
+                child: Stack(
+                  children: [
+                    PageView(
+                      controller: vm.controller,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: const [
+                        ReceiveTab(),
+                        SendTab(),
+                        SettingsTab(),
                       ],
                     ),
-                  ),
+                    if (_dragAndDropIndicator)
+                      Container(
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).scaffoldBackgroundColor,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.file_download, size: 128),
+                            const SizedBox(height: 30),
+                            Text(t.sendTab.placeItems, style: Theme.of(context).textTheme.titleLarge),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
-              ],
+              ),
             ),
             bottomNavigationBar: sizingInformation.isMobile
                 ? NavigationBar(
@@ -187,10 +188,31 @@ class _HomePageState extends State<HomePage> with Refena {
 }
 
 /// [NavigationRail] has no focus style, so on TV the icon draws the ring around the indicator it is centered in.
-class _RailIcon extends StatelessWidget {
+class _RailIcon extends StatefulWidget {
   final IconData icon;
 
-  const _RailIcon({required this.icon});
+  /// On TV, focuses this item when the page opens with nothing focused, so that the first key press starts from the menu.
+  /// Otherwise the first Down goes to the topmost control, such as the History button of the Receive tab.
+  final bool autofocus;
+
+  const _RailIcon({required this.icon, required this.autofocus});
+
+  @override
+  State<_RailIcon> createState() => _RailIconState();
+}
+
+class _RailIconState extends State<_RailIcon> {
+  bool _didAutofocus = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.autofocus && !_didAutofocus && context.ref.read(tvProvider)) {
+      _didAutofocus = true;
+      // The destination's ink well owns the focus node; like Focus.autofocus, this only applies if nothing else has focus.
+      FocusScope.of(context).autofocus(Focus.of(context));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -200,7 +222,7 @@ class _RailIcon extends StatelessWidget {
       height: 32,
       child: TvFocusRing(
         shape: const StadiumBorder(),
-        child: Center(child: Icon(icon)),
+        child: Center(child: Icon(widget.icon)),
       ),
     );
   }
