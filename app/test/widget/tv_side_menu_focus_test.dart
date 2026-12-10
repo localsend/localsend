@@ -186,6 +186,46 @@ void main() {
     expect(item(tester, Icons.send).hasPrimaryFocus, isTrue);
   });
 
+  testWidgets('TV: Right reveals the restored control if the page scrolled while in the menu', (tester) async {
+    // Like the Settings tab: a SingleChildScrollView keeps controls scrolled out of view attached.
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await pumpMenu(
+      tester,
+      isTv: true,
+      page: SingleChildScrollView(
+        controller: controller,
+        child: Column(
+          children: [
+            const SizedBox(height: 800),
+            button(first),
+            const SizedBox(height: 1500),
+          ],
+        ),
+      ),
+    );
+
+    void expectFirstVisible() {
+      final viewport = tester.getRect(find.byType(SingleChildScrollView));
+      expect(first.rect.top, greaterThanOrEqualTo(viewport.top));
+      expect(first.rect.bottom, lessThanOrEqualTo(viewport.bottom));
+    }
+
+    for (final scrollTo in [0.0, controller.position.maxScrollExtent]) {
+      controller.jumpTo(700);
+      await focus(tester, first);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(item(tester, Icons.send).hasPrimaryFocus, isTrue);
+
+      // Below the viewport, then above it.
+      controller.jumpTo(scrollTo);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(first.hasPrimaryFocus, isTrue);
+      expectFirstVisible();
+    }
+  });
+
   testWidgets('TV, right-to-left: Left enters the page and Right returns to the selected item', (tester) async {
     await pumpMenu(tester, isTv: true, direction: TextDirection.rtl);
     await focus(tester, item(tester, Icons.wifi));

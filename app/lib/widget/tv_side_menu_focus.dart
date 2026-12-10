@@ -80,6 +80,10 @@ class _TvSideMenuFocusState extends State<TvSideMenuFocus> {
     final last = _lastPageFocus;
     if (last != null && last.canRequestFocus && _pageNode.traversalDescendants.contains(last)) {
       last.requestFocus();
+      // The page may have scrolled since, such as with a mouse wheel. Each call only scrolls in one direction, if needed.
+      final lastContext = last.context!;
+      Scrollable.ensureVisible(lastContext, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart); // ignore: discarded_futures
+      Scrollable.ensureVisible(lastContext, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd); // ignore: discarded_futures
       return KeyEventResult.handled;
     }
 
