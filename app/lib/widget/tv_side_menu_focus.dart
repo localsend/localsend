@@ -6,6 +6,7 @@ import 'package:refena_flutter/refena_flutter.dart';
 /// Lays out a vertical [menu] at the start side and the [page] next to it, like a [Row] with the page [Expanded].
 ///
 /// On TV, moving between them with the D-pad no longer goes to whatever control is closest:
+/// - Up and Down stay inside the menu, and do nothing at its first and last item.
 /// - Towards the page (Right in a left-to-right layout), the menu enters the page on the control that was focused when it was
 ///   left, or else on the first visible control of the page, in reading order.
 /// - Towards the menu, a control of the page with no other control of the page in its row goes to the [selectedIndex] item
@@ -64,7 +65,15 @@ class _TvSideMenuFocusState extends State<TvSideMenuFocus> {
   }
 
   KeyEventResult _onMenuKeyEvent(FocusNode node, KeyEvent event) {
-    if (!_isTv || event is KeyUpEvent || !_isTowardsPage(event.logicalKey)) {
+    if (!_isTv || event is KeyUpEvent) {
+      return KeyEventResult.ignored;
+    }
+
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
+      return _moveInMenu(down: key == LogicalKeyboardKey.arrowDown);
+    }
+    if (!_isTowardsPage(key)) {
       return KeyEventResult.ignored;
     }
 
@@ -94,13 +103,32 @@ class _TvSideMenuFocusState extends State<TvSideMenuFocus> {
       return KeyEventResult.ignored;
     }
 
-    final items = _menuNode.traversalDescendants.toList()..sort((a, b) => a.rect.top.compareTo(b.rect.top));
+    final items = _menuItems();
     if (widget.selectedIndex < 0 || widget.selectedIndex >= items.length) {
       return KeyEventResult.ignored;
     }
     _lastPageFocus = focused;
     items[widget.selectedIndex].requestFocus();
     return KeyEventResult.handled;
+  }
+
+  /// Moves to the menu item above or below, and stays on the first and last item:
+  /// directional focus would otherwise continue from the last item into the page, such as onto the Send tab's Refresh button.
+  KeyEventResult _moveInMenu({required bool down}) {
+    final items = _menuItems();
+    final index = items.indexWhere((item) => item.hasPrimaryFocus);
+    if (index == -1) {
+      return KeyEventResult.ignored;
+    }
+    final next = down ? index + 1 : index - 1;
+    if (next >= 0 && next < items.length) {
+      items[next].requestFocus();
+    }
+    return KeyEventResult.handled;
+  }
+
+  List<FocusNode> _menuItems() {
+    return _menuNode.traversalDescendants.toList()..sort((a, b) => a.rect.top.compareTo(b.rect.top));
   }
 
   /// Whether the page has a control in the row of [focused] on the menu side, which directional focus would move to.

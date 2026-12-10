@@ -14,7 +14,6 @@ import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:localsend_app/widget/tv_focus_ring.dart';
-import 'package:localsend_app/widget/tv_keep_vertical_focus.dart';
 import 'package:localsend_app/widget/tv_side_menu_focus.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
@@ -112,36 +111,33 @@ class _HomePageState extends State<HomePage> with Refena {
           return Scaffold(
             body: TvSideMenuFocus(
               selectedIndex: vm.currentTab.index,
-              // Down from the last item would otherwise jump into the page, onto the Send tab's Refresh button.
               menu: sizingInformation.isMobile
                   ? null
-                  : TvKeepVerticalFocus(
-                      child: NavigationRail(
-                        selectedIndex: vm.currentTab.index,
-                        onDestinationSelected: (index) => vm.changeTab(HomeTab.values[index]),
-                        extended: sizingInformation.isDesktop,
-                        backgroundColor: Theme.of(context).cardColorWithElevation,
-                        leading: sizingInformation.isDesktop
-                            ? const Column(
-                                children: [
-                                  SizedBox(height: 20),
-                                  Text(
-                                    'LocalSend',
-                                    style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  SizedBox(height: 20),
-                                ],
-                              )
-                            : null,
-                        destinations: HomeTab.values.map((tab) {
-                          return NavigationRailDestination(
-                            // The initial tab, not the current one: the tab is only set after the first frame.
-                            icon: _RailIcon(icon: tab.icon, autofocus: tab == widget.initialTab),
-                            label: Text(tab.label),
-                          );
-                        }).toList(),
-                      ),
+                  : NavigationRail(
+                      selectedIndex: vm.currentTab.index,
+                      onDestinationSelected: (index) => vm.changeTab(HomeTab.values[index]),
+                      extended: sizingInformation.isDesktop,
+                      backgroundColor: Theme.of(context).cardColorWithElevation,
+                      leading: sizingInformation.isDesktop
+                          ? const Column(
+                              children: [
+                                SizedBox(height: 20),
+                                Text(
+                                  'LocalSend',
+                                  style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
+                                  textAlign: TextAlign.center,
+                                ),
+                                SizedBox(height: 20),
+                              ],
+                            )
+                          : null,
+                      destinations: HomeTab.values.map((tab) {
+                        return NavigationRailDestination(
+                          // The initial tab, not the current one: the tab is only set after the first frame.
+                          icon: _RailIcon(icon: tab.icon, autofocus: tab == widget.initialTab),
+                          label: Text(tab.label),
+                        );
+                      }).toList(),
                     ),
               page: SafeArea(
                 left: sizingInformation.isMobile,
@@ -149,10 +145,6 @@ class _HomePageState extends State<HomePage> with Refena {
                   children: [
                     PageView(
                       controller: vm.controller,
-                      // Not horizontal: left/right focus traversal (TV remote, arrow keys) prefers any node in the same
-                      // horizontal Scrollable, which skipped the side menu for an off-screen button of the tab.
-                      // Tabs are switched without animation, so the axis is not visible.
-                      scrollDirection: Axis.vertical,
                       physics: const NeverScrollableScrollPhysics(),
                       children: const [
                         ReceiveTab(),
