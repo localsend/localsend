@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -135,10 +136,7 @@ Future<void> setupHttpUploadIsolate(
           return;
       }
 
-      // One client for the whole task: pinned to the receiver, so no file
-      // content can be streamed to a different peer, and shared by all files
-      // of the task so the connection is reused.
-      final client = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+      var activeClient = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
 
       final cancelToken = createCancellationToken();
       ref.read(_cancelTokenProvider).putIfAbsent(task.id, () => cancelToken);
@@ -160,12 +158,17 @@ Future<void> setupHttpUploadIsolate(
             final filePath = file.filePath;
             final isContentUri = filePath?.startsWith('content://') ?? false;
 
-            for (var attempt = 1; ; attempt++) {
-              // The file descriptor is consumed by the upload, so a fresh one
-              // is needed for every attempt.
-              final fileDescriptor = isContentUri ? await getFileDescriptorAndroid(uri: filePath!) : null;
-
-              try {
+            await runUploadWithRetry<RsHttpClient>(
+              initialClient: activeClient,
+              refreshClient: () {
+                activeClient = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+                return activeClient;
+              },
+              isActive: () => ref.read(_cancelTokenProvider).containsKey(task.id),
+              uploadAttempt: (client, _) async {
+                // The file descriptor is consumed by the upload, so a fresh one
+                // is needed for every attempt.
+                final fileDescriptor = isContentUri ? await getFileDescriptorAndroid(uri: filePath!) : null;
                 await ref
                     .read(httpUploadProvider)
                     .upload(
@@ -191,15 +194,8 @@ Future<void> setupHttpUploadIsolate(
                       },
                       cancelToken: cancelToken,
                     );
-                break;
-              } on RsHttpClientError_StatusCode catch (e) {
-                if (e.status != 422 || attempt >= _maxUploadAttempts) {
-                  rethrow;
-                }
-                // The receiver discarded the file because its checksum did not
-                // match (e.g. the file changed while being read). Send it again.
-              }
-            }
+              },
+            );
 
             sendToMain(
               IsolateTaskStreamResult.event(
@@ -230,4 +226,74 @@ Future<void> setupHttpUploadIsolate(
       }
     },
   );
+}
+
+@visibleForTesting
+Future<void> runUploadWithRetry<TClient>({
+  required TClient initialClient,
+  required TClient Function() refreshClient,
+  required bool Function() isActive,
+  required Future<void> Function(TClient client, int attempt) uploadAttempt,
+  Future<void> Function(int attempt)? retryDelay,
+  int maxAttempts = _maxUploadAttempts,
+}) async {
+  final waitBeforeRetry = retryDelay ?? (attempt) => Future<void>.delayed(Duration(milliseconds: 250 * attempt));
+  var activeClient = initialClient;
+  Object? initialError;
+  StackTrace? initialStackTrace;
+
+  Future<void> prepareNetworkRetry(int attempt) async {
+    await waitBeforeRetry(attempt);
+    activeClient = refreshClient();
+  }
+
+  for (var attempt = 1; ; attempt++) {
+    try {
+      await uploadAttempt(activeClient, attempt);
+      return;
+    } on RsHttpClientError_StatusCode catch (e, st) {
+      if (e.status == 403 && initialError != null) {
+        Error.throwWithStackTrace(initialError, initialStackTrace!);
+      }
+      if (e.status == 422) {
+        if (attempt >= maxAttempts || !isActive()) {
+          rethrow;
+        }
+        continue;
+      }
+      if (e.status == 503) {
+        initialError ??= e;
+        initialStackTrace ??= st;
+        if (attempt >= maxAttempts || !isActive()) {
+          rethrow;
+        }
+        await prepareNetworkRetry(attempt);
+        if (!isActive()) {
+          rethrow;
+        }
+        continue;
+      }
+      rethrow;
+    } on RsHttpClientError_Unreachable catch (e, st) {
+      initialError ??= e;
+      initialStackTrace ??= st;
+      if (attempt >= maxAttempts || !isActive()) {
+        rethrow;
+      }
+      await prepareNetworkRetry(attempt);
+      if (!isActive()) {
+        rethrow;
+      }
+    } on RsHttpClientError_Reqwest catch (e, st) {
+      initialError ??= e;
+      initialStackTrace ??= st;
+      if (attempt >= maxAttempts || !isActive()) {
+        rethrow;
+      }
+      await prepareNetworkRetry(attempt);
+      if (!isActive()) {
+        rethrow;
+      }
+    }
+  }
 }

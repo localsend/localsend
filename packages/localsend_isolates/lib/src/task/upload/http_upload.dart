@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/rust/api/cancel.dart';
 import 'package:localsend_isolates/rust/api/http.dart';
@@ -58,29 +59,49 @@ class HttpUploadService {
           }
         });
 
-    try {
-      await for (final chunk in stream ?? const Stream<List<int>>.empty()) {
-        try {
-          await sink!.add(data: chunk);
-        } catch (_) {
-          // The Rust side dropped the receiver, i.e. the upload request already
-          // ended (e.g. rejected by the receiver or cancelled).
-          // The actual error is thrown here:
-          await uploadFuture;
-          rethrow;
-        }
-      }
-      sink?.close();
-    } catch (e) {
-      // The source stream failed, so the upload request must be aborted.
-      // [e] is the root cause, thus the error of the upload request is swallowed.
-      cancelToken.cancel();
-      try {
-        await uploadFuture;
-      } catch (_) {}
-      rethrow;
-    }
+    await forwardUploadStream(
+      stream: stream,
+      addChunk: sink != null ? (chunk) => sink.add(data: chunk) : null,
+      closeSink: sink?.close,
+      uploadFuture: uploadFuture,
+      onSourceError: cancelToken.cancel,
+    );
+  }
+}
 
-    await uploadFuture;
+@visibleForTesting
+Future<void> forwardUploadStream({
+  required Stream<List<int>>? stream,
+  required Future<void> Function(List<int> chunk)? addChunk,
+  required void Function()? closeSink,
+  required Future<void> uploadFuture,
+  required void Function() onSourceError,
+}) async {
+  Object? sinkError;
+  StackTrace? sinkStackTrace;
+  try {
+    await for (final chunk in stream ?? const Stream<List<int>>.empty()) {
+      try {
+        await addChunk!(chunk);
+      } catch (e, st) {
+        sinkError = e;
+        sinkStackTrace = st;
+        break;
+      }
+    }
+    if (sinkError == null) {
+      closeSink?.call();
+    }
+  } catch (_) {
+    onSourceError();
+    try {
+      await uploadFuture;
+    } catch (_) {}
+    rethrow;
+  }
+
+  await uploadFuture;
+  if (sinkError != null) {
+    Error.throwWithStackTrace(sinkError, sinkStackTrace!);
   }
 }

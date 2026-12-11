@@ -56,6 +56,7 @@ pub enum AppEvent {
     ReceiveFileResult {
         session_id: String,
         file_id: String,
+        attempt: u64,
         result: Result<(), String>,
     },
 
@@ -424,8 +425,9 @@ impl App {
             AppEvent::ReceiveFileResult {
                 session_id,
                 file_id,
+                attempt,
                 result,
-            } => self.receive_file_result(session_id, file_id, result),
+            } => self.receive_file_result(session_id, file_id, attempt, result),
             AppEvent::SendDialed {
                 fingerprint,
                 channel,

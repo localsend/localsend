@@ -54,6 +54,7 @@ impl LsHttpClientV2 {
             // and never redirect.
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
+            .pool_idle_timeout(Some(super::POOL_IDLE_TIMEOUT))
             .build()?;
 
         Ok(Self { client })

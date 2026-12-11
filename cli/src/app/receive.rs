@@ -51,6 +51,8 @@ pub(super) struct ReceiveSession {
     pub(super) failed_files: usize,
     pub(super) finalized_bytes: u64,
     pub(super) in_progress: HashMap<String, Arc<AtomicU64>>,
+    attempts: HashMap<String, u64>,
+    file_outcomes: HashMap<String, bool>,
     pub(super) started: Instant,
     pub(super) speed: SpeedMeter,
 
@@ -77,6 +79,8 @@ impl ReceiveSession {
             failed_files: 0,
             finalized_bytes: 0,
             in_progress: HashMap::new(),
+            attempts: HashMap::new(),
+            file_outcomes: HashMap::new(),
             started: Instant::now(),
             speed: SpeedMeter::new(),
             ended: None,
@@ -90,6 +94,37 @@ impl ReceiveSession {
                 .values()
                 .map(|progress| progress.load(Ordering::Relaxed))
                 .sum::<u64>()
+    }
+
+    fn begin_attempt(&mut self, file_id: &str) -> u64 {
+        let entry = self.attempts.entry(file_id.to_string()).or_insert(0);
+        *entry += 1;
+        *entry
+    }
+
+    fn record_attempt_outcome(&mut self, file_id: &str, attempt: u64, ok: bool) -> bool {
+        if self.attempts.get(file_id).copied() != Some(attempt) {
+            return false;
+        }
+        self.in_progress.remove(file_id);
+        let file_size = self.files.get(file_id).map(|file| file.size).unwrap_or(0);
+        match self.file_outcomes.insert(file_id.to_string(), ok) {
+            Some(true) => {
+                self.finished_files = self.finished_files.saturating_sub(1);
+                self.finalized_bytes = self.finalized_bytes.saturating_sub(file_size);
+            }
+            Some(false) => {
+                self.failed_files = self.failed_files.saturating_sub(1);
+            }
+            None => {}
+        }
+        if ok {
+            self.finished_files += 1;
+            self.finalized_bytes += file_size;
+        } else {
+            self.failed_files += 1;
+        }
+        true
     }
 }
 
@@ -325,6 +360,7 @@ impl App {
             return;
         };
 
+        let attempt = session.begin_attempt(&file_id);
         let destination = &self.storage.destination;
         let path = match util::create_unique(destination, &file.file_name) {
             Ok(path) => path,
@@ -332,7 +368,7 @@ impl App {
                 // Dropping the responder fails the request.
                 let destination = destination.display();
                 let result = Err(format!("Failed to create a file in {destination}: {err}"));
-                self.receive_file_result(session_id, file_id, result);
+                self.receive_file_result(session_id, file_id, attempt, result);
                 return;
             }
         };
@@ -349,6 +385,7 @@ impl App {
                 .send(super::AppEvent::ReceiveFileResult {
                     session_id,
                     file_id,
+                    attempt,
                     result,
                 })
                 .await;
@@ -359,6 +396,7 @@ impl App {
         &mut self,
         session_id: String,
         file_id: String,
+        attempt: u64,
         result: Result<(), String>,
     ) {
         let Some(session) = self
@@ -368,29 +406,20 @@ impl App {
         else {
             return;
         };
-        session.in_progress.remove(&file_id);
-        match result {
-            Ok(()) => {
-                session.finished_files += 1;
-                session.finalized_bytes += session
-                    .files
-                    .get(&file_id)
-                    .map(|file| file.size)
-                    .unwrap_or(0);
-            }
-            Err(err) => {
-                session.failed_files += 1;
-                let name = session
-                    .files
-                    .get(&file_id)
-                    .map(|file| sanitize::single_line(&file.file_name))
-                    .unwrap_or_else(|| sanitize::single_line(&file_id));
-                let alias = session.alias.clone();
-                self.ui.log(
-                    Category::Receive,
-                    &format!("{alias}: Failed to receive {name}: {err}"),
-                );
-            }
+        if !session.record_attempt_outcome(&file_id, attempt, result.is_ok()) {
+            return;
+        }
+        if let Err(err) = result {
+            let name = session
+                .files
+                .get(&file_id)
+                .map(|file| sanitize::single_line(&file.file_name))
+                .unwrap_or_else(|| sanitize::single_line(&file_id));
+            let alias = session.alias.clone();
+            self.ui.log(
+                Category::Receive,
+                &format!("{alias}: Failed to receive {name}: {err}"),
+            );
         }
         self.finish_receive_if_done();
     }
@@ -555,7 +584,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_MESSAGE_BYTES, message_of, receive_into};
+    use super::{MAX_MESSAGE_BYTES, ReceiveSession, SenderTarget, message_of, receive_into};
     use localsend::http::server::common::save::FileUploadTarget;
     use localsend::model::transfer::FileDto;
     use std::collections::HashMap;
@@ -682,5 +711,91 @@ mod tests {
 
         assert_eq!(result, Err("Upload aborted".to_string()));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn retry_replaces_prior_failed_outcome_and_ignores_stale_attempt() {
+        let mut files = HashMap::new();
+        files.insert(
+            "f1".to_string(),
+            FileDto {
+                id: "f1".to_string(),
+                file_name: "a.bin".to_string(),
+                size: 1024,
+                file_type: "application/octet-stream".to_string(),
+                sha256: None,
+                preview: None,
+                metadata: None,
+            },
+        );
+        let mut session = ReceiveSession::new(
+            "s1".to_string(),
+            "Peer".to_string(),
+            SenderTarget {
+                protocol: localsend::model::discovery::ProtocolType::Http,
+                host: "127.0.0.1".to_string(),
+                port: 53317,
+                fingerprint: "peer-fp".to_string(),
+            },
+            files,
+        );
+
+        let a1 = session.begin_attempt("f1");
+        session
+            .in_progress
+            .insert("f1".to_string(), Arc::new(AtomicU64::new(100)));
+        assert!(session.record_attempt_outcome("f1", a1, false));
+        assert_eq!(session.failed_files, 1);
+        assert_eq!(session.finished_files, 0);
+
+        let a2 = session.begin_attempt("f1");
+        session
+            .in_progress
+            .insert("f1".to_string(), Arc::new(AtomicU64::new(512)));
+        assert!(!session.record_attempt_outcome("f1", a1, false));
+        assert!(session.in_progress.contains_key("f1"));
+
+        assert!(session.record_attempt_outcome("f1", a2, true));
+        assert_eq!(session.finished_files, 1);
+        assert_eq!(session.failed_files, 0);
+        assert_eq!(session.finalized_bytes, 1024);
+        assert!(session.in_progress.is_empty());
+    }
+
+    #[test]
+    fn failed_file_without_retry_stays_failed() {
+        let mut files = HashMap::new();
+        files.insert(
+            "f1".to_string(),
+            FileDto {
+                id: "f1".to_string(),
+                file_name: "a.bin".to_string(),
+                size: 256,
+                file_type: "application/octet-stream".to_string(),
+                sha256: None,
+                preview: None,
+                metadata: None,
+            },
+        );
+        let mut session = ReceiveSession::new(
+            "s2".to_string(),
+            "Peer".to_string(),
+            SenderTarget {
+                protocol: localsend::model::discovery::ProtocolType::Http,
+                host: "127.0.0.1".to_string(),
+                port: 53317,
+                fingerprint: "peer-fp".to_string(),
+            },
+            files,
+        );
+
+        let a1 = session.begin_attempt("f1");
+        session
+            .in_progress
+            .insert("f1".to_string(), Arc::new(AtomicU64::new(64)));
+        assert!(session.record_attempt_outcome("f1", a1, false));
+        assert_eq!(session.finished_files, 0);
+        assert_eq!(session.failed_files, 1);
+        assert_eq!(session.finalized_bytes, 0);
     }
 }

@@ -66,6 +66,10 @@ pub(crate) struct V2State {
 
     /// Maps client IPs to the number of failed PIN attempts.
     pub(crate) pin_attempts: Mutex<LruCache<IpAddr, u32>>,
+
+    pub(crate) shutdown: CancellationToken,
+
+    pub(crate) upload_tasks: TaskTracker,
 }
 
 #[derive(Clone)]
@@ -98,6 +102,8 @@ impl AppState {
         internal_config: Option<InternalConfig>,
         v2_config: Option<ServerConfigV2>,
         web_config: WebConfig,
+        shutdown: CancellationToken,
+        upload_tasks: TaskTracker,
     ) -> Self {
         let v2 = v2_config.map(|config| {
             Arc::new(V2State {
@@ -106,6 +112,8 @@ impl AppState {
                 event_tx: config.event_tx,
                 session: Mutex::new(None),
                 pin_attempts: Mutex::new(LruCache::new(NonZeroUsize::new(200).unwrap())),
+                shutdown,
+                upload_tasks,
             })
         });
 
@@ -205,7 +213,9 @@ impl ServerHandle {
         let mut slot = v2.session.lock().await;
         match slot.as_ref() {
             Some(SessionStateV2::Active(session)) if session.session_id == session_id => {
-                *slot = None;
+                if let Some(SessionStateV2::Active(removed)) = slot.take() {
+                    removed.state_changed.notify_waiters();
+                }
                 true
             }
             _ => false,
@@ -229,7 +239,16 @@ pub async fn start_with_port(
 
     let ipv4_socket_addr = SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), port);
     let info = Arc::new(Mutex::new(info));
-    let state = AppState::new(info.clone(), internal_config, v2_config, web_config);
+    let cancel = CancellationToken::new();
+    let connections = TaskTracker::new();
+    let state = AppState::new(
+        info.clone(),
+        internal_config,
+        v2_config,
+        web_config,
+        cancel.clone(),
+        connections.clone(),
+    );
 
     let ipv4_listener = tokio::net::TcpListener::bind(ipv4_socket_addr).await?;
     // With port 0, the IPv6 listener must reuse the port the IPv4 listener got.
@@ -243,9 +262,6 @@ pub async fn start_with_port(
         }
     };
     let ipv6_bound = ipv6_listener.is_some();
-
-    let cancel = CancellationToken::new();
-    let connections = TaskTracker::new();
 
     let task = tokio::spawn({
         let state = state.clone();
@@ -534,6 +550,39 @@ async fn serve_connection(
 
 /// Serves HTTP/1.1 only: HTTP/2 multiplexes many requests over one connection,
 /// so the connection limits would no longer bound the requests of a peer.
+#[derive(Clone, Default)]
+struct LocalTokioTimer;
+
+struct LocalTokioSleep(std::pin::Pin<Box<tokio::time::Sleep>>);
+
+impl std::future::Future for LocalTokioSleep {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        self.0.as_mut().poll(cx)
+    }
+}
+
+impl hyper::rt::Sleep for LocalTokioSleep {}
+
+impl hyper::rt::Timer for LocalTokioTimer {
+    fn sleep(&self, duration: std::time::Duration) -> std::pin::Pin<Box<dyn hyper::rt::Sleep>> {
+        Box::pin(LocalTokioSleep(Box::pin(tokio::time::sleep(duration))))
+    }
+
+    fn sleep_until(
+        &self,
+        deadline: std::time::Instant,
+    ) -> std::pin::Pin<Box<dyn hyper::rt::Sleep>> {
+        Box::pin(LocalTokioSleep(Box::pin(tokio::time::sleep_until(
+            tokio::time::Instant::from_std(deadline),
+        ))))
+    }
+}
+
 async fn serve_http<I>(
     io: I,
     client_info: RequestClientInfo,
@@ -543,6 +592,8 @@ where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     hyper::server::conn::http1::Builder::new()
+        .timer(LocalTokioTimer)
+        .header_read_timeout(std::time::Duration::from_secs(30))
         .serve_connection(
             TokioIo::new(io),
             hyper::service::service_fn(move |mut req: Request<Incoming>| {
