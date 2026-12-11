@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
@@ -90,5 +91,21 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(LoadingDialog), findsNothing);
     expect(ref.read(homePageControllerProvider).currentTab, HomeTab.receive);
+  });
+
+  testWidgets('LoadingDialog spinner is unaffected by reduced timeDilation', (tester) async {
+    timeDilation = 0.00001;
+    try {
+      await tester.pumpWidget(const MaterialApp(home: LoadingDialog()));
+      await tester.pump(const Duration(milliseconds: 16));
+      final controller = tester.widget<CircularProgressIndicator>(find.byType(CircularProgressIndicator)).controller!;
+      final startValue = controller.value;
+
+      await tester.pump(const Duration(milliseconds: 500));
+      final expectedDelta = 500 * 1000 / CircularProgressIndicator.defaultAnimationDuration.inMicroseconds;
+      expect(controller.value - startValue, closeTo(expectedDelta, 1e-6));
+    } finally {
+      timeDilation = 1.0;
+    }
   });
 }
