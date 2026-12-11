@@ -64,6 +64,10 @@ class _FavoritesDialogState extends State<FavoritesDialog> with Refena {
         context.pop(device);
       }
     } catch (e) {
+      if (!mounted) {
+        // The dialog was closed while the request was running.
+        return;
+      }
       setState(() {
         _fetching = false;
         _error = e.toString();

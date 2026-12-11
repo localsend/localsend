@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/gen/strings.g.dart';
@@ -47,10 +49,13 @@ class _UnavailableClient extends Mock implements RsHttpClient {
 
 /// Answers every register request with [certFingerprint] as the presented certificate and [claimedFingerprint] in the body.
 class _AnsweringClient extends Mock implements RsHttpClient {
-  _AnsweringClient({required this.certFingerprint, required this.claimedFingerprint});
+  _AnsweringClient({required this.certFingerprint, required this.claimedFingerprint, this.answerAfter});
 
   final String? certFingerprint;
   final String claimedFingerprint;
+
+  /// Holds the answer back until this completes.
+  final Future<void>? answerAfter;
 
   @override
   Future<ResultWithPublicKeyRegisterResponseDto> register({
@@ -59,6 +64,7 @@ class _AnsweringClient extends Mock implements RsHttpClient {
     required int port,
     required rust.RegisterDto payload,
   }) async {
+    await answerAfter;
     return ResultWithPublicKeyRegisterResponseDto(
       certFingerprint: certFingerprint,
       body: rust.RegisterResponseDto(alias: 'Answering device', version: '2.1', token: claimedFingerprint, hasWebInterface: false),
@@ -158,6 +164,21 @@ void main() {
     expect(picked, isNull);
     expect(find.byType(FavoritesDialog), findsOneWidget);
     expect(find.text(t.general.error), findsOneWidget);
+  });
+
+  testWidgets('a mismatch arriving after the dialog was closed is ignored', (tester) async {
+    final answer = Completer<void>();
+    final http = _Http(_AnsweringClient(certFingerprint: null, claimedFingerprint: 'ATTACKER', answerAfter: answer.future));
+
+    await _pickFavorite(tester, http);
+    expect(find.byType(FavoritesDialog), findsOneWidget);
+    await tester.tap(find.text(t.general.cancel));
+    await tester.pumpAndSettle();
+    expect(find.byType(FavoritesDialog), findsNothing);
+    answer.complete();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('connection error remains scrollable in a short dialog with large text', (tester) async {

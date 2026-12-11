@@ -232,6 +232,10 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                         context.pop();
                       }
                     } catch (e) {
+                      if (!mounted) {
+                        // The dialog was closed while the request was running.
+                        return;
+                      }
                       setState(() {
                         _fetching = false;
                         _error = e.toString();
