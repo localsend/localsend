@@ -253,7 +253,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
       // handle dropped files
       pendingFilesStream.listen((files) async {
         await ref.global.dispatchAsync(
-          _HandleAppStartArgumentsAction(
+          HandleAppStartArgumentsAction(
             args: files,
           ),
         );
@@ -271,7 +271,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     } else {
       final args = ref.read(appArgumentsProvider);
       await ref.global.dispatchAsync(
-        _HandleAppStartArgumentsAction(
+        HandleAppStartArgumentsAction(
           args: args,
         ),
       );
@@ -368,21 +368,5 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
         );
 
     ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
-  }
-}
-
-class _HandleAppStartArgumentsAction extends AsyncGlobalAction {
-  final List<String> args;
-
-  _HandleAppStartArgumentsAction({
-    required this.args,
-  });
-
-  @override
-  Future<void> reduce() async {
-    final filesAdded = await ref.redux(selectedSendingFilesProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsAction(args));
-    if (filesAdded) {
-      ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
-    }
   }
 }
