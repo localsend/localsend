@@ -259,19 +259,26 @@ extension RegisterDtoV2Ext on rust_server.RegisterDtoV2 {
   }
 }
 
-extension RegisterResponseDtoExt on rust_model.RegisterResponseDto {
+extension ResultWithPublicKeyRegisterResponseDtoExt on rust_http.ResultWithPublicKeyRegisterResponseDto {
+  /// The identity of the peer that answered the register request.
+  ///
+  /// Over HTTPS this is the fingerprint of the certificate the peer presented,
+  /// never the one it claims in the body: anyone can claim any fingerprint.
+  /// Only without encryption there is nothing but the claim.
+  String get fingerprint => certFingerprint ?? body.token;
+
   Device toDevice(String ip, int port, bool https) {
     return Device(
       signalingId: null,
       ip: ip,
-      version: version,
+      version: body.version,
       port: port,
       https: https,
-      fingerprint: token,
-      alias: alias,
-      deviceModel: deviceModel,
-      deviceType: deviceType?.toDart() ?? DeviceType.desktop,
-      download: hasWebInterface,
+      fingerprint: fingerprint,
+      alias: body.alias,
+      deviceModel: body.deviceModel,
+      deviceType: body.deviceType?.toDart() ?? DeviceType.desktop,
+      download: body.hasWebInterface,
       channels: [HttpChannel(host: ip, port: port, https: https)],
     );
   }

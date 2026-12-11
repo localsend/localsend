@@ -2,12 +2,86 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
+import 'package:localsend_app/model/state/settings_state.dart';
+import 'package:localsend_app/provider/device_info_provider.dart';
+import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
+import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/widget/dialogs/favorite_edit_dialog.dart';
+import 'package:localsend_isolates/model/device.dart';
+import 'package:localsend_isolates/rust/api/http.dart';
+import 'package:localsend_isolates/rust/api/model.dart' as rust;
 import 'package:mockito/mockito.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 import '../mocks.mocks.dart';
+
+class _Settings extends Fake implements SettingsState {
+  @override
+  bool get https => false;
+
+  @override
+  int get port => 53317;
+}
+
+class _TestSettingsService extends SettingsService {
+  _TestSettingsService(super.persistence, this.testState);
+
+  final SettingsState testState;
+
+  @override
+  SettingsState init() => testState;
+}
+
+/// Answers every register request with [certFingerprint] as the presented certificate and [claimedFingerprint] in the body.
+class _AnsweringClient extends Mock implements RsHttpClient {
+  _AnsweringClient({required this.certFingerprint, required this.claimedFingerprint});
+
+  final String? certFingerprint;
+  final String claimedFingerprint;
+
+  @override
+  Future<ResultWithPublicKeyRegisterResponseDto> register({
+    required rust.ProtocolType protocol,
+    required String ip,
+    required int port,
+    required rust.RegisterDto payload,
+  }) async {
+    return ResultWithPublicKeyRegisterResponseDto(
+      certFingerprint: certFingerprint,
+      body: rust.RegisterResponseDto(alias: 'Answering device', version: '2.1', token: claimedFingerprint, hasWebInterface: false),
+    );
+  }
+}
+
+/// Hands out the same client pinned and unpinned and records the pins, as the real clients need the native library.
+class _Http extends HttpClientCollection {
+  _Http(RsHttpClient client) : super(privateKey: '', certificate: '', discovery: client);
+
+  final pins = <String>[];
+
+  @override
+  RsHttpClient pinnedTo(String fingerprint) {
+    pins.add(fingerprint);
+    return discovery;
+  }
+}
+
+Device _device(String fingerprint) {
+  return Device(
+    signalingId: null,
+    ip: '192.168.1.2',
+    version: '2.1',
+    port: 53317,
+    alias: 'Nearby device',
+    https: false,
+    fingerprint: fingerprint,
+    deviceModel: null,
+    deviceType: DeviceType.desktop,
+    download: false,
+    channels: const [],
+  );
+}
 
 const _favorite = FavoriteDevice(
   id: 'device-id',
@@ -89,5 +163,64 @@ void main() {
     verify(persistence.setFavorites(argThat(predicate<List<FavoriteDevice>>((devices) => devices.single.alias == 'Changed')))).called(1);
     expect(find.byType(FavoriteEditDialog), findsNothing);
     expect(find.text('Edit favorite'), findsOneWidget);
+  });
+
+  group('adding a favorite', () {
+    Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice}) async {
+      when(persistence.getFavorites()).thenReturn([]);
+      await tester.pumpWidget(
+        RefenaScope(
+          overrides: [
+            persistenceProvider.overrideWithValue(persistence),
+            settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(persistence, _Settings())),
+            deviceFullInfoProvider.overrideWithBuilder((ref) => _device('TEST')),
+            httpProvider.overrideWithBuilder((ref) => http),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => FavoriteEditDialog(prefilledDevice: prefilledDevice),
+                ),
+                child: const Text('Edit favorite'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await openEditor(tester);
+      await tester.enterText(find.byType(TextFormField).at(1), '192.168.1.2');
+      await tester.tap(find.text(t.general.confirm));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a typed address saves the fingerprint of the certificate, not the claimed one', (tester) async {
+      final http = _Http(_AnsweringClient(certFingerprint: 'CERT', claimedFingerprint: 'CLAIMED'));
+
+      await addFavorite(tester, http);
+
+      expect(http.pins, isEmpty);
+      verify(persistence.setFavorites(argThat(predicate<List<FavoriteDevice>>((devices) => devices.single.fingerprint == 'CERT')))).called(1);
+    });
+
+    testWidgets('a picked device is contacted with a client pinned to its fingerprint', (tester) async {
+      final http = _Http(_AnsweringClient(certFingerprint: 'KNOWN', claimedFingerprint: 'KNOWN'));
+
+      await addFavorite(tester, http, prefilledDevice: _device('KNOWN'));
+
+      expect(http.pins, ['KNOWN']);
+      verify(persistence.setFavorites(argThat(predicate<List<FavoriteDevice>>((devices) => devices.single.fingerprint == 'KNOWN')))).called(1);
+    });
+
+    testWidgets('a picked device is not saved when another device answers on its address', (tester) async {
+      final http = _Http(_AnsweringClient(certFingerprint: null, claimedFingerprint: 'ATTACKER'));
+
+      await addFavorite(tester, http, prefilledDevice: _device('KNOWN'));
+
+      verifyNever(persistence.setFavorites(any));
+      expect(find.byType(FavoriteEditDialog), findsOneWidget);
+      expect(find.text(t.general.error), findsOneWidget);
+    });
   });
 }
