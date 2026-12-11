@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
@@ -52,6 +53,23 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
   @override
   String toString() {
     return 'SendSessionState(sessionId: $sessionId, remoteSessionId: $remoteSessionId, background: $background, status: $status, target: $target, files: $files, hashedFileCount: $hashedFileCount, startTime: $startTime, endTime: $endTime, sendingTasks: $sendingTasks, errorMessage: $errorMessage)';
+  }
+}
+
+extension SendSessionLookup on Iterable<SendSessionState> {
+  SendSessionState? forDevice(Device device) {
+    if (device.fingerprint.isNotEmpty) {
+      final exact = firstWhereOrNull((session) => session.target.fingerprint == device.fingerprint);
+      if (exact != null) {
+        return exact;
+      }
+    }
+    final candidates = device.fingerprint.isEmpty ? this : where((session) => session.target.fingerprint.isEmpty);
+    if (device.ip != null) {
+      return candidates.firstWhereOrNull((session) => session.target.ip == device.ip && session.target.port == device.port);
+    }
+    final signalingId = device.signalingId;
+    return signalingId == null ? null : candidates.firstWhereOrNull((session) => session.target.signalingId == signalingId);
   }
 }
 

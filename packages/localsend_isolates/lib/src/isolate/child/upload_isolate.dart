@@ -219,15 +219,12 @@ Future<void> setupHttpUploadIsolate(
             );
           }
         }).drain<void>();
-
-        sendToMain(
-          IsolateTaskStreamResult.done(
-            id: task.id,
-          ),
-        );
       } finally {
         ref.read(_cancelTokenProvider).remove(task.id);
+        // Drop the pool before telling the parent it can start another task.
+        client.dispose();
       }
+      sendToMain(IsolateTaskStreamResult.done(id: task.id));
     },
   );
 }

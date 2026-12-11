@@ -29,13 +29,14 @@ class HttpClientCollection {
   /// belongs to a session with a device the user has picked.
   ///
   /// Connection setup (TCP connect and TLS handshake) is limited to 5 seconds;
-  /// the request itself, e.g. waiting for the receiver to accept, is not.
-  RsHttpClient pinnedTo(String fingerprint) {
+  /// Use [timeoutMs] for requests that should also have an overall deadline.
+  RsHttpClient pinnedTo(String fingerprint, {int? timeoutMs}) {
     return createClient(
       privateKey: _privateKey,
       cert: _certificate,
       version: LsHttpClientVersion.v2,
       expectedFingerprint: fingerprint,
+      timeoutMs: timeoutMs,
     );
   }
 }

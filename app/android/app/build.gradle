@@ -48,6 +48,7 @@ android {
         targetSdkVersion 37
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -81,6 +82,11 @@ android {
         // Disables dependency metadata when building Android App Bundles.
         includeInBundle = false
     }
+}
+
+dependencies {
+    androidTestImplementation "androidx.test:runner:1.7.0"
+    androidTestImplementation "junit:junit:4.13.2"
 }
 
 flutter {

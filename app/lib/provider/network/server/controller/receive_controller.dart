@@ -17,6 +17,7 @@ import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/server/server_utils.dart';
+import 'package:localsend_app/provider/network/wifi_aware_provider.dart';
 import 'package:localsend_app/provider/receive_history_provider.dart';
 import 'package:localsend_app/provider/security_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
@@ -57,6 +58,9 @@ class ReceiveController {
       return;
     }
 
+    if (await WifiAwareService.shouldSkipInboundRegistration(event.ip, event.ingressInterface)) {
+      return;
+    }
     // Feed the device into the discovery store; it comes back (and is
     // registered) via the [StartDiscoveryListener] stream.
     server.ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryObserveInboundAction(device: event.info.toDevice(event.ip, withChannel: true)));
@@ -655,25 +659,25 @@ class ReceiveController {
 
     // fail further uploads
     server.ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerCancelSessionAction(sessionId: session.sessionId));
+    closeSession();
 
     // notify sender
     final target = session.sender;
     try {
-      server.ref
-          .read(httpProvider)
-          .pinnedTo(target.fingerprint)
-          // ignore: unawaited_futures
-          .cancel(
-            protocol: target.getProtocolType(),
-            ip: target.ip!,
-            port: target.port,
-            sessionId: session.sessionId,
-          );
+      final client = server.ref.read(httpProvider).pinnedTo(target.fingerprint);
+      try {
+        await client.cancel(
+          protocol: target.getProtocolType(),
+          ip: target.ip!,
+          port: target.port,
+          sessionId: session.sessionId,
+        );
+      } finally {
+        client.dispose();
+      }
     } catch (e) {
       _logger.warning('Failed to notify sender', e);
     }
-
-    closeSession();
   }
 
   void closeSession() {

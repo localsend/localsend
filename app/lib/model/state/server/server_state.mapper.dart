@@ -30,6 +30,13 @@ class ServerStateMapper extends ClassMapperBase<ServerState> {
   static const Field<ServerState, int> _f$port = Field('port', _$port);
   static bool _$https(ServerState v) => v.https;
   static const Field<ServerState, bool> _f$https = Field('https', _$https);
+  static bool _$ipv6Bound(ServerState v) => v.ipv6Bound;
+  static const Field<ServerState, bool> _f$ipv6Bound = Field(
+    'ipv6Bound',
+    _$ipv6Bound,
+    opt: true,
+    def: false,
+  );
   static ReceiveSessionState? _$session(ServerState v) => v.session;
   static const Field<ServerState, ReceiveSessionState> _f$session = Field(
     'session',
@@ -43,6 +50,7 @@ class ServerStateMapper extends ClassMapperBase<ServerState> {
     #alias: _f$alias,
     #port: _f$port,
     #https: _f$https,
+    #ipv6Bound: _f$ipv6Bound,
     #session: _f$session,
     #web: _f$web,
   };
@@ -52,6 +60,7 @@ class ServerStateMapper extends ClassMapperBase<ServerState> {
       alias: data.dec(_f$alias),
       port: data.dec(_f$port),
       https: data.dec(_f$https),
+      ipv6Bound: data.dec(_f$ipv6Bound),
       session: data.dec(_f$session),
       web: data.dec(_f$web),
     );
@@ -124,6 +133,7 @@ abstract class ServerStateCopyWith<$R, $In extends ServerState, $Out>
     String? alias,
     int? port,
     bool? https,
+    bool? ipv6Bound,
     ReceiveSessionState? session,
     WebShareState? web,
   });
@@ -149,6 +159,7 @@ class _ServerStateCopyWithImpl<$R, $Out>
     String? alias,
     int? port,
     bool? https,
+    bool? ipv6Bound,
     Object? session = $none,
     Object? web = $none,
   }) => $apply(
@@ -156,6 +167,7 @@ class _ServerStateCopyWithImpl<$R, $Out>
       if (alias != null) #alias: alias,
       if (port != null) #port: port,
       if (https != null) #https: https,
+      if (ipv6Bound != null) #ipv6Bound: ipv6Bound,
       if (session != $none) #session: session,
       if (web != $none) #web: web,
     }),
@@ -165,6 +177,7 @@ class _ServerStateCopyWithImpl<$R, $Out>
     alias: data.get(#alias, or: $value.alias),
     port: data.get(#port, or: $value.port),
     https: data.get(#https, or: $value.https),
+    ipv6Bound: data.get(#ipv6Bound, or: $value.ipv6Bound),
     session: data.get(#session, or: $value.session),
     web: data.get(#web, or: $value.web),
   );

@@ -15,8 +15,8 @@ use crate::util::interface::InterfaceFilter;
 use futures_util::StreamExt;
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 use store::{Announcement, DeviceStore, Observation};
 use tokio::sync::{mpsc, oneshot};
@@ -88,6 +88,8 @@ pub struct DiscoveryConfig {
 /// kept in [`StatefulDevice::channels`].
 #[derive(Clone, Debug)]
 pub enum DiscoveryEvent {
+    /// The last channel for a device was withdrawn.
+    Removed { fingerprint: String },
     /// A device was confirmed over one of its channels for the first time
     /// in this run.
     Discovered {
@@ -166,18 +168,19 @@ impl DiscoveryState {
     /// A client accepting any valid certificate, for peers whose fingerprint
     /// is not known before they answer. The fingerprint is then read off the
     /// handshake and pinned by connections that transfer data.
-    fn unpinned_client(&self) -> Result<LsHttpClientV2, ClientError> {
+    fn unpinned_client(&self, timeout: Duration) -> Result<LsHttpClientV2, ClientError> {
         LsHttpClientV2::try_new(
             &self.identity.private_key_pem,
             &self.identity.cert_pem,
             None,
-            Some(self.timeout),
+            Some(timeout),
         )
     }
 
     /// Registers with `host:port` and, when a device answers, puts it into
     /// the store. Returns the device's stored state after the merge, or
-    /// `None` when the answer carried this device's own fingerprint.
+    /// `None` when the answer carried this device's own fingerprint or the
+    /// channel was withdrawn while the request was in flight.
     async fn probe(
         &self,
         client: &LsHttpClientV2,
@@ -185,6 +188,12 @@ impl DiscoveryState {
         port: u16,
         protocol: ProtocolType,
     ) -> Result<Option<StatefulDevice>, ClientError> {
+        let channel = HttpChannel {
+            host: host.to_string(),
+            port,
+            protocol,
+        };
+        let probe = self.store.begin_probe(&channel);
         let response = client
             .register(protocol, host, port, self.register_dto())
             .await?;
@@ -203,8 +212,11 @@ impl DiscoveryState {
         }
 
         let device = confirmed_device(response.body, host.to_string(), port, protocol, fingerprint);
-        let (_, merged) = self.observed(device, Observation::Reached, None);
-        Ok(Some(merged))
+        let merged = probe.confirm(device, |event| self.emit(event));
+        if merged.is_some() {
+            self.confirmations.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(merged)
     }
 
     /// Puts an observation of a device (made on `device.channel`), after
@@ -216,7 +228,7 @@ impl DiscoveryState {
         device: DiscoveredDevice,
         observation: Observation,
         announcement: Option<Announcement>,
-    ) -> (bool, StatefulDevice) {
+    ) -> (bool, Option<StatefulDevice>) {
         if !matches!(observation, Observation::Failed(_)) {
             self.confirmations.fetch_add(1, Ordering::Relaxed);
         }
@@ -300,8 +312,33 @@ impl DiscoveryHandle {
         port: u16,
         protocol: ProtocolType,
     ) -> Result<Option<StatefulDevice>, ClientError> {
-        let client = self.state.unpinned_client()?;
+        self.discover_with_timeout(host, port, protocol, self.state.timeout)
+            .await
+    }
+
+    /// Discovers a device on a transport that needs more time to connect.
+    pub async fn discover_with_timeout(
+        &self,
+        host: &str,
+        port: u16,
+        protocol: ProtocolType,
+        timeout: Duration,
+    ) -> Result<Option<StatefulDevice>, ClientError> {
+        let client = self.state.unpinned_client(timeout)?;
         self.state.probe(&client, host, port, protocol).await
+    }
+
+    /// Withdraws a channel that its transport can no longer provide.
+    pub async fn forget_channel(&self, channel: HttpChannel) {
+        let events = self.state.store.forget_channel(&DeviceChannel::Http(channel));
+        if let Some(sender) = &self.state.event_tx {
+            // A withdrawal may be the last event a device sends.
+            for event in events {
+                if sender.send(event).await.is_err() {
+                    break;
+                }
+            }
+        }
     }
 
     /// Discovers devices at known addresses, e.g. the favorites, by sending
@@ -314,7 +351,7 @@ impl DiscoveryHandle {
         &self,
         channels: Vec<HttpChannel>,
     ) -> Result<Vec<StatefulDevice>, ClientError> {
-        let client = self.state.unpinned_client()?;
+        let client = self.state.unpinned_client(self.state.timeout)?;
 
         let state = &self.state;
         let client = &client;
@@ -394,7 +431,7 @@ impl DiscoveryHandle {
             interface_ip,
         };
 
-        let client = self.state.unpinned_client()?;
+        let client = self.state.unpinned_client(self.state.timeout)?;
         let base = interface_ip.octets();
 
         let state = &self.state;
@@ -451,8 +488,8 @@ impl DiscoveryHandle {
             .observed(device.clone(), Observation::ReachedUs, None);
 
         let untested = merged
-            .channels
-            .get(&device.channel)
+            .as_ref()
+            .and_then(|known| known.channels.get(&device.channel))
             .is_some_and(|channel| channel.outbound == Outbound::Untested);
         if untested {
             dial_back(self.state.clone(), device);

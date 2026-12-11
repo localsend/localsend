@@ -1,8 +1,9 @@
-import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
 import 'package:localsend_app/model/send_mode.dart';
+import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/pages/tabs/send_tab.dart';
@@ -166,9 +167,22 @@ final sendTabVmProvider = ViewProvider((ref) {
           );
     },
     onTapDeviceMultiSend: (context, device) async {
-      final session = ref.read(sendProvider).values.firstWhereOrNull((s) => s.target.ip == device.ip);
+      final session = ref.read(sendProvider).values.forDevice(device);
       if (session != null) {
+        final previous = session.target;
+        if (session.status == SessionStatus.finishedWithErrors &&
+            device.ip != null &&
+            (previous.ip != device.ip || previous.port != device.port || previous.https != device.https)) {
+          final status = await ref.notifier(sendProvider).restartFailedSession(session.sessionId, device);
+          if (status == SessionStatus.recipientBusy && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.sendPage.busy)));
+          }
+          return;
+        }
         if (session.status == SessionStatus.waiting) {
+          if (ref.notifier(sendProvider).isPreparingReplacement(session.sessionId)) {
+            return;
+          }
           ref.notifier(sendProvider).setBackground(session.sessionId, false);
           await context.push(
             () => SendPage(showAppBar: true, closeSessionOnClose: false, sessionId: session.sessionId),

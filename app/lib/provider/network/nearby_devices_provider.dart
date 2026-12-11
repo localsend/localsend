@@ -63,6 +63,10 @@ class StartDiscoveryListener extends AsyncReduxAction<NearbyDevicesService, Near
         case DiscoveryDeviceEvent(:final device):
           await dispatchAsync(RegisterDeviceAction(device));
           notifier._discoveryLogger.addLog('[DISCOVER] ${device.alias} (${device.ip}, model: ${device.deviceModel})');
+        case DiscoveryEndpointsResetEvent(:final endpoints):
+          dispatch(RemoveTransportEndpointsAction(endpoints));
+        case DiscoveryRemovedEvent(:final fingerprint):
+          dispatch(RemoveFoundDeviceAction(fingerprint));
         case DiscoveryUnreachableEvent(:final device, :final error):
           notifier._discoveryLogger.addLog('[UNREACHABLE] ${device.alias} (${device.ip}:${device.port}): $error');
       }
@@ -71,12 +75,58 @@ class StartDiscoveryListener extends AsyncReduxAction<NearbyDevicesService, Near
   }
 }
 
-/// Removes all found devices from the state.
+class RemoveFoundDeviceAction extends ReduxAction<NearbyDevicesService, NearbyDevicesState> {
+  final String fingerprint;
+
+  RemoveFoundDeviceAction(this.fingerprint);
+
+  @override
+  NearbyDevicesState reduce() => state.copyWith(devices: {...state.devices}..remove(fingerprint));
+}
+
+/// Withdraws channels owned by the old discovery instance during a restart.
+class RemoveTransportEndpointsAction extends ReduxAction<NearbyDevicesService, NearbyDevicesState> {
+  final Set<HttpChannel> endpoints;
+
+  RemoveTransportEndpointsAction(this.endpoints);
+
+  @override
+  NearbyDevicesState reduce() {
+    final devices = {...state.devices};
+    for (final device in state.devices.values) {
+      final channels = device.channels.where((channel) {
+        return channel is! HttpChannel || !endpoints.contains(HttpChannel(host: channel.host, port: channel.port, https: channel.https));
+      }).toList();
+      if (channels.length == device.channels.length) {
+        continue;
+      }
+      final best = channels.whereType<HttpChannel>().firstOrNull;
+      if (best == null) {
+        devices.remove(device.fingerprint);
+      } else {
+        devices[device.fingerprint] = device.copyWith(channels: channels, ip: best.host, port: best.port, https: best.https);
+      }
+    }
+    return state.copyWith(devices: devices);
+  }
+}
+
+/// Clears LAN results for a fresh scan. Direct connections have a separate lifetime.
 class ClearFoundDevicesAction extends ReduxAction<NearbyDevicesService, NearbyDevicesState> {
+  final Set<HttpChannel> transportEndpoints;
+
+  ClearFoundDevicesAction({this.transportEndpoints = const {}});
+
   @override
   NearbyDevicesState reduce() {
     return state.copyWith(
-      devices: {},
+      devices: {
+        for (final entry in state.devices.entries)
+          if (entry.value.channels.whereType<HttpChannel>().any(
+            (channel) => transportEndpoints.contains(HttpChannel(host: channel.host, port: channel.port, https: channel.https)),
+          ))
+            entry.key: entry.value,
+      },
     );
   }
 }
