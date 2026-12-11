@@ -21,6 +21,7 @@ import 'package:localsend_app/provider/receive_history_provider.dart';
 import 'package:localsend_app/provider/security_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/util/native/clipboard_helper.dart';
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
@@ -367,6 +368,10 @@ class ReceiveController {
               timestamp: DateTime.now().toUtc(),
             ),
           );
+
+      if (fileType == FileType.image && filePath != null && filePath.isNotEmpty && server.ref.read(settingsProvider).autoCopyImage) {
+        await copyImageToClipboard(filePath);
+      }
     } else {
       server.ref.notifier(fileTransferProvider).setStatus(sessionId: event.sessionId, fileId: fileId, status: FileStatus.failed);
       server.setState(

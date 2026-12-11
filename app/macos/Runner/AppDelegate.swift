@@ -234,6 +234,12 @@ class AppDelegate: FlutterAppDelegate {
         case "openFirewallSettings":
             openFirewallSettings()
             result(nil)
+        case "copyImageToClipboard":
+            guard let filePath = call.arguments as? String, !filePath.isEmpty else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "Expected image file path", details: nil))
+                return
+            }
+            result(copyImageToClipboard(at: filePath))
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -307,5 +313,39 @@ class AppDelegate: FlutterAppDelegate {
     @objc func handleSendTextService(_ pasteboard: NSPasteboard, userData: String, error: NSErrorPointer) {
         guard let string = pasteboard.string(forType: .string) else { return }
         Defaults[.pendingStrings].append(string)
+    }
+
+    private func copyImageToClipboard(at filePath: String) -> Bool {
+        let url = URL(fileURLWithPath: filePath)
+        guard let image = NSImage(contentsOf: url) else {
+            return false
+        }
+
+        let item = NSPasteboardItem()
+        var hasRepresentation = false
+
+        if url.pathExtension.lowercased() == "png", let pngData = try? Data(contentsOf: url) {
+            item.setData(pngData, forType: .png)
+            hasRepresentation = true
+        }
+
+        if let tiffData = image.tiffRepresentation {
+            if !hasRepresentation,
+               let bitmapRep = NSBitmapImageRep(data: tiffData),
+               let pngData = bitmapRep.representation(using: .png, properties: [:]) {
+                item.setData(pngData, forType: .png)
+                hasRepresentation = true
+            }
+            item.setData(tiffData, forType: .tiff)
+            hasRepresentation = true
+        }
+
+        guard hasRepresentation else {
+            return false
+        }
+
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        return pasteboard.writeObjects([item])
     }
 }
