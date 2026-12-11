@@ -22,6 +22,8 @@ use localsend::util::interface::InterfaceFilter;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 
 /// Like the group the protocol uses, but distinct from it (and from the one in
@@ -745,5 +747,166 @@ async fn test_unanswered_announcement_is_stored_unconfirmed() {
             .iter()
             .any(|log| matches!(log.event, DeviceLogEvent::OutboundFailed { .. })),
         "the failed register request must be logged"
+    );
+}
+
+/// Starts a server that answers every request like a third party at that
+/// address (a router, a captive portal, ...): a valid HTTP response that is
+/// not a registration.
+async fn start_non_localsend_server() -> (u16, oneshot::Sender<()>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("Failed to bind the stub server");
+    let port = listener
+        .local_addr()
+        .expect("Failed to read the stub server address")
+        .port();
+    let (stop_tx, mut stop_rx) = oneshot::channel();
+
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = &mut stop_rx => return,
+                accepted = listener.accept() => {
+                    let Ok((mut socket, _)) = accepted else { return };
+                    read_request(&mut socket).await;
+                    let body = "<html><body>Not LocalSend</body></html>";
+                    let response = format!(
+                        "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(response.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                }
+            }
+        }
+    });
+
+    (port, stop_tx)
+}
+
+/// Reads one HTTP request, headers and (when announced) body, so that the
+/// client is not still writing when the response closes the connection.
+async fn read_request(socket: &mut tokio::net::TcpStream) {
+    let mut request = Vec::new();
+    let mut buffer = [0u8; 1024];
+    loop {
+        if let Some(headers_end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+            let body_len = content_length(&request[..headers_end]).unwrap_or(0);
+            if request.len() >= headers_end + 4 + body_len {
+                return;
+            }
+        }
+        match socket.read(&mut buffer).await {
+            Ok(0) | Err(_) => return,
+            Ok(read) => request.extend_from_slice(&buffer[..read]),
+        }
+    }
+}
+
+fn content_length(headers: &[u8]) -> Option<usize> {
+    String::from_utf8_lossy(headers).lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        if name.trim().eq_ignore_ascii_case("content-length") {
+            value.trim().parse().ok()
+        } else {
+            None
+        }
+    })
+}
+
+/// A request from a peer must not count as proof that this device can dial
+/// anybody: behind a NAT, a VPN or a VPN exit node the source address of that
+/// request can be another device (e.g. the router), so the subnet scan may be
+/// the only way to find the address the peer is actually reachable at.
+#[tokio::test]
+async fn test_inbound_confirmation_does_not_suppress_the_subnet_scan() {
+    let multicast_port = NEXT_MULTICAST_PORT.fetch_add(1, Ordering::Relaxed);
+    let (server_port, _server_stop) = start_register_server("Peer", "peer-fingerprint", None).await;
+
+    let Some(instance) = start_instance("Host", multicast_port, announce_port()).await else {
+        return skip("no network interface available for multicast");
+    };
+
+    // The peer reached this device from an address that cannot be dialed back,
+    // like the address of a NAT or of a VPN exit node.
+    let inbound = inbound_peer(announce_port());
+
+    let (scanned, _) = tokio::join!(
+        instance.handle.discover_staged(
+            Vec::new(),
+            vec![Ipv4Addr::new(127, 0, 0, 99)],
+            server_port,
+            ProtocolType::Http,
+            Duration::from_millis(300),
+        ),
+        async {
+            // While the staged discovery waits for the cheap stages to answer.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            instance.handle.observe_inbound(inbound).await;
+        }
+    );
+    scanned.expect("The staged discovery failed");
+
+    let stored = instance
+        .handle
+        .device_by_fingerprint("peer-fingerprint")
+        .expect("The inbound peer must be stored");
+    assert!(
+        stored.channels.iter().any(|(channel, state)| {
+            channel.http().is_some_and(|http| http.port == server_port)
+                && matches!(state.outbound, Outbound::Reachable(_))
+        }),
+        "the scan must still run and find the address that answers: {:?}",
+        stored.channels
+    );
+}
+
+/// An address that answers a register request with something that is not a
+/// registration does not prove that the peer is there: a router or a captive
+/// portal may have answered the dial-back. Such a channel must not be
+/// promoted over the address the peer is actually reachable at.
+#[tokio::test]
+async fn test_non_registration_answer_does_not_mark_the_channel_reachable() {
+    let multicast_port = NEXT_MULTICAST_PORT.fetch_add(1, Ordering::Relaxed);
+
+    let Some(mut instance) = start_instance("Host", multicast_port, announce_port()).await else {
+        return skip("no network interface available for multicast");
+    };
+
+    // Something that is not LocalSend listens where the peer claims to serve.
+    let (port, _stub_stop) = start_non_localsend_server().await;
+
+    let peer = inbound_peer(port);
+    let channel = peer.channel.clone();
+    instance.handle.observe_inbound(peer).await;
+    instance
+        .next_discovery("peer-fingerprint")
+        .await
+        .expect("The inbound device must be emitted");
+
+    let dialed = instance
+        .next_update("peer-fingerprint")
+        .await
+        .expect("The answer to the dial-back must be emitted");
+    assert_eq!(dialed.channel, channel);
+
+    let stored = instance
+        .handle
+        .device_by_fingerprint("peer-fingerprint")
+        .expect("The inbound device must be stored");
+    let state = stored.channels[&channel];
+    assert!(
+        matches!(state.outbound, Outbound::Failed(_)),
+        "an answer that is not a registration must not be taken as a confirmation: {:?}",
+        state.outbound
+    );
+    assert!(state.inbound.is_some());
+    assert!(
+        stored
+            .logs
+            .iter()
+            .any(|log| matches!(log.event, DeviceLogEvent::OutboundFailed { .. })),
+        "the non-registration answer must be logged as a failure"
     );
 }
