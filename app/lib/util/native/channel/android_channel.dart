@@ -75,11 +75,15 @@ Future<void> openContentUri({
 
 /// Tells MainActivity that the Dart side is now subscribed to the share_handler media stream,
 /// so share intents that were held back during app start can be replayed.
-Future<void> flushPendingShareIntentsAndroid() async {
+///
+/// Returns whether any share intent was replayed.
+/// The replayed shared files are already copied to the cache when this returns.
+Future<bool> flushPendingShareIntentsAndroid() async {
   try {
-    await _methodChannel.invokeMethod('shareIntentReady');
+    return await _methodChannel.invokeMethod<bool>('shareIntentReady') ?? false;
   } catch (e) {
     _logger.warning('Could not flush pending share intents', e);
+    return false;
   }
 }
 

@@ -55,13 +55,16 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
     }
 
-    private fun onShareIntentReady() {
+    /// Returns whether held-back share intents were replayed. Their files are already in the cache
+    /// when this returns, so Dart must not clear the cache on this app start.
+    private fun onShareIntentReady(): Boolean {
         shareIntentReady = true
         val pending = pendingShareIntents.toList()
         pendingShareIntents.clear()
         for (intent in pending) {
             super.onNewIntent(intent)
         }
+        return pending.isNotEmpty()
     }
 
     // Overriding the static methods we need from the Java class, as described
@@ -119,8 +122,7 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "shareIntentReady" -> {
-                    onShareIntentReady()
-                    result.success(null)
+                    result.success(onShareIntentReady())
                 }
 
                 "isAnimationsEnabled" -> {
