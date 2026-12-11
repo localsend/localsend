@@ -40,8 +40,8 @@ class WhatsNewPage extends StatelessWidget {
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
               onPressed: () => context.global.dispatch(NavigateAction.pop()),
-              icon: Icon(Icons.done),
-              label: Text(t.general.done),
+              icon: Icon(Icons.close),
+              label: Text(t.general.close),
             ),
           ),
         ],
