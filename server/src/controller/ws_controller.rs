@@ -15,8 +15,7 @@ use localsend::webrtc::signaling::{
 };
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
-use std::str::FromStr;
+use std::net::SocketAddr;
 use std::sync::LazyLock;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -70,17 +69,8 @@ pub async fn ws_handler(
         ClientInfo::from(register_dto.clone(), Uuid::new_v4())
     };
 
-    let ip = {
-        // Prefer the forwarded IP if available.
-        let raw_forwarded = headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(',').last()) // Get the last component
-            .map(|v| v.trim().to_string())
-            .and_then(|v| IpAddr::from_str(&v).ok());
-
-        raw_forwarded.unwrap_or(addr.ip())
-    };
+    // The forwarded address is only believed when a trusted proxy sent it.
+    let ip = state.trusted_proxies.client_ip(addr.ip(), &headers);
 
     Ok(ws.on_upgrade(move |socket| {
         handle_socket(
