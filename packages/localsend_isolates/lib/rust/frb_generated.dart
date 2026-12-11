@@ -3175,10 +3175,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ResultWithPublicKeyRegisterResponseDto dco_decode_result_with_public_key_register_response_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2) throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3) throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return ResultWithPublicKeyRegisterResponseDto(
       publicKey: dco_decode_opt_String(arr[0]),
-      body: dco_decode_register_response_dto(arr[1]),
+      certFingerprint: dco_decode_opt_String(arr[1]),
+      body: dco_decode_register_response_dto(arr[2]),
     );
   }
 
@@ -4649,8 +4650,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ResultWithPublicKeyRegisterResponseDto sse_decode_result_with_public_key_register_response_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_publicKey = sse_decode_opt_String(deserializer);
+    var var_certFingerprint = sse_decode_opt_String(deserializer);
     var var_body = sse_decode_register_response_dto(deserializer);
-    return ResultWithPublicKeyRegisterResponseDto(publicKey: var_publicKey, body: var_body);
+    return ResultWithPublicKeyRegisterResponseDto(publicKey: var_publicKey, certFingerprint: var_certFingerprint, body: var_body);
   }
 
   @protected
@@ -6139,6 +6141,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_result_with_public_key_register_response_dto(ResultWithPublicKeyRegisterResponseDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_String(self.publicKey, serializer);
+    sse_encode_opt_String(self.certFingerprint, serializer);
     sse_encode_register_response_dto(self.body, serializer);
   }
 

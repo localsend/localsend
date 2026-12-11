@@ -56,6 +56,7 @@ impl RsHttpClient {
 
         Ok(ResultWithPublicKeyRegisterResponseDto {
             public_key: response.public_key,
+            cert_fingerprint: response.cert_fingerprint,
             body: response.body,
         })
     }
@@ -270,6 +271,12 @@ pub struct _PrepareUploadResult {
 
 pub struct ResultWithPublicKeyRegisterResponseDto {
     pub public_key: Option<String>,
+
+    /// The SHA-256 fingerprint (uppercase hex) of the peer certificate.
+    /// Only available in HTTPS mode, where it is the peer's identity and
+    /// overrules the fingerprint claimed in the body.
+    pub cert_fingerprint: Option<String>,
+
     pub body: RegisterResponseDto,
 }
 
