@@ -4,6 +4,13 @@ import 'package:logging/logging.dart';
 
 final _logger = Logger('NetworkInterface');
 
+final _virtualInterfaceRegExp = RegExp(
+  r'(tun|tap|utun|wintun|wireguard|tailscale|vethernet|docker|veth|vboxnet|vmnet|virbr|hamachi|zerotier|nordlynx|proton|clash|mihomo|sing-box|openvpn|npcap|loopback|wsl|ppp|^wg($|[\d_-])|^br-)',
+  caseSensitive: false,
+);
+
+bool isVirtualInterfaceName(String name) => _virtualInterfaceRegExp.hasMatch(name);
+
 /// Returns a list of network interfaces respecting the whitelist and blacklist.
 Future<List<NetworkInterface>> getNetworkInterfaces({
   required List<String>? whitelist,
@@ -24,6 +31,8 @@ Future<List<NetworkInterface>> getNetworkInterfaces({
     }
     result.add(interface);
   }
+
+  result.sort((a, b) => (isVirtualInterfaceName(a.name) ? 1 : 0).compareTo(isVirtualInterfaceName(b.name) ? 1 : 0));
 
   return result;
 }
