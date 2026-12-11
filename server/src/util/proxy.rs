@@ -113,6 +113,18 @@ impl IpNet {
             return Err(invalid());
         }
 
+        // Candidates are canonicalized, so an IPv4-mapped entry has to be
+        // stored as IPv4 to match anything. A shorter prefix reaches beyond
+        // the mapped block and stays an IPv6 range.
+        if let (IpAddr::V6(v6), IpAddr::V4(v4)) = (addr, addr.to_canonical()) {
+            if prefix_len >= 96 && v6.to_ipv4_mapped().is_some() {
+                return Ok(Self {
+                    addr: IpAddr::V4(v4),
+                    prefix_len: prefix_len - 96,
+                });
+            }
+        }
+
         Ok(Self { addr, prefix_len })
     }
 
@@ -266,6 +278,28 @@ mod tests {
             trusted.client_ip(ip("::ffff:10.0.0.1"), &headers(&["198.51.100.1"])),
             ip("198.51.100.1")
         );
+    }
+
+    /// An IPv4-mapped entry is the same proxy as its IPv4 form.
+    #[test]
+    fn mapped_ipv4_entries_match_ipv4_peers() {
+        let trusted = TrustedProxies::parse("::ffff:10.0.0.1").unwrap();
+        for peer in ["10.0.0.1", "::ffff:10.0.0.1"] {
+            assert_eq!(
+                trusted.client_ip(ip(peer), &headers(&["198.51.100.1"])),
+                ip("198.51.100.1")
+            );
+        }
+        assert!(!trusted.contains(ip("10.0.0.2")));
+
+        let trusted = TrustedProxies::parse("::ffff:10.0.0.0/104").unwrap();
+        assert!(trusted.contains(ip("10.255.0.1")));
+        assert!(trusted.contains(ip("::ffff:10.255.0.1")));
+        assert!(!trusted.contains(ip("11.0.0.1")));
+
+        let trusted = TrustedProxies::parse("::ffff:0.0.0.0/96").unwrap();
+        assert!(trusted.contains(ip("203.0.113.7")));
+        assert!(!trusted.contains(ip("2001:db8::1")));
     }
 
     #[test]
