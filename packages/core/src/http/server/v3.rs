@@ -1,5 +1,5 @@
 use crate::http::dto::{NonceRequest, NonceResponse, RegisterDto, RegisterResponseDto};
-use crate::http::server::common::collect_to_json::CollectToJson;
+use crate::http::server::common::collect_to_json::{CollectToJson, SMALL_JSON_BODY_LIMIT};
 use crate::http::server::common::error::AppError;
 use crate::http::server::common::response::JsonResponse;
 use crate::http::server::{AppState, RequestClientInfo};
@@ -12,7 +12,9 @@ pub(crate) async fn nonce_exchange(
     state: AppState,
     client_info: RequestClientInfo,
 ) -> Result<JsonResponse<NonceResponse>, AppError> {
-    let payload = body.collect_to_json::<NonceRequest>().await?;
+    let payload = body
+        .collect_to_json::<NonceRequest>(SMALL_JSON_BODY_LIMIT)
+        .await?;
 
     let nonce = util::base64::decode(&payload.nonce).map_err(|_| {
         tracing::warn!("Failed to decode nonce from base64");
@@ -56,7 +58,9 @@ pub(crate) async fn register(
     state: AppState,
     client_info: RequestClientInfo,
 ) -> Result<JsonResponse<RegisterResponseDto>, AppError> {
-    let payload = body.collect_to_json::<RegisterDto>().await?;
+    let payload = body
+        .collect_to_json::<RegisterDto>(SMALL_JSON_BODY_LIMIT)
+        .await?;
 
     let info = state.info.lock().await.clone();
     let has_web_interface = state.web.share.download().is_some();

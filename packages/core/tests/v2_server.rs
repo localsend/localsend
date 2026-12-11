@@ -1524,3 +1524,31 @@ async fn test_pin_too_many_attempts() {
         .await;
     assert_status(result, 429);
 }
+
+/// Anyone on the network can send a request, so JSON bodies are buffered up to
+/// a limit only.
+#[tokio::test]
+async fn test_oversized_json_body_is_refused() {
+    let server = start_test_server(None, true, None).await;
+
+    for route in ["v2/register", "v3/nonce"] {
+        let url = format!("http://127.0.0.1:{}/api/localsend/{route}", server.port);
+
+        // Invalid for both routes, but small enough to be parsed.
+        let response = localsend::reqwest::Client::new()
+            .post(&url)
+            .body(format!(r#"{{"nonce":"{}"}}"#, "!".repeat(1024)))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 400, "{route}");
+
+        let response = localsend::reqwest::Client::new()
+            .post(&url)
+            .body(format!(r#"{{"nonce":"{}"}}"#, "!".repeat(64 * 1024)))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 413, "{route}");
+    }
+}
