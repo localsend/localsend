@@ -123,8 +123,6 @@ pub(super) enum Answer {
     AcceptAndPair,
 }
 
-/// Lets the server write an upload into the file created for it at `path`, and
-/// returns the outcome. The file is removed again unless it arrived in full.
 async fn receive_into(
     path: PathBuf,
     progress: Arc<AtomicU64>,
@@ -133,25 +131,18 @@ async fn receive_into(
     let (progress_tx, mut progress_rx) = mpsc::channel::<u64>(16);
     let (result_tx, result_rx) = oneshot::channel::<Result<(), String>>();
     let _ = target_tx.send(FileUploadTarget::Path {
-        path: path.clone(),
+        path,
         result_tx,
         progress_tx: Some(progress_tx),
     });
 
-    // A request that was dropped halfway leaves its writer running for a
-    // moment, and that could create the file again after it was removed. The
-    // writer keeps the progress channel open until it is done.
     let (result, ()) = tokio::join!(result_rx, async {
         while let Some(written) = progress_rx.recv().await {
             progress.store(written, Ordering::Relaxed);
         }
     });
 
-    let result = result.unwrap_or_else(|_| Err("Upload aborted".to_string()));
-    if result.is_err() {
-        let _ = tokio::fs::remove_file(&path).await;
-    }
-    result
+    result.unwrap_or_else(|_| Err("Upload aborted".to_string()))
 }
 
 impl App {
@@ -326,13 +317,17 @@ impl App {
         };
 
         let destination = &self.storage.destination;
-        let path = match util::create_unique(destination, &file.file_name) {
-            Ok(path) => path,
+        let (path, reserved_key) = match util::reserve_unique_path(
+            destination,
+            &file.file_name,
+            &mut self.reserved_receive_paths,
+        ) {
+            Ok(reserved) => reserved,
             Err(err) => {
                 // Dropping the responder fails the request.
                 let destination = destination.display();
                 let result = Err(format!("Failed to create a file in {destination}: {err}"));
-                self.receive_file_result(session_id, file_id, result);
+                self.receive_file_result(session_id, file_id, None, result);
                 return;
             }
         };
@@ -349,6 +344,7 @@ impl App {
                 .send(super::AppEvent::ReceiveFileResult {
                     session_id,
                     file_id,
+                    reserved_key: Some(reserved_key),
                     result,
                 })
                 .await;
@@ -359,8 +355,12 @@ impl App {
         &mut self,
         session_id: String,
         file_id: String,
+        reserved_key: Option<String>,
         result: Result<(), String>,
     ) {
+        if let Some(key) = reserved_key {
+            self.reserved_receive_paths.remove(&key);
+        }
         let Some(session) = self
             .receive
             .as_mut()
@@ -646,7 +646,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_file_is_removed() {
+    async fn a_failed_upload_leaves_competing_file_untouched() {
         let upload = start_upload().await;
 
         drop(upload.progress_tx);
@@ -654,26 +654,27 @@ mod tests {
         upload.result_tx.send(error.clone()).unwrap();
 
         assert_eq!(upload.outcome.await.unwrap(), error);
-        assert!(!upload.path.exists());
+        assert_eq!(std::fs::read(&upload.path).unwrap(), b"first bytes");
+        std::fs::remove_file(upload.path).unwrap();
     }
 
     #[tokio::test]
-    async fn an_aborted_file_is_removed_once_its_writer_is_done() {
+    async fn an_aborted_upload_waits_for_progress_channel_and_keeps_competing_file() {
         let upload = start_upload().await;
 
-        // The request is gone, but its writer has yet to open the file.
         drop(upload.result_tx);
         tokio::time::sleep(Duration::from_millis(50)).await;
-        std::fs::write(&upload.path, "more bytes").unwrap();
+        assert!(!upload.outcome.is_finished());
         drop(upload.progress_tx);
 
         let error = Err("Upload aborted".to_string());
         assert_eq!(upload.outcome.await.unwrap(), error);
-        assert!(!upload.path.exists());
+        assert_eq!(std::fs::read(&upload.path).unwrap(), b"first bytes");
+        std::fs::remove_file(upload.path).unwrap();
     }
 
     #[tokio::test]
-    async fn the_file_of_a_request_that_is_already_gone_is_removed() {
+    async fn a_dropped_target_returns_aborted_without_deleting_existing_file() {
         let path = temp_file();
         let (target_tx, target_rx) = oneshot::channel();
         drop(target_rx);
@@ -681,6 +682,7 @@ mod tests {
         let result = receive_into(path.clone(), Arc::new(AtomicU64::new(0)), target_tx).await;
 
         assert_eq!(result, Err("Upload aborted".to_string()));
-        assert!(!path.exists());
+        assert_eq!(std::fs::read(&path).unwrap(), b"first bytes");
+        std::fs::remove_file(path).unwrap();
     }
 }

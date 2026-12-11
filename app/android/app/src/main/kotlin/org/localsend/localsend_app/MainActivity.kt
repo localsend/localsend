@@ -106,6 +106,13 @@ class MainActivity : FlutterActivity() {
 
                 "openFileForWriting" -> handleOpenFileForWriting(call, result)
 
+                "deleteDocument" -> result.success(
+                    runCatching {
+                        val uri = call.argument<String>("uri")
+                        !uri.isNullOrBlank() && DocumentsContract.deleteDocument(contentResolver, Uri.parse(uri))
+                    }.getOrDefault(false)
+                )
+
                 "scanFile" -> handleScanFile(call, result)
 
                 "openContentUri" -> {

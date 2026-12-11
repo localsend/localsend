@@ -11,6 +11,7 @@ use crate::http::StatusCodeError;
 use crate::{crypto, http, model};
 use bytes::Bytes;
 use futures_util::StreamExt;
+use http_body_util::BodyExt;
 use reqwest::Response;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -153,12 +154,42 @@ impl LsHttpClient {
         progress: impl Fn(u64) + Send + 'static,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<(), ClientError> {
-        let body = upload_body(content, progress);
+        self.upload_with_length(
+            protocol, ip, port, public_key, session_id, file_id, token, content, None, progress,
+            cancel,
+        )
+        .await
+    }
+
+    pub async fn upload_with_length(
+        &self,
+        protocol: model::discovery::ProtocolType,
+        ip: &str,
+        port: u16,
+        public_key: Option<String>,
+        session_id: &str,
+        file_id: &str,
+        token: &str,
+        content: model::transfer::FileContent,
+        expected_size: Option<u64>,
+        progress: impl Fn(u64) + Send + 'static,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<(), ClientError> {
+        let body = upload_body_checked(content, expected_size, progress);
         match self {
             LsHttpClient::V2(client) => {
                 client
-                    .upload(
-                        protocol, ip, port, public_key, session_id, file_id, token, body, cancel,
+                    .upload_with_length(
+                        protocol,
+                        ip,
+                        port,
+                        public_key,
+                        session_id,
+                        file_id,
+                        token,
+                        body,
+                        expected_size,
+                        cancel,
                     )
                     .await
             }
@@ -192,17 +223,120 @@ impl LsHttpClient {
 /// An I/O error while reading the file fails the body, which aborts the
 /// request. Ending the body early instead would send a complete but truncated
 /// upload that the receiver stores as a short (often empty) file.
-pub(super) fn upload_body(
+pub(super) fn upload_body_checked(
     content: model::transfer::FileContent,
+    expected_size: Option<u64>,
     progress: impl Fn(u64) + Send + 'static,
 ) -> reqwest::Body {
-    let mut sent = 0_u64;
-    let stream = content.into_stream().map(move |chunk| {
-        let chunk = chunk?;
-        sent += chunk.len() as u64;
-        progress(sent);
-        Ok::<Bytes, anyhow::Error>(chunk)
-    });
+    checked_body_stream(content.into_stream(), expected_size, progress)
+}
+
+pub(super) async fn prepare_fixed_length_body(
+    body: reqwest::Body,
+    expected_len: u64,
+) -> Result<reqwest::Body, ClientError> {
+    let mut stream = Box::pin(body.into_data_stream());
+    if expected_len == 0 {
+        while let Some(item) = stream.next().await {
+            let chunk = item?;
+            if !chunk.is_empty() {
+                return Err(ClientError::Other(anyhow::anyhow!(
+                    "File grew during upload: expected 0 bytes, read at least {}",
+                    chunk.len()
+                )));
+            }
+        }
+        return Ok(reqwest::Body::default());
+    }
+    Ok(checked_body_stream(stream, Some(expected_len), |_| {}))
+}
+
+fn checked_body_stream<S, E>(
+    inner: S,
+    expected_size: Option<u64>,
+    progress: impl Fn(u64) + Send + 'static,
+) -> reqwest::Body
+where
+    S: futures_util::Stream<Item = Result<Bytes, E>> + Unpin + Send + 'static,
+    E: Into<anyhow::Error> + Send + 'static,
+{
+    let stream = futures_util::stream::unfold(
+        (inner, 0_u64, false, progress),
+        move |(mut inner, mut sent, done, progress)| async move {
+            if done {
+                return None;
+            }
+            loop {
+                match inner.next().await {
+                    Some(Ok(chunk)) => {
+                        if chunk.is_empty() {
+                            continue;
+                        }
+                        sent = sent.saturating_add(chunk.len() as u64);
+                        if let Some(expected) = expected_size {
+                            if sent > expected {
+                                return Some((
+                                    Err(anyhow::anyhow!(
+                                        "File grew during upload: expected {expected} bytes, read at least {sent}"
+                                    )),
+                                    (inner, sent, true, progress),
+                                ));
+                            }
+                            if sent == expected {
+                                loop {
+                                    match inner.next().await {
+                                        Some(Ok(extra)) if extra.is_empty() => continue,
+                                        Some(Ok(extra)) => {
+                                            let total = sent.saturating_add(extra.len() as u64);
+                                            return Some((
+                                                Err(anyhow::anyhow!(
+                                                    "File grew during upload: expected {expected} bytes, read at least {total}"
+                                                )),
+                                                (inner, total, true, progress),
+                                            ));
+                                        }
+                                        Some(Err(err)) => {
+                                            return Some((
+                                                Err(err.into()),
+                                                (inner, sent, true, progress),
+                                            ));
+                                        }
+                                        None => break,
+                                    }
+                                }
+                                progress(sent);
+                                return Some((
+                                    Ok::<Bytes, anyhow::Error>(chunk),
+                                    (inner, sent, true, progress),
+                                ));
+                            }
+                        }
+                        progress(sent);
+                        return Some((
+                            Ok::<Bytes, anyhow::Error>(chunk),
+                            (inner, sent, false, progress),
+                        ));
+                    }
+                    Some(Err(err)) => {
+                        return Some((Err(err.into()), (inner, sent, true, progress)))
+                    }
+                    None => {
+                        if let Some(expected) = expected_size {
+                            if sent != expected {
+                                return Some((
+                                    Err(anyhow::anyhow!(
+                                        "File size mismatch during upload: expected {expected} bytes, read {sent}"
+                                    )),
+                                    (inner, sent, true, progress),
+                                ));
+                            }
+                        }
+                        return None;
+                    }
+                }
+            }
+        },
+    );
     reqwest::Body::wrap_stream(stream)
 }
 

@@ -1,6 +1,7 @@
 use crossterm::terminal::{Clear, ClearType};
 use crossterm::{cursor, execute};
 use localsend::util::filename;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -86,16 +87,31 @@ pub fn progress_bar(fraction: f64, width: usize) -> String {
     format!("{}{}", "#".repeat(filled), "-".repeat(width - filled))
 }
 
-/// Creates an empty file in `dir` for `file_name`, appending ` (1)`, ` (2)`, …
-/// before the extension on collisions, and returns its path.
-///
-/// Creating the file reserves the name, so that uploads running at the same
-/// time never share a path.
-///
-/// `file_name` comes from the sender and is untrusted: it is collapsed to its
-/// final path component and sanitized for the local filesystem, so it can
-/// neither escape the target directory nor carry illegal characters.
-pub fn create_unique(dir: &Path, file_name: &str) -> std::io::Result<PathBuf> {
+pub fn path_reservation_key(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        text.to_lowercase()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        text.into_owned()
+    }
+}
+
+pub fn reserve_unique_path(
+    dir: &Path,
+    file_name: &str,
+    reserved: &mut HashSet<String>,
+) -> std::io::Result<(PathBuf, String)> {
+    let meta = std::fs::metadata(dir)?;
+    if !meta.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotADirectory,
+            format!("not a directory: {}", dir.display()),
+        ));
+    }
+
     let name = filename::sanitize_path(file_name, filename::Rules::current());
     let (stem, extension) = match name.rsplit_once('.') {
         Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
@@ -105,13 +121,19 @@ pub fn create_unique(dir: &Path, file_name: &str) -> std::io::Result<PathBuf> {
     let mut path = dir.join(&name);
     let mut i = 0;
     loop {
-        match std::fs::File::create_new(&path) {
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-                i += 1;
-                path = dir.join(format!("{stem} ({i}){extension}"));
+        let key = path_reservation_key(&path);
+        if !reserved.contains(&key) {
+            match std::fs::symlink_metadata(&path) {
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    reserved.insert(key.clone());
+                    return Ok((path, key));
+                }
+                Ok(_) => {}
+                Err(err) => return Err(err),
             }
-            result => return result.map(|_| path),
         }
+        i += 1;
+        path = dir.join(format!("{stem} ({i}){extension}"));
     }
 }
 
@@ -151,7 +173,8 @@ impl SpeedMeter {
 
 #[cfg(test)]
 mod tests {
-    use super::create_unique;
+    use super::reserve_unique_path;
+    use std::collections::HashSet;
     use std::path::PathBuf;
 
     fn temp_dir() -> PathBuf {
@@ -161,8 +184,9 @@ mod tests {
     }
 
     #[test]
-    fn a_created_name_is_taken() {
+    fn a_reserved_name_is_taken() {
         let dir = temp_dir();
+        let mut reserved = HashSet::new();
 
         for (name, expected) in [
             ("a.txt", "a.txt"),
@@ -174,7 +198,9 @@ mod tests {
             (".a", ".a"),
             (".a", ".a (1)"),
         ] {
-            assert_eq!(create_unique(&dir, name).unwrap(), dir.join(expected));
+            let (path, _) = reserve_unique_path(&dir, name, &mut reserved).unwrap();
+            assert_eq!(path, dir.join(expected));
+            assert!(!path.exists());
         }
 
         std::fs::remove_dir_all(dir).unwrap();
@@ -183,10 +209,12 @@ mod tests {
     #[test]
     fn existing_files_and_directories_are_left_alone() {
         let dir = temp_dir();
+        let mut reserved = HashSet::new();
         std::fs::write(dir.join("a.txt"), "content").unwrap();
         std::fs::create_dir(dir.join("a (1).txt")).unwrap();
 
-        assert_eq!(create_unique(&dir, "a.txt").unwrap(), dir.join("a (2).txt"));
+        let (path, _) = reserve_unique_path(&dir, "a.txt", &mut reserved).unwrap();
+        assert_eq!(path, dir.join("a (2).txt"));
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"content");
 
         std::fs::remove_dir_all(dir).unwrap();
@@ -195,8 +223,9 @@ mod tests {
     #[test]
     fn a_missing_directory_is_an_error() {
         let dir = std::env::temp_dir().join(format!("localsend-{}", uuid::Uuid::new_v4()));
+        let mut reserved = HashSet::new();
 
-        let err = create_unique(&dir, "a.txt").unwrap_err();
+        let err = reserve_unique_path(&dir, "a.txt", &mut reserved).unwrap_err();
 
         assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
     }

@@ -133,7 +133,7 @@ impl RsHttpClient {
             };
 
             self.inner
-                .upload(
+                .upload_with_length(
                     protocol,
                     ip,
                     port,
@@ -142,6 +142,7 @@ impl RsHttpClient {
                     file_id,
                     token,
                     content,
+                    Some(content_length),
                     progress,
                     cancel_token.inner.clone(),
                 )

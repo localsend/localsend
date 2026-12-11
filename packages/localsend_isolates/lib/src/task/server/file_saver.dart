@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:gal/gal.dart';
@@ -9,6 +10,20 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
 final _logger = Logger('FileSaver');
+Future<void> _pathAllocationTail = Future<void>.value();
+
+Future<T> _serializedPathAllocation<T>(Future<T> Function() action) {
+  final previous = _pathAllocationTail;
+  final completer = Completer<void>();
+  _pathAllocationTail = completer.future;
+  return previous.then((_) async {
+    try {
+      return await action();
+    } finally {
+      completer.complete();
+    }
+  });
+}
 
 /// Where an incoming file should be written to.
 /// The actual writing is done by the Rust server which receives either a
@@ -46,6 +61,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
   required String fileName,
   required bool saveToGallery,
   required Set<String> createdDirectories,
+  Set<String>? reservedPaths,
   int? androidSdkInt,
 }) async {
   final parentDirectory = saveToGallery ? cacheDirectory : destinationDirectory;
@@ -54,6 +70,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
     parentDirectory: parentDirectory,
     fileName: fileName,
     createdDirectories: createdDirectories,
+    reservedPaths: reservedPaths,
   );
 
   // When saveToGallery is enabled, the cache directory is used so SAF is not needed
@@ -70,6 +87,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
     }
 
     if (parentUri != null) {
+      reservedPaths?.remove(destinationPath);
       _logger.info('Using SAF to save file to $parentUri as $finalName');
       final createdFile = await android_channel.createFileAndroid(
         parentUri: parentUri,
@@ -129,6 +147,7 @@ Future<(bool, String?)> saveCachedFileToGallery({
   required String fileName,
   required bool isImage,
   required Set<String> createdDirectories,
+  Set<String>? reservedPaths,
 }) async {
   try {
     isImage ? await Gal.putImage(cachedPath) : await Gal.putVideo(cachedPath);
@@ -139,10 +158,15 @@ Future<(bool, String?)> saveCachedFileToGallery({
       parentDirectory: destinationDirectory,
       fileName: fileName,
       createdDirectories: createdDirectories,
+      reservedPaths: reservedPaths,
     );
 
     _logger.info('Moving file from $cachedPath to $fallbackPath');
-    await File(cachedPath).rename(fallbackPath);
+    try {
+      await File(cachedPath).rename(fallbackPath);
+    } finally {
+      reservedPaths?.remove(fallbackPath);
+    }
     return (false, fallbackPath);
   }
 
@@ -198,54 +222,54 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   required String parentDirectory,
   required String fileName,
   required Set<String> createdDirectories,
+  Set<String>? reservedPaths,
 }) async {
-  final components = sanitizeRelativeName(fileName);
-  fileName = components.join('/');
+  return _serializedPathAllocation(() async {
+    final components = sanitizeRelativeName(fileName);
+    final normalizedName = components.join('/');
 
-  if (parentDirectory.startsWith('content://')) {
-    final String documentUri;
-    if (fileName.contains('/')) {
-      try {
-        await android_channel.createMissingDirectoriesAndroid(parentUri: parentDirectory, fileName: fileName, createdDirectories: createdDirectories);
-      } catch (e) {
-        _logger.warning('Could not create missing directories', e);
+    if (parentDirectory.startsWith('content://')) {
+      final String documentUri;
+      if (normalizedName.contains('/')) {
+        try {
+          await android_channel.createMissingDirectoriesAndroid(
+            parentUri: parentDirectory,
+            fileName: normalizedName,
+            createdDirectories: createdDirectories,
+          );
+        } catch (e) {
+          _logger.warning('Could not create missing directories', e);
+        }
+        documentUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: normalizedName.parentPath());
+      } else {
+        documentUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: null);
       }
-      documentUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: fileName.parentPath());
-    } else {
-      // root directory
-      documentUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: null);
+
+      final destinationUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: normalizedName);
+      return (destinationUri, documentUri, p.basename(normalizedName));
     }
 
-    // destinationUri is for the history
-    // documentUri is for SAF to save the file, it should point to the parent directory
-    final destinationUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: fileName);
-    return (destinationUri, documentUri, p.basename(fileName));
-  }
+    final actualFileName = components.last;
+    final dir = p.joinAll([parentDirectory, ...components.take(components.length - 1)]);
 
-  final actualFileName = components.last;
-  final dir = p.joinAll([parentDirectory, ...components.take(components.length - 1)]);
-
-  if (components.length > 1) {
-    // Second gate: the components above cannot escape on their own, but the
-    // resulting directory is what is about to be created.
-    if (!p.isWithin(parentDirectory, dir)) {
-      throw 'Path traversal detected';
+    if (components.length > 1) {
+      if (!p.isWithin(parentDirectory, dir)) {
+        throw 'Path traversal detected';
+      }
     }
-  }
 
-  // The destination directory may not exist anymore, e.g. because it was deleted
-  // or is on a drive that is no longer mounted. This also creates the
-  // sub-directories of a folder transfer. Errors are propagated so that the
-  // caller fails the upload instead of writing to a path that cannot be opened.
-  Directory(dir).createSync(recursive: true);
+    Directory(dir).createSync(recursive: true);
 
-  String destinationPath;
-  int counter = 1;
-  do {
-    destinationPath = counter == 1 ? p.join(dir, actualFileName) : p.join(dir, actualFileName.withCount(counter));
-    counter++;
-  } while (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound);
-  return (destinationPath, null, p.basename(destinationPath));
+    String destinationPath;
+    int counter = 1;
+    do {
+      destinationPath = counter == 1 ? p.join(dir, actualFileName) : p.join(dir, actualFileName.withCount(counter));
+      counter++;
+    } while ((reservedPaths?.contains(destinationPath) ?? false) ||
+        await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound);
+    reservedPaths?.add(destinationPath);
+    return (destinationPath, null, p.basename(destinationPath));
+  });
 }
 
 final _sdCardPathRegex = RegExp(r'^/storage/([A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})/(.*)$');
