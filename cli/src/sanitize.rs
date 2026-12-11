@@ -31,9 +31,29 @@ pub fn multi_line(s: &str) -> String {
     out
 }
 
+/// Replaces the value of a `pin` query parameter with `<redacted>`: an
+/// error message from the HTTP client can quote the URL it dialed, and that
+/// URL carries the PIN the CLI was given.
+pub fn redact_pin(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    // `pin=` is unambiguous: no other parameter of the protocol starts with it.
+    while let Some(start) = rest.find("pin=") {
+        out.push_str(&rest[..start]);
+        out.push_str("pin=<redacted>");
+        rest = &rest[start + 4..];
+        match rest.find(|c| matches!(c, '&' | ' ' | '"' | '\'' | ')' | ',' | '\n' | '\t')) {
+            Some(end) => rest = &rest[end..],
+            None => rest = "",
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{multi_line, single_line};
+    use super::{multi_line, redact_pin, single_line};
 
     #[test]
     fn keeps_plain_text() {
@@ -61,5 +81,28 @@ mod tests {
     #[test]
     fn multi_line_normalizes_line_breaks() {
         assert_eq!(multi_line("a\r\nb\rc\nd\te"), "a\nb\nc\nd\te");
+    }
+
+    #[test]
+    fn redacts_the_pin_in_a_dialed_url() {
+        assert_eq!(
+            redact_pin(
+                "error sending request for url (https://10.0.0.9:53317/api/localsend/v2/prepare-upload?pin=4321)"
+            ),
+            "error sending request for url (https://10.0.0.9:53317/api/localsend/v2/prepare-upload?pin=<redacted>)"
+        );
+        assert_eq!(
+            redact_pin("https://host/prepare-upload?pin=12&other=1"),
+            "https://host/prepare-upload?pin=<redacted>&other=1"
+        );
+    }
+
+    #[test]
+    fn leaves_text_without_a_pin_alone() {
+        assert_eq!(
+            redact_pin("PIN required (use --pin)"),
+            "PIN required (use --pin)"
+        );
+        assert_eq!(redact_pin("connection refused"), "connection refused");
     }
 }

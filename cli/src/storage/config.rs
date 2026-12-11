@@ -60,9 +60,14 @@ pub fn load_with_fallback(dir: &Path, args: &Args) -> anyhow::Result<ResolvedCon
     })
 }
 
+/// The path of the configuration file in `dir`.
+pub fn path(dir: &Path) -> PathBuf {
+    dir.join("config.toml")
+}
+
 /// Reads `config.toml`, writing a commented template when it is missing.
 fn load(dir: &Path) -> anyhow::Result<Config> {
-    let path = dir.join("config.toml");
+    let path = path(dir);
     match std::fs::read_to_string(&path) {
         Ok(text) => toml::from_str(&text)
             .with_context(|| format!("Invalid config file: {}", path.display())),

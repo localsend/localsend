@@ -22,6 +22,7 @@ pub(super) async fn run(
     mut storage: Repository,
     target: TargetSelector,
     payload: Payload,
+    pin: Option<String>,
 ) -> anyhow::Result<()> {
     let mut ui = Ui::new();
     let identity = storage.identity.clone();
@@ -34,7 +35,7 @@ pub(super) async fn run(
         discovery,
         mut discovery_rx,
         discovery_stop_tx,
-    } = start_network(&identity).await?;
+    } = start_network(&identity, pin.clone()).await?;
 
     // Probe the destination's address directly when `--to` is an IP.
     let mut known_channels = storage.paired.known_http_channels();
@@ -73,7 +74,9 @@ pub(super) async fn run(
             AppEvent::Tick => render_progress(&mut ui, &mut send),
             AppEvent::Log { category, text } => ui.log(category, &text),
             AppEvent::DiscoveryFinished => {
-                match start_send(&mut ui, &storage, &discovery, &target, &payload, &events_tx) {
+                match start_send(
+                    &mut ui, &storage, &discovery, &target, &payload, &pin, &events_tx,
+                ) {
                     Ok(state) => send = Some(state),
                     Err(reason) => break Err(anyhow::anyhow!(reason)),
                 }
@@ -127,6 +130,7 @@ fn start_send(
     discovery: &DiscoveryHandle,
     target: &TargetSelector,
     payload: &Payload,
+    pin: &Option<String>,
     events_tx: &mpsc::Sender<AppEvent>,
 ) -> Result<SendState, String> {
     let fingerprint = target.resolve(&discovery.devices())?;
@@ -139,6 +143,7 @@ fn start_send(
             storage.identity.clone(),
             device,
             paths.clone(),
+            pin.clone(),
             events_tx.clone(),
         ),
         Payload::Text(text) => sending::spawn_send_text(
@@ -146,6 +151,7 @@ fn start_send(
             storage.identity.clone(),
             device,
             text.clone(),
+            pin.clone(),
             events_tx.clone(),
         ),
     }
