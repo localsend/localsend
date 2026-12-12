@@ -64,8 +64,17 @@ class _OpenFileDialogState extends State<OpenFileDialog> {
         });
       } else {
         timer.cancel();
-        if (context.mounted) {
-          context.pop(); // Automatically close the dialog
+        if (!mounted) {
+          return;
+        }
+        final route = ModalRoute.of(context);
+        if (route != null && route.isActive) {
+          if (route.isCurrent) {
+            context.pop();
+          } else {
+            // Quick Save may already have opened the next transfer above this dialog.
+            route.navigator!.removeRoute(route);
+          }
         }
       }
     });
