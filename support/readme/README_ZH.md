@@ -1,13 +1,10 @@
 # LocalSend
 
 [![CI 状态][ci-badge]][ci-workflow]
-[![Translations][translate-badge]][translate-link]
 [![Packaging status][packaging-badge]][packaging-link]
 
 [ci-badge]: https://github.com/localsend/localsend/actions/workflows/ci.yml/badge.svg
 [ci-workflow]: https://github.com/localsend/localsend/actions/workflows/ci.yml
-[translate-badge]: https://hosted.weblate.org/widget/localsend/app/svg-badge.svg
-[translate-link]: https://hosted.weblate.org/engage/localsend/
 [packaging-badge]: https://repology.org/badge/tiny-repos/localsend.svg
 [packaging-link]: https://repology.org/project/localsend/versions
 
@@ -196,15 +193,9 @@ localsend-cli send --to 192.168.27.26 report.pdf
 
 ### 翻译
 
-你可以帮助将此应用程序翻译成其他语言。我们使用 [Weblate](https://hosted.weblate.org/projects/localsend/app) 平台来管理翻译。
+你可以帮助将此应用程序翻译成其他语言：fork 这个仓库并提交拉取请求即可。
 
-另外，你也可以 fork 这个仓库并手动添加翻译。
-
-翻译在 [app/assets/i18n](https://github.com/localsend/localsend/tree/main/app/assets/i18n) 目录。编辑 `_missing_translations_<locale>.json` 或 `strings_<locale>.i18n.json` 文件来添加或更新翻译。
-
-<a href="https://hosted.weblate.org/engage/localsend/">
-<img src="https://hosted.weblate.org/widget/localsend/app/multi-auto.svg" alt="Translation status" />
-</a>
+翻译在 [app/assets/i18n](https://github.com/localsend/localsend/tree/main/app/assets/i18n) 目录。编辑 `_missing_translations_<locale>.json` 或 `<locale>.json` 文件来添加或更新翻译。
 
 **_注意：_ 用 `@` 装饰的字段不是用于翻译的；它们在应用程序中没有任何用处，仅仅是关于文件的信息性文本或为翻译者提供上下文。**
 
