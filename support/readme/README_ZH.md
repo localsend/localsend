@@ -68,8 +68,6 @@ LocalSend 是一个跨平台应用程序，使用 REST API 和 HTTPS 加密实�
 
 了解更多关于[发行渠道][]的信息。
 
-Windows 二进制文件已签名。了解更多关于[代码签名政策][]的信息。
-
 [windows store]: https://www.microsoft.com/store/apps/9NCB4Z0TZ6RR
 [app store]: https://apps.apple.com/us/app/localsend/id1661733229
 [play store]: https://play.google.com/store/apps/details?id=org.localsend.localsend_app
@@ -85,7 +83,6 @@ Windows 二进制文件已签名。了解更多关于[代码签名政策][]的�
 [aur]: https://aur.archlinux.org/packages/localsend-bin
 [latest]: https://github.com/localsend/localsend/releases/latest
 [发行渠道]: https://github.com/localsend/localsend/blob/main/CONTRIBUTING.md#distribution
-[代码签名政策]: https://github.com/localsend/localsend/blob/main/CODE_SIGNING.md
 
 **兼容性**
 
