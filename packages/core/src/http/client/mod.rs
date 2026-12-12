@@ -526,6 +526,52 @@ mod tests {
         }
     }
 
+    /// A producer may finish between HTTP/1 write polls. The client must
+    /// flush the terminating chunk before waiting for a response.
+    #[tokio::test]
+    async fn chunked_upload_flushes_end_after_pending() {
+        use std::future::Future;
+        use std::task::Poll;
+
+        let client = LsHttpClientV2::try_new_without_cert().unwrap();
+        let (port, _written, peer) =
+            stalling_peer("/upload", b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await;
+
+        // Simulate EOF becoming visible between two polls in the same
+        // task turn. Register a wake-up in case the client yields after
+        // Pending. Once it observes EOF, the stream drops the timer and
+        // there is no further wake-up to flush a buffered end marker.
+        let mut wake = None;
+        let end = futures_util::stream::poll_fn(move |cx| {
+            if wake.is_some() {
+                return Poll::Ready(None);
+            }
+            let mut timer = Box::pin(tokio::time::sleep(Duration::from_millis(100)));
+            let _ = timer.as_mut().poll(cx);
+            wake = Some(timer);
+            Poll::Pending
+        });
+        let chunks =
+            futures_util::stream::iter([Ok::<_, std::io::Error>(Bytes::from_static(b"data"))])
+                .chain(end);
+        let request = client.upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            port,
+            None,
+            "session",
+            "file",
+            "token",
+            reqwest::Body::wrap_stream(chunks),
+            CancellationToken::new(),
+        );
+        let result = tokio::time::timeout(Duration::from_secs(2), request).await;
+        peer.abort();
+        result
+            .expect("client failed to flush the final chunk")
+            .unwrap();
+    }
+
     /// Cancelling must abort `upload` even after the error response headers
     /// arrived, while the error body is still being read.
     #[tokio::test]
