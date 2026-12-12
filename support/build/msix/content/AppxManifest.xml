@@ -25,7 +25,7 @@
             Publisher="CN=Tien Do Nam, O=Tien Do Nam, L=Berlin, C=DE" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>LocalSend MSIX Helper</DisplayName>
-    <PublisherDisplayName>Tien Do Nam</PublisherDisplayName>
+    <PublisherDisplayName>Tien Nam Do</PublisherDisplayName>
     <Logo>Images\StoreLogo.png</Logo>
     <Description>An open source cross-platform alternative to AirDrop</Description>
     <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
