@@ -237,12 +237,7 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
     }
   }
 
-  // The destination directory may not exist anymore, e.g. because it was deleted
-  // or is on a drive that is no longer mounted. This also creates the
-  // sub-directories of a folder transfer. Errors are propagated so that the
-  // caller fails the upload instead of writing to a path that cannot be opened.
-  Directory(dir).createSync(recursive: true);
-
+  directories.prepare(parentDirectory, dir);
   final path = await directories.reserve(dir, actualFileName);
   return (path, null, p.basename(path));
 }
@@ -251,10 +246,43 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
 /// on the usual file systems of this platform.
 final _ignoresCase = Platform.isMacOS || Platform.isWindows || Platform.isAndroid;
 
-/// Per-session state of the save targets: created Android documents and names reserved before the writer starts.
+/// Per-session directory cache and names reserved before the writer starts.
 class SaveDirectories {
   final Set<String> createdDocuments = {};
   final _reserved = <String>{};
+  final bool trackScanFolders;
+
+  // Prepared directory -> outermost new folder to scan, or null for per-file scans.
+  final _prepared = <String, String?>{};
+
+  SaveDirectories({this.trackScanFolders = false});
+
+  String? scanFolderFor(String path) => _prepared[p.dirname(path)];
+
+  void prepare(String root, String dir) {
+    // The folder may have been deleted or moved since an earlier file.
+    if (_prepared.containsKey(dir) && Directory(dir).existsSync()) {
+      return;
+    }
+    final missing = <String>[];
+    var ancestor = dir;
+    if (trackScanFolders) {
+      while (p.isWithin(root, ancestor) && !_prepared.containsKey(ancestor) && !Directory(ancestor).existsSync()) {
+        missing.add(ancestor);
+        ancestor = p.dirname(ancestor);
+      }
+    }
+    // The destination directory may not exist anymore, e.g. because it was deleted
+    // or is on a drive that is no longer mounted. This also creates the
+    // sub-directories of a folder transfer. Errors are propagated so that the
+    // caller fails the upload instead of writing to a path that cannot be opened.
+    Directory(dir).createSync(recursive: true);
+    final folder = _prepared[ancestor] ?? (missing.isEmpty ? null : missing.last);
+    for (final created in missing) {
+      _prepared[created] = folder;
+    }
+    _prepared[dir] = folder;
+  }
 
   Future<String> reserve(String dir, String name) async {
     for (var counter = 1; ; counter++) {

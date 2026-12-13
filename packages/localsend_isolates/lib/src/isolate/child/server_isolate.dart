@@ -21,6 +21,13 @@ import 'package:typed_isolates/typed_isolates.dart';
 
 final _logger = Logger('HttpServerIsolate');
 
+// Keep at most one Android media scanner connection active.
+final _mediaScans = FutureQueue();
+
+void _scanInBackground(String path) {
+  _mediaScans.add(() => scanFileAndroid(path: path));
+}
+
 sealed class BaseHttpServerTask {}
 
 /// Starts the HTTP server.
@@ -359,8 +366,31 @@ class HttpServerListenerFailedEvent extends HttpServerEvent {
 class _ReceiveSession {
   final HttpServerReceiveConfig config;
 
-  /// The directories the files of the session are saved into.
-  final SaveDirectories directories = SaveDirectories();
+  // Android 11+ indexes a folder recursively. Older versions need individual paths.
+  late final directories = SaveDirectories(trackScanFolders: (config.androidSdkInt ?? 0) >= 30);
+  final _scanFolders = <String>{};
+  bool _ended = false;
+
+  void scheduleScan(String path) {
+    final folder = directories.scanFolderFor(path);
+    if (folder == null) {
+      _scanInBackground(path);
+    } else if (_ended) {
+      // The final save callback may arrive after SessionEnd, also for a
+      // folder that was scanned at the end already.
+      _scanInBackground(folder);
+    } else {
+      _scanFolders.add(folder);
+    }
+  }
+
+  void end() {
+    if (_ended) {
+      return;
+    }
+    _ended = true;
+    _scanFolders.forEach(_scanInBackground);
+  }
 
   /// One queue per file ID, so that uploads of the same file do not overlap.
   ///
@@ -381,7 +411,16 @@ class _ReceiveSession {
 final _receiveSessionProvider = Provider((ref) => _ReceiveSessionHolder());
 
 class _ReceiveSessionHolder {
-  _ReceiveSession? session;
+  _ReceiveSession? _session;
+
+  _ReceiveSession? get session => _session;
+
+  /// Ends the session held so far, however it is given up (finished, canceled
+  /// or replaced): the folders of the files it saved are still registered.
+  set session(_ReceiveSession? session) {
+    _session?.end();
+    _session = session;
+  }
 }
 
 Future<void> setupHttpServerIsolate(
@@ -510,6 +549,7 @@ Future<void> setupHttpServerIsolate(
                   });
                 case RsServerEvent_SessionEnd(:final sessionId, :final reason):
                   if (holder.session?.config.sessionId == sessionId) {
+                    holder.session!.end();
                     holder.session = null;
                   }
                   emit(
@@ -725,10 +765,8 @@ Future<void> _handleFileUpload({
       filePath = target.displayPath;
       final path = target.path;
       if (Platform.isAndroid && path != null) {
-        // Scan before reporting success so Android can handle the saved file correctly
-        // when it is moved to Trash, allowing another file with the same name.
-        // https://github.com/localsend/localsend/issues/2007
-        await scanFileAndroid(path: path);
+        // Index for Android Trash support (#2007) without delaying completion.
+        session.scheduleScan(path);
       }
     }
 

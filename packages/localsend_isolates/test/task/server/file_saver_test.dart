@@ -104,6 +104,25 @@ void main() {
     expect(nested, p.join(tempDir.path, 'outer', 'new', 'file.txt'));
   });
 
+  test('scans only the outermost new folder below an existing directory', () async {
+    final directories = SaveDirectories(trackScanFolders: true);
+    final existing = Directory(p.join(tempDir.path, 'existing'))..createSync();
+    final root = p.join(existing.path, 'new');
+    final first = await digest(tempDir.path, p.join('existing', 'new', 'a', 'one'), directories);
+    final second = await digest(tempDir.path, p.join('existing', 'new', 'b', 'two'), directories);
+    final other = await digest(tempDir.path, p.join('existing', 'three'), directories);
+
+    expect(directories.scanFolderFor(first), root);
+    expect(directories.scanFolderFor(second), root);
+    expect(directories.scanFolderFor(other), isNull);
+  });
+
+  test('uses per-file scans when folder scanning is disabled', () async {
+    final directories = SaveDirectories();
+    final path = await digest(tempDir.path, p.join('new', 'file'), directories);
+    expect(directories.scanFolderFor(path), isNull);
+  });
+
   test('still rejects path traversal', () async {
     await expectLater(
       digest(tempDir.path, p.join('..', 'escaped', 'file.txt')),
