@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
 import 'package:localsend_app/pages/home_page.dart';
+import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/receive_page.dart';
 import 'package:localsend_app/provider/app_arguments_provider.dart';
@@ -20,6 +21,7 @@ import 'package:localsend_app/provider/network/server/server_utils.dart';
 import 'package:localsend_app/provider/receive_history_provider.dart';
 import 'package:localsend_app/provider/security_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
+import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
 import 'package:localsend_app/util/native/directories.dart';
@@ -542,12 +544,18 @@ class ReceiveController {
       return;
     }
 
+    final selectionCountBefore = server.ref.read(selectedSendingFilesProvider).length;
     bool hasActivationPayload = false;
     try {
       hasActivationPayload = await server.ref.global.dispatchAsync(HandleAppStartArgumentsAction(args: args));
     } catch (e, st) {
       _logger.severe('Failed to handle app start arguments', e, st);
-      return;
+      if (server.ref.read(selectedSendingFilesProvider).length > selectionCountBefore) {
+        hasActivationPayload = true;
+        server.ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+      } else {
+        return;
+      }
     }
 
     if (!showImmediately &&

@@ -232,6 +232,21 @@ void main() {
       expect(ref.read(selectedSendingFilesProvider), isEmpty);
     });
 
+    testWidgets('shows window when --hidden partially loads payload before a later directory fails', variant: windowsVariant, (tester) async {
+      await mount(tester);
+      final failingDir = _FailingDirectory();
+
+      await IOOverrides.runZoned(
+        () => controller.onShow(HttpServerShowEvent(args: const ['--hidden', '--text', 'hello', 'failing-dir'])),
+        createDirectory: (_) => failingDir,
+      );
+      await tester.pump();
+
+      expect(showCount, 1);
+      expect(ref.read(homePageControllerProvider).currentTab, HomeTab.send);
+      expect(ref.read(selectedSendingFilesProvider), hasLength(1));
+    });
+
     testWidgets('stays hidden and swallows argument loading errors for --hidden handover', variant: windowsVariant, (tester) async {
       await mount(tester);
       final failingDir = _FailingDirectory();
