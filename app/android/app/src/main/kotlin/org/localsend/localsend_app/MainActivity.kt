@@ -272,6 +272,24 @@ class MainActivity : FlutterActivity() {
                     result.success(isAnimationsEnabled())
                 }
 
+                "hasAllFilesAccess" -> {
+                    result.success(
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+                    )
+                }
+
+                "openAllFilesAccessSettings" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    }
+                    result.success(null)
+                }
+
                 "getDownloadsDirectory" -> {
                     result.success(getDownloadsDirectory())
                 }

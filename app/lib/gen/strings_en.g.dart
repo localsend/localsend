@@ -1148,6 +1148,12 @@ class Translations$settingsTab$receive$en {
 
   /// en: 'Verify checksums when receiving files'
   String get verifyChecksums => 'Verify checksums when receiving files';
+
+  /// en: 'All files access'
+  String get allFilesAccess => 'All files access';
+
+  /// en: 'Allow LocalSend to access all files in shared storage. This can speed up receiving many small files.'
+  String get allFilesAccessDescription => 'Allow LocalSend to access all files in shared storage. This can speed up receiving many small files.';
 }
 
 // Path: settingsTab.send

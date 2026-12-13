@@ -64,6 +64,20 @@ Future<bool> requestLocalNetworkPermissionAndroid() async {
   }
 }
 
+/// Whether Android allows direct access to shared storage.
+Future<bool> hasAllFilesAccessAndroid() async {
+  return await _methodChannel.invokeMethod<bool>('hasAllFilesAccess') ?? false;
+}
+
+/// Opens the system page where the user grants or revokes all files access.
+Future<void> openAllFilesAccessSettingsAndroid() async {
+  try {
+    await _methodChannel.invokeMethod('openAllFilesAccessSettings');
+  } on PlatformException catch (e, st) {
+    _logger.warning('Could not open all files access settings', e, st);
+  }
+}
+
 Future<void> openContentUri({
   required String uri,
 }) async {
