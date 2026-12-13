@@ -21,6 +21,7 @@ import 'package:localsend_app/provider/receive_history_provider.dart';
 import 'package:localsend_app/provider/security_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/util/native/autostart_helper.dart';
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
@@ -42,13 +43,37 @@ import 'package:window_manager/window_manager.dart';
 
 final _logger = Logger('ReceiveController');
 
+/// Determines whether an already-running desktop instance should show and focus
+/// its window when another instance hands over [args] via the internal `show`
+/// endpoint.
+///
+/// Launches without [startHiddenFlag] (such as a manual launch or context-menu
+/// invocation) always foreground the window. Launches containing
+/// [startHiddenFlag] (such as OS autostart in another desktop session) keep the
+/// existing window visibility and focus unchanged unless an explicit activation
+/// payload (files, directories, text, or share data) was loaded.
+bool shouldShowExistingWindowOnHandover(
+  List<String> args, {
+  required bool hasActivationPayload,
+}) {
+  if (!args.contains(startHiddenFlag)) {
+    return true;
+  }
+
+  return hasActivationPayload;
+}
+
 /// Handles all server events for receiving files.
 /// The HTTP requests themselves are served by the Rust server which emits
 /// the events handled here.
 class ReceiveController {
   final ServerUtils server;
+  final Future<void> Function() _showWindow;
 
-  ReceiveController(this.server);
+  ReceiveController(
+    this.server, {
+    @visibleForTesting Future<void> Function()? showWindow,
+  }) : _showWindow = showWindow ?? showFromTray;
 
   /// A device registered itself on this server.
   Future<void> onRegister(HttpServerRegisterEvent event) async {
@@ -499,23 +524,47 @@ class ReceiveController {
 
   /// Another application instance requested the running application to show itself.
   /// The show token has already been checked by the Rust server.
-  void onShow(HttpServerShowEvent event) {
+  Future<void> onShow(HttpServerShowEvent event) async {
     if (!checkPlatformIsDesktop()) {
       return;
     }
 
-    // ignore: discarded_futures
-    showFromTray().catchError((e) {
-      // don't wait for it
-      _logger.severe('Failed to show from tray', e);
-    });
-
     final args = event.args;
+    final showImmediately = shouldShowExistingWindowOnHandover(
+      args,
+      hasActivationPayload: false,
+    );
+    if (showImmediately) {
+      _showWindowSafely();
+    }
+
     if (args.isEmpty) {
       return;
     }
 
-    unawaited(server.ref.global.dispatchAsync(HandleAppStartArgumentsAction(args: args)));
+    bool hasActivationPayload = false;
+    try {
+      hasActivationPayload = await server.ref.global.dispatchAsync(HandleAppStartArgumentsAction(args: args));
+    } catch (e, st) {
+      _logger.severe('Failed to handle app start arguments', e, st);
+      return;
+    }
+
+    if (!showImmediately &&
+        shouldShowExistingWindowOnHandover(
+          args,
+          hasActivationPayload: hasActivationPayload,
+        )) {
+      _showWindowSafely();
+    }
+  }
+
+  void _showWindowSafely() {
+    // ignore: discarded_futures
+    _showWindow().catchError((Object e) {
+      // don't wait for it
+      _logger.severe('Failed to show from tray', e);
+    });
   }
 
   /// Accepts the file request with the given [fileNameMap] (file id -> desired file name).

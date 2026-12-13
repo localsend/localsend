@@ -141,6 +141,31 @@ void main() {
     );
   });
 
+  test('hands --hidden to the running instance and accepts HTTP 200', () async {
+    if (!_findDylib().existsSync()) {
+      markTestSkipped('Rust dylib not built (cargo build -p rust_lib_localsend_app)');
+      return;
+    }
+    final (server, received) = await startStub();
+    addTearDown(() => server.close(force: true));
+
+    const args = ['--hidden'];
+    final handedOver = await notifyRunningInstance(
+      securityContext: identity,
+      port: server.port,
+      https: true,
+      showToken: _token,
+      args: args,
+      connectionTimeout: const Duration(seconds: 10),
+      responseTimeout: const Duration(seconds: 10),
+    );
+
+    expect(handedOver, isTrue, reason: 'secondary --hidden launch must exit cleanly after handover');
+    expect(received.path, '/api/localsend/v2/show');
+    expect(received.token, _token);
+    expect(jsonDecode(received.body!), {'args': args});
+  });
+
   test('does not exit when the running instance rejects the request', () async {
     if (!_findDylib().existsSync()) {
       markTestSkipped('Rust dylib not built (cargo build -p rust_lib_localsend_app)');
