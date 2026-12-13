@@ -359,9 +359,8 @@ class HttpServerListenerFailedEvent extends HttpServerEvent {
 class _ReceiveSession {
   final HttpServerReceiveConfig config;
 
-  /// Directories already created inside the destination, shared across all
-  /// files of the session.
-  final Set<String> createdDirectories = {};
+  /// The directories the files of the session are saved into.
+  final SaveDirectories directories = SaveDirectories();
 
   /// One queue per file ID, so that uploads of the same file do not overlap.
   ///
@@ -664,7 +663,7 @@ Future<void> _handleFileUpload({
             cacheDirectory: config.cacheDirectory,
             fileName: desiredName,
             saveToGallery: shouldSaveToGallery,
-            createdDirectories: session.createdDirectories,
+            directories: session.directories,
             androidSdkInt: config.androidSdkInt,
           );
     session.targets[fileId] = target;
@@ -720,7 +719,7 @@ Future<void> _handleFileUpload({
         destinationDirectory: config.destinationDirectory,
         fileName: desiredName,
         isImage: isImage,
-        createdDirectories: session.createdDirectories,
+        directories: session.directories,
       );
     } else {
       filePath = target.displayPath;

@@ -33,7 +33,7 @@ void main() {
     final (path, _, _) = await digestFilePathAndPrepareDirectory(
       parentDirectory: destination.path,
       fileName: fileName,
-      createdDirectories: {},
+      directories: SaveDirectories(),
     );
     return path;
   }
