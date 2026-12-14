@@ -17,8 +17,8 @@ use crate::{Args, Command};
 use crossterm::event::{Event, KeyEvent, KeyEventKind};
 use keys::{Intent, KeyDecoder};
 use localsend::discovery::{
-    DEFAULT_DISCOVERY_TIMEOUT, DeviceIdentity, DiscoveryConfig, DiscoveryEvent, DiscoveryHandle,
-    HttpChannel,
+    DEFAULT_DISCOVERY_TIMEOUT, DeviceChannel, DeviceIdentity, DiscoveryConfig, DiscoveryEvent,
+    DiscoveryHandle, HttpChannel,
 };
 use localsend::http::server::v2::ServerEventV2;
 use localsend::http::server::web::{WebConfig, WebDownloadEvent};
@@ -33,6 +33,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use target::TargetSelector;
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::task::TaskTracker;
 
 /// Everything that can happen to the application.
 pub enum AppEvent {
@@ -55,6 +56,15 @@ pub enum AppEvent {
     ReceiveFileResult {
         session_id: String,
         file_id: String,
+        result: Result<(), String>,
+    },
+
+    /// The first request of the send task had an outcome: the device
+    /// answered (`Ok`), or it could not be reached over `channel` (`Err`
+    /// with the reason).
+    SendDialed {
+        fingerprint: String,
+        channel: DeviceChannel,
         result: Result<(), String>,
     },
 
@@ -265,11 +275,20 @@ struct App {
     /// The hotkeys (1-9) of the devices in the discovery store.
     slots: Slots,
 
+    /// The devices that were logged as announcing themselves but out of
+    /// reach.
+    unreachable: discovery::UnreachableNotices,
+
     /// Config, identity and paired devices, see [`storage::Repository`].
     storage: storage::Repository,
 
     pending: Option<PendingReceive>,
     receive: Option<ReceiveSession>,
+
+    /// The uploads being received, including those of a cancelled session that
+    /// still have to remove their incomplete file.
+    uploads: TaskTracker,
+
     send: Option<SendState>,
     overlay: Overlay,
 
@@ -339,9 +358,11 @@ async fn run_interactive(
         keys: KeyDecoder::new(),
         discovery: discovery.clone(),
         slots: Slots::new(),
+        unreachable: discovery::UnreachableNotices::new(),
         storage,
         pending: None,
         receive: None,
+        uploads: TaskTracker::new(),
         send: None,
         overlay: Overlay::None,
         preselected,
@@ -383,6 +404,8 @@ async fn run_interactive(
         discovery_stop_tx,
     )
     .await;
+    app.uploads.close();
+    let _ = tokio::time::timeout(Duration::from_secs(1), app.uploads.wait()).await;
     match app.exit_error.take() {
         Some(error) => Err(error),
         None => Ok(()),
@@ -403,6 +426,23 @@ impl App {
                 file_id,
                 result,
             } => self.receive_file_result(session_id, file_id, result),
+            AppEvent::SendDialed {
+                fingerprint,
+                channel,
+                result,
+            } => {
+                // Comes back as a discovery event, like every observation.
+                self.discovery
+                    .report_outbound(&fingerprint, channel, result);
+                // Saved right away: in `send` mode, `SendEnded` may quit
+                // before that discovery event is handled.
+                discovery::refresh_paired_channels(
+                    &mut self.ui,
+                    &mut self.storage.paired,
+                    &self.discovery,
+                    &fingerprint,
+                );
+            }
             AppEvent::SendSessionStarted {
                 session_id,
                 accepted_bytes,

@@ -29,6 +29,7 @@ import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_app/widget/responsive_wrap_view.dart';
 import 'package:localsend_app/widget/rotating_widget.dart';
+import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/session_status.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
@@ -291,20 +292,23 @@ class _CircularPopupButton<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(9999),
-      child: Material(
-        type: MaterialType.transparency,
-        child: DividerTheme(
-          data: DividerThemeData(
-            color: Theme.of(context).brightness == Brightness.light ? Colors.teal.shade100 : Colors.grey.shade700,
-          ),
-          child: PopupMenuButton(
-            offset: const Offset(0, 40),
-            onSelected: onSelected,
-            tooltip: tooltip,
-            itemBuilder: itemBuilder,
-            child: child,
+    return TvFocusRing.around(
+      shape: const StadiumBorder(),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(9999),
+        child: Material(
+          type: MaterialType.transparency,
+          child: DividerTheme(
+            data: DividerThemeData(
+              color: Theme.of(context).brightness == Brightness.light ? Colors.teal.shade100 : Colors.grey.shade700,
+            ),
+            child: PopupMenuButton(
+              offset: const Offset(0, 40),
+              onSelected: onSelected,
+              tooltip: tooltip,
+              itemBuilder: itemBuilder,
+              child: child,
+            ),
           ),
         ),
       ),

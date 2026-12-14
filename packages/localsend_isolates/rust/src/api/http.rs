@@ -56,6 +56,7 @@ impl RsHttpClient {
 
         Ok(ResultWithPublicKeyRegisterResponseDto {
             public_key: response.public_key,
+            cert_fingerprint: response.cert_fingerprint,
             body: response.body,
         })
     }
@@ -218,6 +219,14 @@ pub enum RsHttpClientError {
         status: u16,
         message: Option<String>,
     },
+
+    /// The request got no response: the connection could not be established
+    /// (refused, timed out, failed TLS handshake) or broke before the peer
+    /// answered. Carries the reason, for display.
+    Unreachable(String),
+
+    /// Another error of the transport: the peer answered, but its response
+    /// could not be read.
     Reqwest(String),
     Json(String),
     Io(String),
@@ -226,6 +235,14 @@ pub enum RsHttpClientError {
 
 impl From<ClientError> for RsHttpClientError {
     fn from(e: ClientError) -> Self {
+        // reqwest errors include the request URL, which may carry the PIN.
+        let e = match e {
+            ClientError::Reqwest(e) => ClientError::Reqwest(e.without_url()),
+            e => e,
+        };
+        if e.is_unreachable() {
+            return RsHttpClientError::Unreachable(ErrorChain(&e).to_string());
+        }
         match e {
             ClientError::StatusCode(e) => RsHttpClientError::StatusCode {
                 status: e.status,
@@ -254,5 +271,73 @@ pub struct _PrepareUploadResult {
 
 pub struct ResultWithPublicKeyRegisterResponseDto {
     pub public_key: Option<String>,
+
+    /// The SHA-256 fingerprint (uppercase hex) of the peer certificate.
+    /// Only available in HTTPS mode, where it is the peer's identity and
+    /// overrules the fingerprint claimed in the body.
+    pub cert_fingerprint: Option<String>,
+
     pub body: RegisterResponseDto,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn error_does_not_expose_the_pin() {
+        let cert = localsend::crypto::cert::generate_self_signed().unwrap();
+        let client = create_client(
+            cert.private_key_pem,
+            cert.certificate_pem,
+            LsHttpClientVersion::V2,
+            Some(cert.fingerprint.clone()),
+            None,
+        )
+        .unwrap_or_else(|_| panic!("failed to create client"));
+        // Accept and immediately close the connection so the TLS handshake fails.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let _ = listener.accept().await;
+        });
+        let payload = PrepareUploadRequestDto {
+            info: RegisterDto {
+                alias: "Test".into(),
+                version: "2.1".into(),
+                device_model: None,
+                device_type: None,
+                token: cert.fingerprint,
+                port: 53317,
+                protocol: ProtocolType::Https,
+                has_web_interface: false,
+            },
+            files: Default::default(),
+        };
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            client.prepare_upload(
+                ProtocolType::Https,
+                "127.0.0.1",
+                port,
+                payload,
+                None,
+                Some("test-pin-112233".into()),
+                &crate::api::cancel::create_cancellation_token(),
+            ),
+        )
+        .await
+        .expect("request must fail promptly");
+        server.abort();
+
+        let message = match result {
+            Err(RsHttpClientError::Unreachable(message) | RsHttpClientError::Reqwest(message)) => {
+                message
+            }
+            _ => panic!("expected a transport error"),
+        };
+        assert!(!message.contains("test-pin-112233"), "{message}");
+        assert!(!message.contains("pin="), "{message}");
+    }
 }

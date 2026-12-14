@@ -11,6 +11,7 @@ import 'package:localsend_app/pages/tabs/settings_tab_controller.dart';
 import 'package:localsend_app/provider/live_photo_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
@@ -29,6 +30,7 @@ import 'package:localsend_app/widget/dialogs/text_field_with_actions.dart';
 import 'package:localsend_app/widget/labeled_checkbox.dart';
 import 'package:localsend_app/widget/local_send_logo.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
+import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -146,6 +148,14 @@ class SettingsTab extends StatelessWidget {
                       label: t.settingsTab.general.showInContextMenu,
                       value: vm.showInContextMenu,
                       onChanged: (_) => vm.onToggleShowInContextMenu(context),
+                    ),
+                  ],
+                  if (vm.advanced && checkPlatform([TargetPlatform.linux])) ...[
+                    _BooleanEntry(
+                      label: t.settingsTab.general.softwareRendering,
+                      description: t.settingsTab.general.softwareRenderingDescription,
+                      value: vm.softwareRendering,
+                      onChanged: (_) => vm.onToggleSoftwareRendering(context),
                     ),
                   ],
                 ],
@@ -392,39 +402,42 @@ class SettingsTab extends StatelessWidget {
                   child: TextFieldWithActions(
                     name: t.settingsTab.network.alias,
                     controller: vm.aliasController,
-                    onChanged: (s) async {
-                      await ref.notifier(settingsProvider).setAlias(s);
+                    allowEmpty: false,
+                    onSubmitted: (confirmedAlias) async {
+                      final alias = confirmedAlias.trim();
+                      vm.aliasController.text = alias;
+                      await ref.notifier(settingsProvider).setAlias(alias);
                     },
                     actions: [
                       Tooltip(
                         message: t.settingsTab.network.generateRandomAlias,
                         child: IconButton(
-                          onPressed: () async {
-                            // Generates random alias
-                            final newAlias = generateRandomAlias();
-
-                            // Update the TextField with the new alias
-                            vm.aliasController.text = newAlias;
-
-                            // Persist the new alias using the settingsProvider
-                            await ref.notifier(settingsProvider).setAlias(newAlias);
+                          onPressed: () {
+                            final randomAlias = generateRandomAlias();
+                            vm.aliasController.text = randomAlias;
                           },
                           icon: const Icon(Icons.casino),
                         ),
                       ),
-                      Tooltip(
-                        message: t.settingsTab.network.useSystemName,
-                        child: IconButton(
-                          onPressed: () async {
-                            final newAlias = await getDeviceName();
-                            if (newAlias == null) {
-                              return;
-                            }
+                      Builder(
+                        builder: (dialogContext) => Tooltip(
+                          message: t.settingsTab.network.useSystemName,
+                          child: IconButton(
+                            onPressed: () async {
+                              final systemName = await getDeviceName();
+                              if (systemName == null || !dialogContext.mounted) {
+                                return;
+                              }
 
-                            vm.aliasController.text = newAlias;
-                            await ref.notifier(settingsProvider).setAlias(newAlias);
-                          },
-                          icon: const Icon(Icons.desktop_windows_rounded),
+                              final isDialogOpen = ModalRoute.of(dialogContext)?.isCurrent ?? false;
+                              if (!isDialogOpen) {
+                                return;
+                              }
+
+                              vm.aliasController.text = systemName;
+                            },
+                            icon: const Icon(Icons.desktop_windows_rounded),
+                          ),
                         ),
                       ),
                     ],
@@ -617,7 +630,7 @@ class SettingsTab extends StatelessWidget {
                   orElse: () => Container(),
                 ),
             Text(
-              '© ${DateTime.now().year} Tien Do Nam',
+              '© ${DateTime.now().year} Tien Nam Do',
               textAlign: TextAlign.center,
             ),
             Center(
@@ -694,32 +707,58 @@ class _BooleanEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final borderRadius = theme.inputDecorationTheme.borderRadius;
+    final toggle = Switch(
+      value: value,
+      onChanged: onChanged,
+      activeTrackColor: theme.colorScheme.primary,
+      activeThumbColor: theme.colorScheme.onPrimary,
+      inactiveThumbColor: theme.colorScheme.outline,
+      inactiveTrackColor: theme.colorScheme.surface,
+    );
+
+    if (!context.watch(tvProvider)) {
+      return _SettingsEntry(
+        label: label,
+        description: description,
+        child: Stack(
+          children: [
+            Container(
+              width: double.infinity,
+              height: 50,
+              decoration: BoxDecoration(
+                color: theme.inputDecorationTheme.fillColor,
+                borderRadius: borderRadius,
+              ),
+            ),
+            Positioned.fill(
+              child: Center(child: toggle),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // On TV the whole box takes focus and OK toggles it, not the narrow switch:
+    // directional focus measures from the focused control, and from the switch, buttons beside the box
+    // (such as the Server row's Stop) counted as being to its right or closer than the side menu.
     return _SettingsEntry(
       label: label,
       description: description,
-      child: Stack(
-        children: [
-          Container(
-            width: double.infinity,
+      child: InkWell(
+        onTap: onChanged == null ? null : () => onChanged!(!value),
+        borderRadius: borderRadius,
+        child: TvFocusRing(
+          shape: RoundedRectangleBorder(borderRadius: borderRadius),
+          child: Ink(
             height: 50,
             decoration: BoxDecoration(
               color: theme.inputDecorationTheme.fillColor,
-              borderRadius: theme.inputDecorationTheme.borderRadius,
+              borderRadius: borderRadius,
             ),
+            child: Center(child: ExcludeFocus(child: toggle)),
           ),
-          Positioned.fill(
-            child: Center(
-              child: Switch(
-                value: value,
-                onChanged: onChanged,
-                activeTrackColor: theme.colorScheme.primary,
-                activeThumbColor: theme.colorScheme.onPrimary,
-                inactiveThumbColor: theme.colorScheme.outline,
-                inactiveTrackColor: theme.colorScheme.surface,
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
