@@ -14,15 +14,17 @@ final appArgumentsProvider = Provider(
   debugLabel: 'appArgumentsProvider',
 );
 
-class HandleAppStartArgumentsAction extends AsyncGlobalAction {
+/// Handles command-line startup or handover arguments.
+/// Returns `true` if any activation payload (files, directories, text, or share data) was loaded.
+class HandleAppStartArgumentsAction extends AsyncGlobalActionWithResult<bool> {
   final List<String> args;
 
   HandleAppStartArgumentsAction({required this.args});
 
   @override
-  Future<void> reduce() async {
+  Future<bool> reduce() async {
     if (args.isEmpty) {
-      return;
+      return false;
     }
 
     DialogRoute<void>? progress;
@@ -39,6 +41,7 @@ class HandleAppStartArgumentsAction extends AsyncGlobalAction {
       if (filesAdded) {
         ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
       }
+      return filesAdded;
     } finally {
       timer.cancel();
       final route = progress;
