@@ -97,20 +97,15 @@ class ExtensionController: NSViewController {
 
 extension NSItemProvider: @unchecked Sendable {}
 
-fileprivate func isAppRunning(at url: URL) -> Bool {
-    NSWorkspace.shared.runningApplications.contains { $0.bundleURL == url }
-}
-
-func launchAppIfNeeded(appURL: URL) {
-    guard !isAppRunning(at: appURL) else { return }
-    NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration()) { (app, error) in
-        if let error = error {
-            print("Error opening the application: \(error.localizedDescription)")
-        } else if let app = app {
-            print("Application opened successfully: \(app.bundleIdentifier ?? "")")
-        } else {
-            print("Failed to open the application for an unknown reason")
+/// Opens a file with the given app without waiting for the result. The app is launched if it is not running.
+func open(_ fileURL: URL, withAppAt appURL: URL) {
+    // Keeps the extension alive until Launch Services has passed the file to the app
+    let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Open \(fileURL.lastPathComponent)")
+    NSWorkspace.shared.open([fileURL], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+        if let error {
+            print("Error opening \(fileURL) with the application: \(error.localizedDescription)")
         }
+        ProcessInfo.processInfo.endActivity(activity)
     }
 }
 

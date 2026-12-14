@@ -1,5 +1,4 @@
 import SwiftUI
-import Defaults
 
 final class ShareController: ExtensionController {
     override func run(_ context: NSExtensionContext) async throws -> [NSExtensionItem] {
@@ -35,21 +34,14 @@ final class ShareController: ExtensionController {
         /// - SeeAlso: [``Shared/createBookmarkForFile(at:)``](x-source-tag://create-bookmark-func)
         let bookmarks: [Data] = urls.compactMap { createBookmarkForFile(at: $0) }
         
-        // Save the file bookmarks to a shared UserDefaults
-        // This is Apple's recommended way to share data from App Extension to the Containing App
-        // See: https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/ExtensionScenarios.html#//apple_ref/doc/uid/TP40014214-CH21-SW6
-        Defaults[.pendingFiles].append(contentsOf: bookmarks)
+        // Hand the items over to the main app, which is launched if it is not running.
+        /// - SeeAlso: [``Shared/ShareHandoff``](x-source-tag://share-handoff)
+        let handoff = ShareHandoff(files: bookmarks, strings: string.map { [$0] } ?? [])
+        let handoffURL = try handoff.write()
         
-        if let string {
-            Defaults[.pendingStrings].append(string)
-        }
-        
-        // Launch localsend app if it's not running
-        let localsendAppURL = getParentAppURL()
-        launchAppIfNeeded(appURL: localsendAppURL)
-        
-        // Close the share extension
-        context.completeRequest(returningItems: [], completionHandler: nil)
+        // Do not wait for the main app here. The share extension has no UI, so it has to complete
+        // the request right away. `ExtensionController` does that when this method returns.
+        open(handoffURL, withAppAt: getParentAppURL())
         
         return []
     }
