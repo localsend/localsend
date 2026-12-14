@@ -19,7 +19,7 @@ const RESERVED_WINDOWS_NAMES: &[&str] = &[
 ];
 
 /// Maximum file name length: 255 UTF-8 bytes on ext4 and APFS, 255 UTF-16
-/// code units on NTFS and FAT/exFAT (see [`Rules::name_len`]).
+/// code units on NTFS (see [`Rules::name_len`]).
 const MAX_LEN: usize = 255;
 
 /// Longest extension (with its `.`, in the rules' units) that truncation keeps
@@ -87,12 +87,14 @@ impl Rules {
     }
 
     /// The length of `c` in the unit the filesystem limits names by: UTF-16
-    /// code units on NTFS and FAT/exFAT, UTF-8 bytes elsewhere. `Universal`
-    /// counts bytes, which is never less than UTF-16 code units.
+    /// code units on NTFS, UTF-8 bytes elsewhere. `Fat` counts bytes too:
+    /// Android selects it for all storage, and internal storage (ext4, f2fs)
+    /// limits names to 255 bytes. Bytes are never fewer than UTF-16 code units,
+    /// so a name within the byte limit also fits FAT/exFAT, as with `Universal`.
     fn char_len(self, c: char) -> usize {
         match self {
-            Self::Windows | Self::Fat => c.len_utf16(),
-            Self::Hfs | Self::Posix | Self::Universal => c.len_utf8(),
+            Self::Windows => c.len_utf16(),
+            Self::Fat | Self::Hfs | Self::Posix | Self::Universal => c.len_utf8(),
         }
     }
 
@@ -351,16 +353,15 @@ mod tests {
 
     /// The name from issue #3536: 116 characters but 314 UTF-8 bytes. NTFS
     /// limits names to 255 UTF-16 code units, so it is legal there as is; on
-    /// a byte-limited filesystem the cut keeps the extension.
+    /// a byte-limited filesystem the cut keeps the extension. `Fat` is
+    /// byte-limited because Android also uses it for ext4/f2fs storage.
     #[test]
     fn test_long_names_by_the_filesystem_limit() {
         let name = "土曜のあさはほめるちゃん 20260926 ＃124「関西のいま気になるエリアのええところ“ほめるポイント＝ほめポ”を見つけながら、ぶらりするほっこりトークがたっぷりのほめぶら番組！今回は、“グラングリーン大阪”をぶらり！」.mp4";
         assert_eq!(name.len(), 314);
-        for rules in [Rules::Windows, Rules::Fat] {
-            assert_eq!(sanitize(name, rules), name, "{rules:?}");
-            assert!(is_valid(name, rules), "{rules:?}");
-        }
-        for rules in [Rules::Hfs, Rules::Posix, Rules::Universal] {
+        assert_eq!(sanitize(name, Rules::Windows), name);
+        assert!(is_valid(name, Rules::Windows));
+        for rules in [Rules::Fat, Rules::Hfs, Rules::Posix, Rules::Universal] {
             let sanitized = sanitize(name, rules);
             assert!(sanitized.len() <= MAX_LEN, "{rules:?}");
             assert!(
