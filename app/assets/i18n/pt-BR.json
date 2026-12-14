@@ -169,7 +169,7 @@
     "solution": "Solução:",
     "fixButton": "Consertar automaticamente",
     "firewall": {
-      "symptom": "Este aplicativo pode enviar arquivos para outros dispositivos, mas outros dispositivos não podem enviar arquivos para este dispositivo.",
+      "symptom": "Este dispositivo pode enviar arquivos para outros dispositivos, mas outros dispositivos não podem enviar arquivos para este dispositivo.",
       "solution": "Provavelmente isto se trata de um problema de firewall. Você pode resolver esse problema permitindo conexões (UDP e TCP) recebidas na porta {port}.",
       "openFirewall": "Abrir Firewall"
     },

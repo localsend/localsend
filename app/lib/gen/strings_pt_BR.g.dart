@@ -1085,7 +1085,7 @@ class Translations$troubleshootPage$firewall$pt_BR extends Translations$troubles
   // Translations
   @override
   String get symptom =>
-      'Este aplicativo pode enviar arquivos para outros dispositivos, mas outros dispositivos não podem enviar arquivos para este dispositivo.';
+      'Este dispositivo pode enviar arquivos para outros dispositivos, mas outros dispositivos não podem enviar arquivos para este dispositivo.';
   @override
   String solution({required Object port}) =>
       'Provavelmente isto se trata de um problema de firewall. Você pode resolver esse problema permitindo conexões (UDP e TCP) recebidas na porta ${port}.';
