@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_app/widget/custom_progress_bar.dart';
 import 'package:localsend_app/widget/device_bage.dart';
@@ -39,7 +40,7 @@ class DeviceListTile extends StatelessWidget {
           Text(nameOverride ?? device.alias, style: const TextStyle(fontSize: 20)),
           if (isFavorite) ...[
             const SizedBox(width: 5),
-            Icon(Icons.check_circle, size: 16),
+            Icon(Icons.check_circle, size: 16, semanticLabel: t.deviceDetailsPage.favorite),
           ],
         ],
       ),
