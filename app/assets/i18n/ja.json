@@ -1,13 +1,13 @@
 {
   "appName": "LocalSend",
   "general": {
-    "accept": "承諾",
-    "accepted": "承諾済み",
+    "accept": "承認",
+    "accepted": "承認済み",
     "add": "追加",
     "advanced": "詳細",
     "cancel": "キャンセル",
     "close": "閉じる",
-    "confirm": "確認",
+    "confirm": "確定",
     "continueStr": "続行",
     "copy": "コピー",
     "copiedToClipboard": "クリップボードにコピーしました",
@@ -18,18 +18,18 @@
     "error": "エラー",
     "example": "例",
     "files": "ファイル",
-    "finished": "完了しました",
-    "hide": "隠す",
+    "finished": "完了",
+    "hide": "非表示",
     "off": "オフ",
     "offline": "オフライン",
     "on": "オン",
     "online": "オンライン",
     "open": "開く",
-    "queue": "順番待ち",
-    "quickSave": "クイックセーブ",
-    "quickSaveFromFavorites": "「お気に入り」からクイックセーブ",
-    "renamed": "改名済み",
-    "reset": "リセット",
+    "queue": "待機中",
+    "quickSave": "クイック保存",
+    "quickSaveFromFavorites": "「お気に入り」からのクイック保存",
+    "renamed": "名前変更済み",
+    "reset": "変更を元に戻す",
     "restart": "再起動",
     "settings": "設定",
     "skipped": "スキップ済み",
@@ -38,14 +38,14 @@
     "save": "保存",
     "unchanged": "変更なし",
     "unknown": "不明",
-    "noItemInClipboard": "クリップボードにアイテムがありません"
+    "noItemInClipboard": "クリップボードにアイテムがありません。"
   },
   "receiveTab": {
     "title": "受信",
     "infoBox": {
       "ip": "IP:",
       "port": "ポート:",
-      "alias": "別名:"
+      "alias": "デバイス名:"
     },
     "quickSave": {
       "off": "@:general.off",
@@ -57,38 +57,38 @@
   "sendTab": {
     "title": "送信",
     "selection": {
-      "title": "選択",
+      "title": "選択項目",
       "files": "ファイル数: {files}",
       "size": "サイズ: {size}"
     },
     "picker": {
       "file": "ファイル",
-      "folder": "フォルダー",
+      "folder": "フォルダ",
       "media": "メディア",
       "text": "テキスト",
       "app": "アプリ",
-      "clipboard": "ペースト"
+      "clipboard": "貼り付け"
     },
-    "shareIntentInfo": "モバイルデバイスの「共有」機能を使うと、より簡単にファイルを選択できます。",
+    "shareIntentInfo": "モバイルデバイスの「共有」機能を使って、より簡単にファイルを選択することもできます。",
     "nearbyDevices": "近くのデバイス",
     "thisDevice": "このデバイス",
     "scan": "デバイスを検索",
     "manualSending": "手動送信",
     "sendMode": "送信モード",
     "sendModes": {
-      "single": "一対一送信",
-      "multiple": "一対多送信",
+      "single": "単一の送信先",
+      "multiple": "複数の送信先",
       "link": "リンク経由で共有"
     },
     "sendModeHelp": "説明",
-    "help": "目標のデバイスが同じWi-Fiネットワーク内にあることを確認してください。",
-    "placeItems": "共有するアイテムを配置してください。"
+    "help": "送信先のデバイスも同じWi-Fiネットワークに接続されていることを確認してください。",
+    "placeItems": "共有するアイテムをここにドロップしてください。"
   },
   "settingsTab": {
     "title": "設定",
     "general": {
       "title": "一般",
-      "brightness": "明るさ",
+      "brightness": "テーマ",
       "brightnessOptions": {
         "system": "システム",
         "dark": "ダーク",
@@ -104,16 +104,16 @@
       "languageOptions": {
         "system": "システム"
       },
-      "saveWindowPlacement": "終了時: ウィンドウ配置を記憶",
-      "saveWindowPlacementWindows": "終了時にウィンドウ配置を記憶",
+      "saveWindowPlacement": "終了時にウィンドウの位置を保存",
+      "saveWindowPlacementWindows": "終了時にウィンドウの位置を保存",
       "alwaysOnTop": "常に最前面に表示",
       "alwaysOnTopUnavailable": "Waylandではサポートされていません",
-      "minimizeToTray": "終了時: トレイに最小化",
-      "launchAtStartup": "ログイン時に自動で起動",
-      "launchMinimized": "自動起動時: 隠れた状態で開始",
+      "minimizeToTray": "閉じるときにシステムトレイ/メニューバーに最小化",
+      "launchAtStartup": "ログイン時に自動起動",
+      "launchMinimized": "自動起動: 非表示で起動",
       "showInContextMenu": "コンテキストメニューにLocalSendを表示",
       "softwareRendering": "ソフトウェアレンダリング",
-      "softwareRenderingDescription": "ウィンドウが真っ白のまま、表示が乱れる、または起動時に閉じる場合に使用します。再起動後に反映されます。",
+      "softwareRenderingDescription": "ウィンドウに何も表示されない、表示が乱れる、または起動時に閉じてしまう場合に使用します。再起動後に有効になります。",
       "animations": "アニメーション"
     },
     "receive": {
@@ -121,38 +121,38 @@
       "quickSave": "@:general.quickSave",
       "quickSaveFromFavorites": "@:general.quickSaveFromFavorites",
       "requirePin": "@:webSharePage.requirePin",
-      "autoFinish": "自動で完了",
-      "destination": "保存先",
-      "downloads": "(ダウンロード)",
+      "autoFinish": "自動完了",
+      "destination": "保存先フォルダ",
+      "downloads": "（ダウンロード）",
       "saveToGallery": "メディアをギャラリーに保存",
       "saveToHistory": "履歴に保存",
-      "verifyChecksums": "ファイル受信時にチェックサムを検証する"
+      "verifyChecksums": "ファイル受信時にチェックサムを検証"
     },
     "send": {
       "title": "送信",
-      "shareViaLinkAutoAccept": "リンク経由で共有時: 自動で承諾",
-      "createChecksums": "ファイル送信時にチェックサムを作成する"
+      "shareViaLinkAutoAccept": "「リンク経由で共有」モードでリクエストを自動承認",
+      "createChecksums": "ファイル送信時にチェックサムを作成"
     },
     "network": {
       "title": "ネットワーク",
-      "needRestart": "設定を反映するにはサーバーを再起動してください！",
+      "needRestart": "設定を適用するにはサーバーを再起動してください！",
       "server": "サーバー",
-      "alias": "別名",
+      "alias": "デバイス名",
       "deviceType": "デバイスタイプ",
       "deviceModel": "デバイスモデル",
       "port": "ポート",
       "network": "ネットワーク",
       "networkOptions": {
         "all": "すべて",
-        "filtered": "フィルター"
+        "filtered": "フィルター済み"
       },
-      "discoveryTimeout": "探索がタイムアウトしました",
+      "discoveryTimeout": "検出タイムアウト",
       "useSystemName": "システム名を使用",
       "generateRandomAlias": "ランダムな別名を生成",
-      "portWarning": "ポートが変更されているため、このデバイスが他のデバイスから検出されなくなる場合があります。(デフォルト: {defaultPort})",
+      "portWarning": "カスタムポートを使用しているため、他のデバイスから検出されない場合があります。（デフォルト: {defaultPort}）",
       "encryption": "暗号化",
-      "multicastGroup": "マルチキャスト",
-      "multicastGroupWarning": "マルチキャストアドレスが変更されているため、他のデバイスから検出されなくなる場合があります。(デフォルト: {defaultMulticast})"
+      "multicastGroup": "マルチキャストアドレス",
+      "multicastGroupWarning": "カスタムマルチキャストアドレスを使用しているため、他のデバイスから検出されない場合があります。（デフォルト: {defaultMulticast}）"
     },
     "other": {
       "title": "その他",
@@ -165,26 +165,26 @@
   },
   "troubleshootPage": {
     "title": "トラブルシューティング",
-    "subTitle": "アプリが期待通りに動作しませんか？ここでは一般的な解決策を紹介します。",
+    "subTitle": "アプリが正常に動作しませんか？よくある問題の解決策をこちらで確認できます。",
     "solution": "解決策:",
-    "fixButton": "自動で修正する",
+    "fixButton": "自動で修正",
     "firewall": {
-      "symptom": "このアプリから他のデバイスへはファイルを送信できるのに、他のデバイスからこのデバイスへはファイルが送信できない。",
-      "solution": "ファイアウォールに問題があると思われます。ポート {port} の受け入れ (UDPとTCP) を許可することでこの問題を解決できます。",
+      "symptom": "このデバイスから他のデバイスへはファイルを送信できますが、他のデバイスからこのデバイスへは送信できません。",
+      "solution": "ファイアウォールが原因である可能性が高いです。ポート {port} での受信接続（UDPおよびTCP）を許可することで解決できます。",
       "openFirewall": "ファイアウォールを開く"
     },
     "noDiscovery": {
-      "symptom": "このデバイスで他のデバイスを見つけられない。",
-      "solution": "すべてのデバイスが同じWi-Fiネットワーク上にあり、各種設定(ポート、マルチキャストアドレス、暗号化)が一致していることを確認してください。もしくは、送信先デバイスのIPアドレスを手動で入力することもできます。これでうまくいく場合は、そのデバイスをお気に入りに追加して、今後自動的に検出できるようにすることもご検討ください。"
+      "symptom": "このデバイスから他のデバイスを検出できません。",
+      "solution": "すべてのデバイスが同じWi-Fiネットワークに接続されており、同じ設定（ポート、マルチキャストアドレス、暗号化）になっていることを確認してください。対象デバイスのIPアドレスを手動で入力してみてください。これでうまくいく場合は、次回以降に自動で検出されるよう、そのデバイスをお気に入りに追加することをおすすめします。"
     },
     "noConnection": {
-      "symptom": "どちらのデバイスも互いに表示されず、ファイルも共有できない。",
-      "solution": "双方で問題が発生している場合は、両方のデバイスが同じWi-Fiネットワーク上にあり、ポート・マルチキャストアドレス・暗号化の設定が一致していることを確認してください。Wi-Fiネットワークが接続者同士の通信を許可していない可能性もあります。その場合は、ルーターの設定でそれを許可する必要があります。"
+      "symptom": "どちらのデバイスも互いを検出できず、ファイルの共有もできません。",
+      "solution": "両方のデバイスで問題が発生していますか？その場合は、両方のデバイスが同じWi-Fiネットワークに接続されており、同じ設定（ポート、マルチキャストアドレス、暗号化）になっていることを確認する必要があります。アクセスポイント（AP）分離により、Wi-Fiネットワーク上でデバイス間の通信が許可されていない可能性があります。この場合、ルーター側でこのオプションを無効にする必要があります。"
     }
   },
   "networkInterfacesPage": {
     "title": "ネットワークインターフェース",
-    "info": "デフォルトでは、LocalSend は利用可能なすべてのネットワークインターフェースを使用します。不要なネットワークを除外するには、ここで設定できます。変更を適用するには、サーバーを再起動する必要があります。",
+    "info": "デフォルトでは、LocalSendは利用可能なすべてのネットワークインターフェースを使用します。ここでは不要なネットワークを除外できます。変更を適用するにはサーバーを再起動する必要があります。",
     "preview": "プレビュー",
     "whitelist": "ホワイトリスト",
     "blacklist": "ブラックリスト"
@@ -192,11 +192,11 @@
   "receiveHistoryPage": {
     "title": "履歴",
     "openFolder": "フォルダを開く",
-    "deleteHistory": "履歴を消去",
-    "empty": "履歴には何もありません。",
+    "deleteHistory": "履歴を削除",
+    "empty": "履歴はありません。",
     "entryActions": {
       "open": "ファイルを開く",
-      "showInFolder": "フォルダーに表示",
+      "showInFolder": "フォルダで表示",
       "info": "情報",
       "deleteFromHistory": "履歴から削除"
     }
@@ -205,13 +205,13 @@
     "title": "アプリ (APK)",
     "excludeSystemApps": "システムアプリを除外",
     "excludeAppsWithoutLaunchIntent": "起動できないアプリを除外",
-    "apps": "{n} 個"
+    "apps": "{n}個のアプリ"
   },
   "selectedFilesPage": {
     "deleteAll": "すべて削除"
   },
   "deviceDetailsPage": {
-    "title": "デバイスの詳細",
+    "title": "デバイス詳細",
     "favorite": "お気に入り",
     "verify": "検証",
     "info": {
@@ -222,63 +222,63 @@
     "channels": {
       "title": "チャネル",
       "you": "あなた",
-      "outgoing": "アウトバウンド",
-      "incoming": "インバウンド",
+      "outgoing": "送信方向",
+      "incoming": "受信方向",
       "works": "正常",
       "notTested": "未テスト",
       "failed": "失敗",
-      "notSeen": "未検出"
+      "notSeen": "未確認"
     },
     "logs": {
       "title": "ログ",
       "empty": "ログはありません。",
-      "outbound": "{protocol} ({host}) で接続しました",
-      "outboundFailed": "{protocol} ({host}) で接続できませんでした: {error}",
-      "inbound": "{protocol} ({host}) で接続されました",
-      "multicastInbound": "アナウンスを受信しました ({host})"
+      "outbound": "{protocol} で到達 ({host})",
+      "outboundFailed": "{protocol} での到達に失敗 ({host}): {error}",
+      "inbound": "{protocol} でこちらに到達 ({host})",
+      "multicastInbound": "アナウンスを受信 ({host})"
     }
   },
   "verifyPage": {
     "title": "検証",
     "icons": "アイコン",
     "text": "テキスト",
-    "question": "もう一方のデバイスでも同じように見えますか？"
+    "question": "相手のデバイスでも同じように表示されていますか？"
   },
   "receivePage": {
     "subTitle": {
-      "one": "がファイルを送信しようとしています。",
-      "other": "が {n} 件のファイルを送信しようとしています。"
+      "one": "ファイルを送信しようとしています",
+      "other": "{n}個のファイルを送信しようとしています"
     },
-    "subTitleMessage": "がメッセージを送信しました:",
-    "subTitleLink": "がリンクを送信しました:",
+    "subTitleMessage": "メッセージを送信しました",
+    "subTitleLink": "リンクを送信しました",
     "canceled": "送信者がリクエストをキャンセルしました。"
   },
   "receiveOptionsPage": {
     "title": "オプション",
     "destination": "@:settingsTab.receive.destination",
-    "appDirectory": "(LocalSend フォルダー)",
+    "appDirectory": "（LocalSendフォルダ）",
     "saveToGallery": "@:settingsTab.receive.saveToGallery",
-    "saveToGalleryOff": "ディレクトリーがあるため自動で無効になっています。"
+    "saveToGalleryOff": "フォルダが含まれているため、自動的にオフになりました。"
   },
   "sendPage": {
     "calculatingChecksum": "チェックサムを計算中 ({curr} / {n})",
-    "waiting": "返答を待っています...",
+    "waiting": "応答を待機しています…",
     "rejected": "受信者がリクエストを拒否しました。",
     "tooManyAttempts": "@:web.tooManyAttempts",
-    "busy": "受信者は他のリクエストの処理中です。"
+    "busy": "受信者は別のリクエストを処理中です。"
   },
   "progressPage": {
     "titleSending": "ファイルを送信中",
     "titleReceiving": "ファイルを受信中",
-    "savedToGallery": "写真に保存しました",
+    "savedToGallery": "ギャラリーに保存しました",
     "total": {
       "title": {
-        "sending": "総進捗 ({time})",
-        "finishedError": "エラーで終了しました",
-        "canceledSender": "送信者によりキャンセルされました",
-        "canceledReceiver": "受信者よりキャンセルされました"
+        "sending": "全体の進捗 ({time})",
+        "finishedError": "エラーが発生して完了",
+        "canceledSender": "送信者によりキャンセル",
+        "canceledReceiver": "受信者によりキャンセル"
       },
-      "count": "ファイル: {curr} / {n}",
+      "count": "ファイル数: {curr} / {n}",
       "size": "サイズ: {curr} / {n}",
       "speed": "速度: {speed}/s"
     },
@@ -295,21 +295,21 @@
   },
   "webSharePage": {
     "title": "リンク経由で共有",
-    "loading": "サーバーを起動中...",
-    "stopping": "サーバーを停止中...",
+    "loading": "サーバーを起動しています…",
+    "stopping": "サーバーを停止しています…",
     "error": "サーバーの起動中にエラーが発生しました。",
     "openLink": {
-      "one": "このリンクをブラウザーで開いてください:",
-      "other": "これらのリンクのいずれかをブラウザーで開いてください:"
+      "one": "このリンクをブラウザで開いてください",
+      "other": "これらのリンクのいずれかをブラウザで開いてください"
     },
     "requests": "リクエスト",
-    "noRequests": "リクエストはまだありません。",
+    "noRequests": "まだリクエストはありません。",
     "encryption": "@:settingsTab.network.encryption",
-    "autoAccept": "自動でリクエストを承諾する",
-    "requirePin": "PINコードを要求",
-    "pinHint": "PINコードは \"{pin}\" です",
-    "encryptionHint": "LocalSendは自己署名証明書を使用しているため、ブラウザーで証明書を許可する必要があります。",
-    "pendingRequests": "保留中のリクエスト数: {n}"
+    "autoAccept": "リクエストを自動承認",
+    "requirePin": "PINを必須にする",
+    "pinHint": "PINは「{pin}」です",
+    "encryptionHint": "LocalSendは自己署名証明書を使用しています。ブラウザで受け入れる必要があります。",
+    "pendingRequests": "承認待ちのリクエスト: {n}"
   },
   "webReceivePage": {
     "title": "リンク経由で受信"
@@ -317,20 +317,20 @@
   "aboutPage": {
     "title": "LocalSendについて",
     "description": [
-      "LocalSendは無料のオープンソースアプリで、インターネットに接続することなく、ローカルネットワーク経由で近くにあるデバイスとファイルやメッセージを安全に共有することができます。",
-      "本アプリはAndroid、iOS、macOS、Windows、Linuxで利用でき、公式ホームページからダウンロードすることができます。"
+      "LocalSendは、インターネット接続を必要とせず、ローカルネットワーク経由で近くのデバイスとファイルやメッセージを安全に共有できる、無料のオープンソースアプリです。",
+      "このアプリはAndroid、iOS、macOS、Windows、Linuxに対応しています。すべてのダウンロード方法は公式ホームページで確認できます。"
     ],
-    "author": "制作者",
+    "author": "作者",
     "contributors": "貢献者",
-    "packagers": "パッケージ協力者",
+    "packagers": "パッケージ作成者",
     "translators": "翻訳者"
   },
   "donationPage": {
     "title": "寄付",
-    "info": "LocalSendは無料かつオープンソースで、広告を一切含みません。もしアプリを気に入っていただけたら、寄付で開発を支援することができます。",
-    "donate": "{amount} 寄付する",
-    "thanks": "ありがとうございます！",
-    "restore": "購入を復元する"
+    "info": "LocalSendは無料でオープンソースのアプリであり、広告も一切ありません。このアプリを気に入っていただけたら、寄付によって開発を支援できます。",
+    "donate": "{amount} を寄付",
+    "thanks": "本当にありがとうございます！",
+    "restore": "購入を復元"
   },
   "changelogPage": {
     "title": "更新履歴"
@@ -340,19 +340,89 @@
     "changes(interface=WhatsNewStrings)": {
       "v1_18_0": {
         "changes": [
-          "暗号化による転送速度の低下がなくなりました。以前にオフにしていた場合、このデバイスでは再び有効になっています。",
-          "お気に入りからのリクエストは自動的に受け入れられるようになりました。これはデフォルトでオンになっており、設定で無効にできます。",
-          "Android では、アプリがバックグラウンドにあるときや画面がオフのときでも転送が継続されます。iOS では、引き続きアプリをフォアグラウンドに表示したままにする必要があります。"
+          "暗号化によって転送速度が低下することはなくなりました。以前オフにしていた場合でも、このデバイスでは暗号化が再度有効になっています。",
+          "お気に入りからのリクエストが自動的に承認されるようになりました。この機能はデフォルトでオンになっており、設定から無効にできます。",
+          "Androidでは、アプリがバックグラウンドにあるときや画面がオフのときでも転送が継続されます。iOSでは、引き続きアプリをフォアグラウンドに保つ必要があります。"
         ]
       }
     }
   },
   "aliasGenerator(ignoreMissing, ignoreGpt)": {
-    "@info": "Inherits from the English version"
+    "@info": "Different locales may have different words, it may not match 1:1",
+    "adjectives": [
+      "愛らしい",
+      "美しい",
+      "大きな",
+      "明るい",
+      "クリーンな",
+      "賢い",
+      "クールな",
+      "かわいい",
+      "ずる賢い",
+      "粘り強い",
+      "元気な",
+      "てきぱきした",
+      "素晴らしい",
+      "素早い",
+      "上品な",
+      "新鮮な",
+      "優秀な",
+      "ゴージャスな",
+      "偉大な",
+      "ハンサムな",
+      "ホットな",
+      "親切な",
+      "素敵な",
+      "神秘的な",
+      "小粋な",
+      "ナイスな",
+      "忍耐強い",
+      "きれいな",
+      "パワフルな",
+      "リッチな",
+      "秘密の",
+      "スマートな",
+      "頼もしい",
+      "特別な",
+      "戦略的な",
+      "強い",
+      "きちんとした",
+      "賢明な"
+    ],
+    "fruits": [
+      "リンゴ",
+      "アボカド",
+      "バナナ",
+      "ブラックベリー",
+      "ブルーベリー",
+      "ブロッコリー",
+      "ニンジン",
+      "サクランボ",
+      "ココナッツ",
+      "ブドウ",
+      "レモン",
+      "レタス",
+      "マンゴー",
+      "メロン",
+      "キノコ",
+      "タマネギ",
+      "オレンジ",
+      "パパイヤ",
+      "モモ",
+      "ナシ",
+      "パイナップル",
+      "ジャガイモ",
+      "カボチャ",
+      "ラズベリー",
+      "イチゴ",
+      "トマト"
+    ],
+    "combination": "{adjective}{fruit}",
+    "@combination": "In some languages, the adjective must be last."
   },
   "dialogs": {
     "addFile": {
-      "title": "選択に追加",
+      "title": "選択項目に追加",
       "content": "何を追加しますか？"
     },
     "openFile": {
@@ -371,44 +441,44 @@
     },
     "cannotOpenFile": {
       "title": "ファイルを開けません",
-      "content": "\"{file}\"を開けませんでした。ファイルが移動、改名、削除された可能性があります。"
+      "content": "「{file}」を開けませんでした。このファイルは移動、名前変更、または削除されていませんか？"
     },
     "encryptionDisabledNotice": {
-      "title": "暗号化は無効です",
-      "content": "これより、通信は暗号化されていないHTTPプロトコルで行われます。HTTPSを使用するには、暗号化を再度有効にしてください。"
+      "title": "暗号化が無効になりました",
+      "content": "通信は暗号化されていないHTTPプロトコルで行われます。HTTPSプロトコルを使用するには、暗号化を再度有効にしてください。"
     },
     "errorDialog": {
       "title": "@:general.error"
     },
     "favoriteDialog": {
       "title": "お気に入り",
-      "noFavorites": "お気に入りしたデバイスがありません。",
+      "noFavorites": "まだお気に入りのデバイスはありません。",
       "addFavorite": "追加"
     },
     "favoriteDeleteDialog": {
       "title": "お気に入りから削除",
-      "content": "本当に\"{name}\"をお気に入りから削除しますか？"
+      "content": "本当に「{name}」をお気に入りから削除しますか？"
     },
     "favoriteEditDialog": {
       "titleAdd": "お気に入りに追加",
-      "titleEdit": "編集",
-      "name": "別名",
-      "auto": "(自動)",
+      "titleEdit": "設定",
+      "name": "デバイス名",
+      "auto": "（自動）",
       "ip": "IPアドレス",
       "port": "ポート",
       "invalidPort": "1から65535までの整数を入力してください。"
     },
     "fileInfo": {
-      "title": "ファイルの情報",
+      "title": "ファイル情報",
       "fileName": "ファイル名:",
-      "path": "ファイルパス:",
+      "path": "パス:",
       "size": "サイズ:",
       "sender": "送信者:",
-      "time": "時間:"
+      "time": "時刻:"
     },
     "fileNameInput": {
       "title": "ファイル名を入力",
-      "original": "元の名前: {original}"
+      "original": "元のファイル名: {original}"
     },
     "historyClearDialog": {
       "title": "履歴をクリア",
@@ -416,7 +486,7 @@
     },
     "localNetworkUnauthorized": {
       "title": "@:dialogs.noPermission.title",
-      "description": "ローカルネットワークをスキャンする権限がないと、LocalSendは他のデバイスを見つけることができません。設定よりこの権限を付与してください。",
+      "description": "ローカルネットワークをスキャンする権限がないと、LocalSendは他のデバイスを検出できません。設定でこの権限を許可してください。",
       "gotoSettings": "設定"
     },
     "messageInput": {
@@ -429,40 +499,40 @@
     },
     "noPermission": {
       "title": "権限がありません",
-      "content": "必要な権限を許可していません。設定で許可してください。"
+      "content": "必要な権限が許可されていません。設定で権限を許可してください。"
     },
     "notAvailableOnPlatform": {
-      "title": "利用不可",
-      "content": "この機能は次のプラットフォームでのみ利用できます:"
+      "title": "利用できません",
+      "content": "この機能は以下のプラットフォームでのみ利用できます"
     },
     "qr": {
       "title": "QRコード"
     },
     "quickActions": {
       "title": "クイックアクション",
-      "counter": "カウンター",
+      "counter": "連番",
       "prefix": "接頭辞",
-      "padZero": "先頭をゼロで埋める",
-      "sortBeforeCount": "事前にアルファベット順で並べる",
+      "padZero": "ゼロ埋め",
+      "sortBeforeCount": "事前にアルファベット順 (A-Z) に並べ替え",
       "random": "ランダム"
     },
     "quickSaveNotice": {
       "title": "@:general.quickSave",
-      "content": "ファイルリクエストが自動で承諾されます。ローカルネットワーク内の全員がファイルを送信できるので注意してください。"
+      "content": "ファイルのリクエストが自動的に承認されるようになりました。ローカルネットワーク上の誰でもファイルを送信できるようになりますのでご注意ください。"
     },
     "quickSaveFromFavoritesNotice": {
       "title": "@:general.quickSaveFromFavorites",
       "content": [
-        "お気に入りリストにあるデバイスからのファイルリクエストを自動的に受け入れます。"
+        "お気に入りリストのデバイスからのファイルのリクエストが自動的に承認されるようになりました。"
       ]
     },
     "pin": {
-      "title": "PINコードを入力"
+      "title": "PINを入力"
     },
     "sendModeHelp": {
       "title": "送信モード",
-      "single": "単一の受信者にファイルを送信します。ファイルの転送完了後、選択は解除されます。",
-      "multiple": "複数の受信者にファイルを送信します。ファイルの選択は解除されません。",
+      "single": "1つの送信先にファイルを送信します。ファイル転送の完了後、選択項目はクリアされます。",
+      "multiple": "複数の送信先にファイルを送信します。ファイル転送の完了後、選択項目はクリアされません。",
       "link": "LocalSendをインストールしていない受信者でも、ブラウザでリンクを開くことで選択したファイルをダウンロードできます。"
     },
     "zoom": {
@@ -470,43 +540,43 @@
     }
   },
   "sanitization": {
-    "empty": "ファイル名は空にできません",
+    "empty": "ファイル名を空にすることはできません",
     "invalid": "ファイル名に無効な文字が含まれています"
   },
   "tray": {
-    "@info": "Apple Guidelines are very strict about the 'close' wording.",
+    "@info": "Apple Guidelines are very strict about the \"close\" wording.",
     "open": "@:general.open",
     "close": "LocalSendを終了",
     "closeWindows": "終了"
   },
   "web": {
     "waiting": "@:sendPage.waiting",
-    "enterPin": "PINコードを入力",
-    "invalidPin": "PINコードが無効です",
+    "enterPin": "PINを入力",
+    "invalidPin": "PINが正しくありません",
     "tooManyAttempts": "試行回数が多すぎます",
-    "rejected": "拒否済み",
+    "rejected": "拒否されました",
     "files": "ファイル",
     "fileName": "ファイル名",
     "size": "サイズ"
   },
   "assetPicker": {
-    "@info": "Translations for the Media selection tool for Android and Iphone",
-    "confirm": "確認",
+    "@info": "Translations for the Media selection tool for Android and iPhone",
+    "confirm": "確定",
     "cancel": "キャンセル",
     "edit": "編集",
     "gifIndicator": "GIF",
-    "loadFailed": "読み込みに失敗しました",
-    "original": "元の画像",
+    "loadFailed": "読み込み失敗",
+    "original": "オリジナル",
     "preview": "プレビュー",
     "select": "選択",
-    "emptyList": "リストが空です",
-    "unSupportedAssetType": "未対応のファイル形式です。",
+    "emptyList": "リストは空です",
+    "unSupportedAssetType": "サポートされていないファイル形式です。",
     "unableToAccessAll": "デバイス上のすべてのファイルにアクセスできません",
-    "viewingLimitedAssetsTip": "アプリからアクセス可能なファイルやアルバムのみを表示します。",
-    "changeAccessibleLimitedAssets": "クリックしてアクセス可能なファイルを設定する",
-    "accessAllTip": "アプリが端末の一部のファイルにしかアクセスできません。システム設定を開き、アプリがデバイス上のすべてのメディアにアクセスすることを許可してください。",
-    "goToSystemSettings": "システム設定に移動",
-    "accessLimitedAssets": "限定されたアクセスで続ける",
+    "viewingLimitedAssetsTip": "アプリからアクセス可能なファイルとアルバムのみ表示されます。",
+    "changeAccessibleLimitedAssets": "タップしてアクセス可能なファイルを更新",
+    "accessAllTip": "アプリはデバイス上の一部のファイルにしかアクセスできません。システム設定を開き、デバイス上のすべてのメディアへのアクセスをアプリに許可してください。",
+    "goToSystemSettings": "システム設定を開く",
+    "accessLimitedAssets": "制限付きアクセスで続行",
     "accessiblePathName": "アクセス可能なファイル",
     "sTypeAudioLabel": "音声",
     "sTypeImageLabel": "画像",
@@ -515,9 +585,9 @@
     "sActionPlayHint": "再生",
     "sActionPreviewHint": "プレビュー",
     "sActionSelectHint": "選択",
-    "sActionSwitchPathLabel": "パスを切り替え",
-    "sActionUseCameraHint": "カメラを使う",
-    "sNameDurationLabel": "長さ",
-    "sUnitAssetCountLabel": "個数"
+    "sActionSwitchPathLabel": "パスを変更",
+    "sActionUseCameraHint": "カメラを使用",
+    "sNameDurationLabel": "再生時間",
+    "sUnitAssetCountLabel": "件数"
   }
 }
