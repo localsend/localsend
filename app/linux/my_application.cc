@@ -1,6 +1,5 @@
 #include "my_application.h"
 
-#include <cstddef>
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
@@ -20,6 +19,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+struct AutostartRequest;
+
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
@@ -30,8 +31,7 @@ struct _MyApplication {
   gchar* render_check_path;
   // Locked file descriptor of the render check while this launch owns it.
   int render_check_fd;
-  // In-flight org.freedesktop.portal.Background requests.
-  GList* portal_requests;
+  AutostartRequest* autostart_request;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -227,311 +227,217 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
                         g_object_ref(self));
 }
 
-// XDG Desktop Portal Background autostart (Flatpak).
-//
-// Calls org.freedesktop.portal.Background.RequestBackground asynchronously and
-// waits for the org.freedesktop.portal.Request.Response signal.
-struct BackgroundPortalRequest {
-  gint ref_count;
-  MyApplication* app;  // non-null while tracked in app->portal_requests
-  FlMethodCall* method_call;
-  GDBusConnection* connection;
+static const char kPortalName[] = "org.freedesktop.portal.Desktop";
+static const char kPortalPath[] = "/org/freedesktop/portal/desktop";
+static const char kBackgroundInterface[] = "org.freedesktop.portal.Background";
+static const char kRequestInterface[] = "org.freedesktop.portal.Request";
+
+struct AutostartRequest {
+  MyApplication* app;
+  FlMethodCall* call;
   GCancellable* cancellable;
-  gboolean autostart;
-  gchar** commandline;
-  gchar* handle_token;
-  gchar* request_path;
-  guint signal_subscription_id;
-  bool completed;
+  GDBusProxy* portal;
+  gchar* owner;
+  gchar* path;
+  guint subscription;
+  gulong owner_changed;
+  bool enabled;
 };
 
-static BackgroundPortalRequest* background_portal_request_ref(
-    BackgroundPortalRequest* req) {
-  g_atomic_int_inc(&req->ref_count);
-  return req;
+static void free_autostart_request(gpointer data) {
+  auto* request = static_cast<AutostartRequest*>(data);
+  g_object_unref(request->call);
+  g_object_unref(request->cancellable);
+  g_clear_object(&request->portal);
+  g_free(request->owner);
+  g_free(request->path);
 }
 
-static void background_portal_request_unref(BackgroundPortalRequest* req) {
-  if (req == nullptr) {
-    return;
-  }
-  if (!g_atomic_int_dec_and_test(&req->ref_count)) {
-    return;
-  }
-  g_clear_object(&req->method_call);
-  g_clear_object(&req->connection);
-  g_clear_object(&req->cancellable);
-  g_clear_pointer(&req->commandline, g_strfreev);
-  g_clear_pointer(&req->handle_token, g_free);
-  g_clear_pointer(&req->request_path, g_free);
-  g_free(req);
+static void unref_autostart_request(gpointer data) {
+  g_rc_box_release_full(data, free_autostart_request);
 }
 
-static void background_portal_request_unref_notify(gpointer data) {
-  background_portal_request_unref(static_cast<BackgroundPortalRequest*>(data));
+static void finish_autostart(AutostartRequest* request, bool success,
+                              const gchar* error = nullptr) {
+  request->app->autostart_request = nullptr;
+  request->app = nullptr;
+  if (request->subscription != 0) {
+    g_dbus_connection_signal_unsubscribe(
+        g_dbus_proxy_get_connection(request->portal), request->subscription);
+  }
+  if (request->owner_changed != 0) {
+    g_signal_handler_disconnect(request->portal, request->owner_changed);
+  }
+  g_cancellable_cancel(request->cancellable);
+  if (error != nullptr) {
+    fl_method_call_respond_error(request->call, "PORTAL_ERROR", error, nullptr,
+                                 nullptr);
+  } else {
+    g_autoptr(FlValue) response = fl_value_new_bool(success);
+    fl_method_call_respond_success(request->call, response, nullptr);
+  }
+  unref_autostart_request(request);
 }
 
-static void background_portal_request_finish(BackgroundPortalRequest* req,
-                                             FlMethodResponse* response) {
-  if (req->completed) {
-    return;
-  }
-  req->completed = true;
-
-  if (req->app != nullptr) {
-    req->app->portal_requests = g_list_remove(req->app->portal_requests, req);
-    req->app = nullptr;
-  }
-
-  if (req->signal_subscription_id != 0 && req->connection != nullptr) {
-    guint sub_id = req->signal_subscription_id;
-    req->signal_subscription_id = 0;
-    g_dbus_connection_signal_unsubscribe(req->connection, sub_id);
-  }
-
-  if (req->cancellable != nullptr) {
-    g_cancellable_cancel(req->cancellable);
-  }
-
-  if (response != nullptr && req->method_call != nullptr) {
-    fl_method_call_respond(req->method_call, response, nullptr);
-  }
-
-  background_portal_request_unref(req);
-}
-
-static void background_portal_request_fail(BackgroundPortalRequest* req,
-                                           const gchar* code,
-                                           const gchar* message) {
-  g_autoptr(FlMethodResponse) response =
-      FL_METHOD_RESPONSE(fl_method_error_response_new(code, message, nullptr));
-  background_portal_request_finish(req, response);
-}
-
-static void on_portal_response_signal(GDBusConnection* connection,
-                                      const gchar* sender_name,
-                                      const gchar* object_path,
-                                      const gchar* interface_name,
-                                      const gchar* signal_name,
-                                      GVariant* parameters,
-                                      gpointer user_data) {
-  BackgroundPortalRequest* req =
-      static_cast<BackgroundPortalRequest*>(user_data);
-  if (req->completed) {
+static void on_autostart_response(GDBusConnection*, const gchar*, const gchar*,
+                                  const gchar*, const gchar*,
+                                  GVariant* parameters, gpointer data) {
+  auto* request = static_cast<AutostartRequest*>(data);
+  if (request->app == nullptr) {
     return;
   }
 
-  if (parameters == nullptr ||
-      !g_variant_is_of_type(parameters, G_VARIANT_TYPE("(ua{sv})"))) {
-    background_portal_request_fail(req, "PORTAL_ERROR",
-                                   "Unexpected portal Response signature");
+  if (!g_variant_is_of_type(parameters, G_VARIANT_TYPE("(ua{sv})"))) {
+    finish_autostart(request, false, "Invalid Background portal response");
     return;
   }
 
-  guint32 response_code = 2;
+  guint32 code;
+  gboolean enabled;
   g_autoptr(GVariant) results = nullptr;
-  g_variant_get(parameters, "(u@a{sv})", &response_code, &results);
-
-  gboolean autostart = FALSE;
-  gboolean background = FALSE;
-  g_variant_lookup(results, "autostart", "b", &autostart);
-  g_variant_lookup(results, "background", "b", &background);
-
-  g_autoptr(FlValue) result_map = fl_value_new_map();
-  fl_value_set_string_take(
-      result_map, "response",
-      fl_value_new_int(static_cast<int64_t>(response_code)));
-  fl_value_set_string_take(result_map, "autostart",
-                           fl_value_new_bool(autostart != FALSE));
-  fl_value_set_string_take(result_map, "background",
-                           fl_value_new_bool(background != FALSE));
-  g_autoptr(FlMethodResponse) response =
-      FL_METHOD_RESPONSE(fl_method_success_response_new(result_map));
-  background_portal_request_finish(req, response);
+  g_variant_get(parameters, "(u@a{sv})", &code, &results);
+  finish_autostart(request,
+                   code == 0 &&
+                       g_variant_lookup(results, "autostart", "b", &enabled) &&
+                       (enabled != FALSE) == request->enabled);
 }
 
-static void subscribe_portal_response(BackgroundPortalRequest* req) {
-  if (req->signal_subscription_id != 0) {
-    guint old_id = req->signal_subscription_id;
-    req->signal_subscription_id = 0;
-    g_dbus_connection_signal_unsubscribe(req->connection, old_id);
+static void subscribe_autostart_response(AutostartRequest* request) {
+  auto* connection = g_dbus_proxy_get_connection(request->portal);
+  if (request->subscription != 0) {
+    g_dbus_connection_signal_unsubscribe(connection, request->subscription);
   }
-  req->signal_subscription_id = g_dbus_connection_signal_subscribe(
-      req->connection, "org.freedesktop.portal.Desktop",
-      "org.freedesktop.portal.Request", "Response", req->request_path, nullptr,
-      G_DBUS_SIGNAL_FLAGS_NONE, on_portal_response_signal,
-      background_portal_request_ref(req),
-      background_portal_request_unref_notify);
+  request->subscription = g_dbus_connection_signal_subscribe(
+      connection, request->owner, kRequestInterface, "Response", request->path,
+      nullptr, G_DBUS_SIGNAL_FLAGS_NONE, on_autostart_response,
+      g_rc_box_acquire(request), unref_autostart_request);
 }
 
-static void on_request_background_reply(GObject* source,
-                                        GAsyncResult* res,
-                                        gpointer user_data) {
-  BackgroundPortalRequest* req =
-      static_cast<BackgroundPortalRequest*>(user_data);
+static void on_portal_owner_changed(GObject*, GParamSpec*, gpointer data) {
+  auto* request = static_cast<AutostartRequest*>(data);
+  g_autofree gchar* owner = g_dbus_proxy_get_name_owner(request->portal);
+  if (g_strcmp0(owner, request->owner) != 0) {
+    finish_autostart(request, false, "Background portal disconnected");
+  }
+}
+
+static void on_autostart_handle(GObject* source, GAsyncResult* result,
+                                gpointer data) {
+  auto* request = static_cast<AutostartRequest*>(data);
   g_autoptr(GError) error = nullptr;
-  g_autoptr(GVariant) reply = g_dbus_connection_call_finish(
-      G_DBUS_CONNECTION(source), res, &error);
-
-  if (req->completed) {
-    background_portal_request_unref(req);
-    return;
-  }
-
-  if (reply == nullptr) {
-    background_portal_request_fail(
-        req, "PORTAL_ERROR",
-        error != nullptr ? error->message : "RequestBackground failed");
-    background_portal_request_unref(req);
-    return;
-  }
-
-  const gchar* returned_path = nullptr;
-  g_variant_get(reply, "(&o)", &returned_path);
-  if (returned_path != nullptr &&
-      g_strcmp0(returned_path, req->request_path) != 0) {
-    g_free(req->request_path);
-    req->request_path = g_strdup(returned_path);
-    subscribe_portal_response(req);
-  }
-
-  background_portal_request_unref(req);
-}
-
-static void on_session_bus_ready(GObject* source,
-                                 GAsyncResult* res,
-                                 gpointer user_data) {
-  BackgroundPortalRequest* req =
-      static_cast<BackgroundPortalRequest*>(user_data);
-  g_autoptr(GError) error = nullptr;
-  GDBusConnection* conn = g_bus_get_finish(res, &error);
-
-  if (req->completed) {
-    g_clear_object(&conn);
-    background_portal_request_unref(req);
-    return;
-  }
-
-  if (conn == nullptr) {
-    background_portal_request_fail(
-        req, "PORTAL_ERROR",
-        error != nullptr ? error->message : "Failed to connect to session bus");
-    background_portal_request_unref(req);
-    return;
-  }
-
-  req->connection = conn;
-
-  const gchar* unique_name = g_dbus_connection_get_unique_name(conn);
-  if (unique_name == nullptr || unique_name[0] == '\0') {
-    background_portal_request_fail(req, "PORTAL_ERROR",
-                                   "Session bus connection has no unique name");
-    background_portal_request_unref(req);
-    return;
-  }
-
-  static guint64 request_counter = 0;
-  req->handle_token = g_strdup_printf("localsend_bg_%d_%" G_GUINT64_FORMAT,
-                                      static_cast<int>(getpid()),
-                                      ++request_counter);
-
-  g_autofree gchar* sender =
-      g_strdup(unique_name[0] == ':' ? unique_name + 1 : unique_name);
-  g_strdelimit(sender, ".", '_');
-  req->request_path = g_strdup_printf(
-      "/org/freedesktop/portal/desktop/request/%s/%s", sender,
-      req->handle_token);
-
-  // Subscribe before sending RequestBackground to avoid missing a fast Response.
-  subscribe_portal_response(req);
-
-  GVariantBuilder options_builder;
-  g_variant_builder_init(&options_builder, G_VARIANT_TYPE_VARDICT);
-  g_variant_builder_add(&options_builder, "{sv}", "handle_token",
-                        g_variant_new_string(req->handle_token));
-  g_variant_builder_add(&options_builder, "{sv}", "autostart",
-                        g_variant_new_boolean(req->autostart));
-  if (req->autostart && req->commandline != nullptr &&
-      req->commandline[0] != nullptr) {
-    g_variant_builder_add(
-        &options_builder, "{sv}", "commandline",
-        g_variant_new_strv(
-            const_cast<const gchar* const*>(req->commandline), -1));
-  }
-
-  GVariant* params = g_variant_new("(sa{sv})", "", &options_builder);
-  g_dbus_connection_call(
-      conn, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
-      "org.freedesktop.portal.Background", "RequestBackground", params,
-      G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NONE, -1, req->cancellable,
-      on_request_background_reply, background_portal_request_ref(req));
-
-  background_portal_request_unref(req);
-}
-
-static void handle_request_background_autostart(MyApplication* self,
-                                                FlMethodCall* method_call) {
-  FlValue* args = fl_method_call_get_args(method_call);
-  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
-    g_autoptr(FlMethodResponse) response = FL_METHOD_RESPONSE(
-        fl_method_error_response_new("INVALID_ARGUMENTS",
-                                     "Expected a map", nullptr));
-    fl_method_call_respond(method_call, response, nullptr);
-    return;
-  }
-
-  FlValue* autostart_value = fl_value_lookup_string(args, "autostart");
-  if (autostart_value == nullptr ||
-      fl_value_get_type(autostart_value) != FL_VALUE_TYPE_BOOL) {
-    g_autoptr(FlMethodResponse) response = FL_METHOD_RESPONSE(
-        fl_method_error_response_new("INVALID_ARGUMENTS",
-                                     "Expected bool 'autostart'", nullptr));
-    fl_method_call_respond(method_call, response, nullptr);
-    return;
-  }
-
-  gchar** commandline = nullptr;
-  FlValue* cmd_value = fl_value_lookup_string(args, "commandline");
-  if (cmd_value != nullptr && fl_value_get_type(cmd_value) != FL_VALUE_TYPE_NULL) {
-    if (fl_value_get_type(cmd_value) != FL_VALUE_TYPE_LIST) {
-      g_autoptr(FlMethodResponse) response = FL_METHOD_RESPONSE(
-          fl_method_error_response_new("INVALID_ARGUMENTS",
-                                       "Expected string list 'commandline'",
-                                       nullptr));
-      fl_method_call_respond(method_call, response, nullptr);
-      return;
-    }
-    size_t len = fl_value_get_length(cmd_value);
-    if (len > 0) {
-      commandline = g_new0(gchar*, len + 1);
-      for (size_t i = 0; i < len; i++) {
-        FlValue* item = fl_value_get_list_value(cmd_value, i);
-        if (fl_value_get_type(item) != FL_VALUE_TYPE_STRING) {
-          g_strfreev(commandline);
-          g_autoptr(FlMethodResponse) response = FL_METHOD_RESPONSE(
-              fl_method_error_response_new(
-                  "INVALID_ARGUMENTS",
-                  "Expected string elements in 'commandline'", nullptr));
-          fl_method_call_respond(method_call, response, nullptr);
-          return;
-        }
-        commandline[i] = g_strdup(fl_value_get_string(item));
+  g_autoptr(GVariant) reply =
+      g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+  if (request->app != nullptr) {
+    if (reply == nullptr) {
+      finish_autostart(request, false, error->message);
+    } else {
+      const gchar* path;
+      g_variant_get(reply, "(&o)", &path);
+      if (g_strcmp0(path, request->path) != 0) {
+        g_free(request->path);
+        request->path = g_strdup(path);
+        subscribe_autostart_response(request);
       }
     }
   }
+  unref_autostart_request(request);
+}
 
-  BackgroundPortalRequest* req = g_new0(BackgroundPortalRequest, 1);
-  req->ref_count = 1;
-  req->app = self;
-  req->method_call = FL_METHOD_CALL(g_object_ref(method_call));
-  req->cancellable = g_cancellable_new();
-  req->autostart = fl_value_get_bool(autostart_value) ? TRUE : FALSE;
-  req->commandline = commandline;
+static void request_autostart(AutostartRequest* request) {
+  auto* connection = g_dbus_proxy_get_connection(request->portal);
+  const gchar* unique_name = g_dbus_connection_get_unique_name(connection);
+  g_autofree gchar* sender = g_strdup(unique_name + 1);
+  g_autofree gchar* uuid = g_uuid_string_random();
+  g_autofree gchar* token = g_strconcat("localsend_", uuid, nullptr);
+  g_strdelimit(sender, ".", '_');
+  g_strdelimit(token, "-", '_');
+  request->path = g_strdup_printf("%s/request/%s/%s", kPortalPath, sender, token);
 
-  self->portal_requests = g_list_prepend(self->portal_requests, req);
+  request->owner_changed =
+      g_signal_connect(request->portal, "notify::g-name-owner",
+                       G_CALLBACK(on_portal_owner_changed), request);
+  // The portal can respond before its method reply arrives.
+  subscribe_autostart_response(request);
 
-  g_bus_get(G_BUS_TYPE_SESSION, req->cancellable, on_session_bus_ready,
-            background_portal_request_ref(req));
+  GVariantBuilder options;
+  g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(&options, "{sv}", "handle_token",
+                        g_variant_new_string(token));
+  g_variant_builder_add(&options, "{sv}", "autostart",
+                        g_variant_new_boolean(request->enabled));
+  FlValue* executable =
+      fl_value_lookup_string(fl_method_call_get_args(request->call), "executable");
+  if (request->enabled && executable != nullptr) {
+    const gchar* argv[] = {fl_value_get_string(executable), "--hidden"};
+    g_variant_builder_add(&options, "{sv}", "commandline",
+                          g_variant_new_strv(argv, G_N_ELEMENTS(argv)));
+  }
+  g_dbus_connection_call(
+      connection, request->owner, kPortalPath, kBackgroundInterface,
+      "RequestBackground", g_variant_new("(sa{sv})", "", &options),
+      G_VARIANT_TYPE("(o)"),
+      G_DBUS_CALL_FLAGS_NONE, -1, request->cancellable, on_autostart_handle,
+      g_rc_box_acquire(request));
+}
+
+static void on_background_portal_ready(GObject*, GAsyncResult* result,
+                                       gpointer data) {
+  auto* request = static_cast<AutostartRequest*>(data);
+  g_autoptr(GError) error = nullptr;
+  request->portal = g_dbus_proxy_new_finish(result, &error);
+  if (request->app != nullptr) {
+    if (request->portal != nullptr) {
+      request->owner = g_dbus_proxy_get_name_owner(request->portal);
+    }
+    if (request->owner == nullptr) {
+      finish_autostart(
+          request, false,
+          error != nullptr ? error->message : "Background portal unavailable");
+    } else {
+      request_autostart(request);
+    }
+  }
+  unref_autostart_request(request);
+}
+
+static void handle_request_background_autostart(MyApplication* self,
+                                                FlMethodCall* call) {
+  FlValue* args = fl_method_call_get_args(call);
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_MAP) {
+    fl_method_call_respond_error(call, "INVALID_ARGUMENTS", "Expected a map",
+                                 nullptr, nullptr);
+    return;
+  }
+  FlValue* enabled = fl_value_lookup_string(args, "autostart");
+  FlValue* executable = fl_value_lookup_string(args, "executable");
+  if (enabled == nullptr || fl_value_get_type(enabled) != FL_VALUE_TYPE_BOOL ||
+      (executable != nullptr &&
+       fl_value_get_type(executable) != FL_VALUE_TYPE_STRING)) {
+    fl_method_call_respond_error(call, "INVALID_ARGUMENTS",
+                                 "Expected autostart and optional executable",
+                                 nullptr, nullptr);
+    return;
+  }
+
+  auto* connection = g_application_get_dbus_connection(G_APPLICATION(self));
+  if (connection == nullptr || self->autostart_request != nullptr) {
+    g_autoptr(FlValue) response = fl_value_new_bool(false);
+    fl_method_call_respond_success(call, response, nullptr);
+    return;
+  }
+
+  auto* request = g_rc_box_new0(AutostartRequest);
+  self->autostart_request = request;
+  request->app = self;
+  request->call = FL_METHOD_CALL(g_object_ref(call));
+  request->cancellable = g_cancellable_new();
+  request->enabled = fl_value_get_bool(enabled);
+  const auto flags = static_cast<GDBusProxyFlags>(
+      G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES |
+      G_DBUS_PROXY_FLAGS_DO_NOT_CONNECT_SIGNALS);
+  g_dbus_proxy_new(connection, flags, nullptr, kPortalName, kPortalPath,
+                   kBackgroundInterface, request->cancellable,
+                   on_background_portal_ready, g_rc_box_acquire(request));
 }
 
 static void platform_method_call_cb(FlMethodChannel* channel,
@@ -666,10 +572,14 @@ static gboolean my_application_local_command_line(GApplication* application, gch
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
-  while (self->portal_requests != nullptr) {
-    BackgroundPortalRequest* req =
-        static_cast<BackgroundPortalRequest*>(self->portal_requests->data);
-    background_portal_request_finish(req, nullptr);
+  if (auto* request = self->autostart_request) {
+    if (request->path != nullptr) {
+      g_dbus_connection_call(
+          g_dbus_proxy_get_connection(request->portal), request->owner,
+          request->path, kRequestInterface, "Close", nullptr, nullptr,
+          G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, nullptr, nullptr, nullptr);
+    }
+    finish_autostart(request, false);
   }
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   // Returning from main() is a regular quit.
@@ -690,7 +600,6 @@ static void my_application_init(MyApplication* self) {
   self->render_check_path =
       g_build_filename(self->state_dir, kRenderCheckFile, nullptr);
   self->render_check_fd = -1;
-  self->portal_requests = nullptr;
 }
 
 MyApplication* my_application_new() {

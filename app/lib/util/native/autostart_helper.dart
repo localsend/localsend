@@ -11,9 +11,12 @@ import 'package:win32_registry/win32_registry.dart';
 const startHiddenFlag = '--hidden';
 
 const _platformChannel = MethodChannel('org.localsend.localsend_app/platform');
-const _flatpakAutostartStateFileName = 'autostart_portal.json';
 
 final _logger = Logger('AutoStartHelper');
+
+typedef _AutoStartState = ({bool enabled, bool startHidden});
+
+_AutoStartState? _unpersistedFlatpakState;
 
 bool _isFlatpak() => File('/.flatpak-info').existsSync();
 
@@ -22,7 +25,7 @@ Future<bool> enableAutoStart({required bool startHidden}) async {
     switch (defaultTargetPlatform) {
       case TargetPlatform.linux:
         if (_isFlatpak()) {
-          return await _enableFlatpakAutoStart(startHidden: startHidden);
+          return await _setFlatpakAutoStart(enabled: true, startHidden: startHidden);
         }
         final packageInfo = await PackageInfo.fromPlatform();
         final contents =
@@ -58,7 +61,7 @@ Terminal=false
         return false;
     }
   } catch (e) {
-    _logger.warning('Could enable auto start', e);
+    _logger.warning('Could not enable auto start', e);
     return false;
   }
 }
@@ -68,7 +71,7 @@ Future<bool> disableAutoStart() async {
     switch (defaultTargetPlatform) {
       case TargetPlatform.linux:
         if (_isFlatpak()) {
-          return await _disableFlatpakAutoStart();
+          return await _setFlatpakAutoStart(enabled: false);
         }
         final packageInfo = await PackageInfo.fromPlatform();
         final file = File(_getLinuxFilePath(packageInfo.packageName));
@@ -87,7 +90,7 @@ Future<bool> disableAutoStart() async {
     }
     return true;
   } catch (e) {
-    _logger.warning('Could disable auto start', e);
+    _logger.warning('Could not disable auto start', e);
     return false;
   }
 }
@@ -96,7 +99,7 @@ Future<bool> isAutoStartEnabled() async {
   switch (defaultTargetPlatform) {
     case TargetPlatform.linux:
       if (_isFlatpak()) {
-        return _readFlatpakAutoStartState()?.enabled ?? false;
+        return _flatpakAutoStartState().enabled;
       }
       final packageInfo = await PackageInfo.fromPlatform();
       return File(_getLinuxFilePath(packageInfo.packageName)).existsSync();
@@ -113,8 +116,8 @@ Future<bool> isAutoStartHidden() async {
   switch (defaultTargetPlatform) {
     case TargetPlatform.linux:
       if (_isFlatpak()) {
-        final state = _readFlatpakAutoStartState();
-        return state != null && state.enabled && state.startHidden;
+        final state = _flatpakAutoStartState();
+        return state.enabled && state.startHidden;
       }
       final packageInfo = await PackageInfo.fromPlatform();
       final file = File(_getLinuxFilePath(packageInfo.packageName));
@@ -131,47 +134,25 @@ Future<bool> isAutoStartHidden() async {
   }
 }
 
-Future<bool> _enableFlatpakAutoStart({required bool startHidden}) async {
-  final args = <String, dynamic>{
-    'autostart': true,
-    if (startHidden) 'commandline': [Platform.resolvedExecutable, startHiddenFlag],
-  };
+Future<bool> _setFlatpakAutoStart({required bool enabled, bool startHidden = false}) async {
+  final state = (enabled: enabled, startHidden: startHidden);
+  final staged = _stageFlatpakAutoStartState(state);
+  try {
+    final confirmed = await _platformChannel.invokeMethod<bool>('requestBackgroundAutostart', {
+      'autostart': enabled,
+      if (enabled && startHidden) 'executable': Platform.resolvedExecutable,
+    });
+    if (confirmed != true) {
+      _logger.warning('Background portal did not confirm the autostart change');
+      return false;
+    }
 
-  final result = await _platformChannel.invokeMapMethod<String, dynamic>('requestBackgroundAutostart', args);
-  final response = result?['response'] as int?;
-  final autostartGranted = result?['autostart'] as bool? ?? false;
-  if (response != 0 || !autostartGranted) {
-    _logger.warning('Background portal denied or failed autostart request (response: $response, autostart: $autostartGranted)');
-    return false;
+    _unpersistedFlatpakState = state;
+    _publishFlatpakAutoStartState(staged);
+  } finally {
+    _discardFlatpakAutoStartStage(staged);
   }
 
-  _writeFlatpakAutoStartState(enabled: true, startHidden: startHidden);
-  await _deleteLegacyFlatpakAutoStartFile();
-  return true;
-}
-
-Future<bool> _disableFlatpakAutoStart() async {
-  final result = await _platformChannel.invokeMapMethod<String, dynamic>('requestBackgroundAutostart', {'autostart': false});
-  if (result == null) {
-    return false;
-  }
-
-  final response = result['response'] as int?;
-  final autostartStillEnabled = result['autostart'] as bool? ?? (response != 0);
-  if (autostartStillEnabled) {
-    _logger.warning('Background portal did not disable autostart (response: $response)');
-    return false;
-  }
-
-  final stateFile = File(_getFlatpakAutoStartStateFilePath());
-  if (stateFile.existsSync()) {
-    stateFile.deleteSync();
-  }
-  await _deleteLegacyFlatpakAutoStartFile();
-  return true;
-}
-
-Future<void> _deleteLegacyFlatpakAutoStartFile() async {
   try {
     final packageInfo = await PackageInfo.fromPlatform();
     final legacyFile = File(_getLinuxFilePath(packageInfo.packageName));
@@ -181,34 +162,67 @@ Future<void> _deleteLegacyFlatpakAutoStartFile() async {
   } catch (e) {
     _logger.fine('Could not remove legacy Flatpak autostart file', e);
   }
+  return true;
 }
 
-({bool enabled, bool startHidden})? _readFlatpakAutoStartState() {
+_AutoStartState _flatpakAutoStartState() {
+  final confirmed = _unpersistedFlatpakState;
+  if (confirmed != null) {
+    try {
+      final staged = _stageFlatpakAutoStartState(confirmed);
+      try {
+        _publishFlatpakAutoStartState(staged);
+      } finally {
+        _discardFlatpakAutoStartStage(staged);
+      }
+    } catch (e) {
+      _logger.warning('Could not stage Flatpak autostart state', e);
+    }
+    return confirmed;
+  }
   try {
-    final file = File(_getFlatpakAutoStartStateFilePath());
-    if (!file.existsSync()) {
-      return null;
+    final file = _flatpakAutoStartStateFile();
+    if (file.existsSync()) {
+      final data = jsonDecode(file.readAsStringSync());
+      if (data is Map<String, dynamic>) {
+        return (enabled: data['enabled'] == true, startHidden: data['startHidden'] == true);
+      }
     }
-    final decoded = jsonDecode(file.readAsStringSync());
-    if (decoded is! Map<String, dynamic>) {
-      return null;
-    }
-    return (
-      enabled: decoded['enabled'] == true,
-      startHidden: decoded['startHidden'] == true,
-    );
   } catch (e) {
     _logger.warning('Could not read Flatpak autostart state', e);
-    return null;
+  }
+  return (enabled: false, startHidden: false);
+}
+
+File _stageFlatpakAutoStartState(_AutoStartState state) {
+  final directory = _flatpakAutoStartStateFile().parent..createSync(recursive: true);
+  final temporaryDirectory = directory.createTempSync('.autostart-');
+  final staged = File('${temporaryDirectory.path}/state.json');
+  try {
+    staged.writeAsStringSync(jsonEncode({'enabled': state.enabled, 'startHidden': state.startHidden}), flush: true);
+    return staged;
+  } catch (_) {
+    _discardFlatpakAutoStartStage(staged);
+    rethrow;
   }
 }
 
-void _writeFlatpakAutoStartState({required bool enabled, required bool startHidden}) {
-  final file = File(_getFlatpakAutoStartStateFilePath());
-  if (!file.parent.existsSync()) {
-    file.parent.createSync(recursive: true);
+void _publishFlatpakAutoStartState(File staged) {
+  try {
+    staged.renameSync(_flatpakAutoStartStateFile().path);
+    _unpersistedFlatpakState = null;
+  } catch (e) {
+    // The portal already applied the change. Retry saving it when settings reads it again.
+    _logger.warning('Could not persist Flatpak autostart state', e);
   }
-  file.writeAsStringSync(jsonEncode({'enabled': enabled, 'startHidden': startHidden}));
+}
+
+void _discardFlatpakAutoStartStage(File staged) {
+  try {
+    staged.parent.deleteSync(recursive: true);
+  } catch (e) {
+    _logger.fine('Could not remove temporary Flatpak autostart state', e);
+  }
 }
 
 const _windowsRegistryKeyValue = 'LocalSend';
@@ -232,6 +246,4 @@ String _getLinuxFilePath(String appName) {
   return '${_getLinuxConfigDir()}/autostart/$appName.desktop';
 }
 
-String _getFlatpakAutoStartStateFilePath() {
-  return '${_getLinuxConfigDir()}/$_flatpakAutostartStateFileName';
-}
+File _flatpakAutoStartStateFile() => File('${_getLinuxConfigDir()}/autostart_portal.json');
