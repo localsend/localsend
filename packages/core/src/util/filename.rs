@@ -18,8 +18,13 @@ const RESERVED_WINDOWS_NAMES: &[&str] = &[
     "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
-/// Maximum file name length in bytes, the limit on ext4, APFS and HFS+.
+/// Maximum file name length: 255 UTF-8 bytes on ext4 and APFS, 255 UTF-16
+/// code units on NTFS (see [`Rules::name_len`]).
 const MAX_LEN: usize = 255;
+
+/// Longest extension (with its `.`, in the rules' units) that truncation keeps
+/// at the end of a long name, so `.mp4` survives instead of being cut off.
+const MAX_EXT_LEN: usize = 10;
 
 /// The naming rules to apply, selected by target filesystem rather than by OS
 /// so that callers can sanitize for a destination that is not the local one
@@ -80,6 +85,23 @@ impl Rules {
     fn is_windows_like(self) -> bool {
         matches!(self, Self::Windows | Self::Universal)
     }
+
+    /// The length of `c` in the unit the filesystem limits names by: UTF-16
+    /// code units on NTFS, UTF-8 bytes elsewhere. `Fat` counts bytes too:
+    /// Android selects it for all storage, and internal storage (ext4, f2fs)
+    /// limits names to 255 bytes. Bytes are never fewer than UTF-16 code units,
+    /// so a name within the byte limit also fits FAT/exFAT, as with `Universal`.
+    fn char_len(self, c: char) -> usize {
+        match self {
+            Self::Windows => c.len_utf16(),
+            Self::Fat | Self::Hfs | Self::Posix | Self::Universal => c.len_utf8(),
+        }
+    }
+
+    /// The length of `name` in the unit of [`Rules::char_len`].
+    fn name_len(self, name: &str) -> usize {
+        name.chars().map(|c| self.char_len(c)).sum()
+    }
 }
 
 /// Options for [`sanitize_with`].
@@ -138,18 +160,18 @@ pub fn sanitize_with(name: &str, rules: Rules, options: &Options) -> String {
         }
     }
 
-    truncate_bytes(&mut result, MAX_LEN);
+    truncate_name(&mut result, rules);
 
     if rules.is_windows_like() {
         // Truncation can cut right after a `.` or ` `, leaving a trailing run
         // that did not exist before the cut.
         collapse_trailing_run(&mut result, options.replacement);
-        truncate_bytes(&mut result, MAX_LEN);
+        truncate_name(&mut result, rules);
     }
 
     if result.is_empty() || is_relative(&result) {
         result = options.placeholder.to_string();
-        truncate_bytes(&mut result, MAX_LEN);
+        truncate_name(&mut result, rules);
     }
 
     result
@@ -174,7 +196,7 @@ pub fn is_valid(name: &str, rules: Rules) -> bool {
     let normalized = normalize(name);
     let name = normalized.as_str();
 
-    if name.is_empty() || name.len() > MAX_LEN || is_relative(name) {
+    if name.is_empty() || rules.name_len(name) > MAX_LEN || is_relative(name) {
         return false;
     }
 
@@ -220,17 +242,38 @@ fn is_relative(name: &str) -> bool {
     name == "." || name == ".."
 }
 
-/// Truncates in place to at most `max` bytes, cutting on a character boundary.
-fn truncate_bytes(value: &mut String, max: usize) {
-    if value.len() <= max {
+/// Truncates in place to at most [`MAX_LEN`] in the units of `rules`, cutting
+/// on a character boundary. A short extension (see [`MAX_EXT_LEN`]) is kept
+/// and the part before it is cut instead.
+fn truncate_name(value: &mut String, rules: Rules) {
+    if rules.name_len(value) <= MAX_LEN {
         return;
     }
 
-    let mut end = max;
-    while !value.is_char_boundary(end) {
-        end -= 1;
+    if let Some(dot) = value.rfind('.').filter(|&dot| dot > 0) {
+        let ext_len = rules.name_len(&value[dot..]);
+        if ext_len <= MAX_EXT_LEN {
+            let stem_end = prefix_end(&value[..dot], MAX_LEN - ext_len, rules);
+            value.replace_range(stem_end..dot, "");
+            return;
+        }
     }
+
+    let end = prefix_end(value, MAX_LEN, rules);
     value.truncate(end);
+}
+
+/// The end (a byte index on a character boundary) of the longest prefix of
+/// `value` that is at most `max` long in the units of `rules`.
+fn prefix_end(value: &str, max: usize, rules: Rules) -> usize {
+    let mut len = 0;
+    for (i, c) in value.char_indices() {
+        len += rules.char_len(c);
+        if len > max {
+            return i;
+        }
+    }
+    value.len()
 }
 
 #[cfg(test)]
@@ -306,6 +349,54 @@ mod tests {
         let sanitized = sanitize(&long, Rules::Posix);
         assert_eq!(sanitized.len(), MAX_LEN - 1); // 254: 127 × 2 bytes
         assert!(sanitized.chars().all(|c| c == 'ä'));
+    }
+
+    /// The name from issue #3536: 116 characters but 314 UTF-8 bytes. NTFS
+    /// limits names to 255 UTF-16 code units, so it is legal there as is; on
+    /// a byte-limited filesystem the cut keeps the extension. `Fat` is
+    /// byte-limited because Android also uses it for ext4/f2fs storage.
+    #[test]
+    fn test_long_names_by_the_filesystem_limit() {
+        let name = "土曜のあさはほめるちゃん 20260926 ＃124「関西のいま気になるエリアのええところ“ほめるポイント＝ほめポ”を見つけながら、ぶらりするほっこりトークがたっぷりのほめぶら番組！今回は、“グラングリーン大阪”をぶらり！」.mp4";
+        assert_eq!(name.len(), 314);
+        assert_eq!(sanitize(name, Rules::Windows), name);
+        assert!(is_valid(name, Rules::Windows));
+        for rules in [Rules::Fat, Rules::Hfs, Rules::Posix, Rules::Universal] {
+            let sanitized = sanitize(name, rules);
+            assert!(sanitized.len() <= MAX_LEN, "{rules:?}");
+            assert!(
+                sanitized.ends_with("番組！今.mp4"),
+                "{rules:?}: {sanitized}"
+            );
+            assert!(name.starts_with(sanitized.trim_end_matches(".mp4")));
+            assert!(!is_valid(name, rules), "{rules:?}");
+        }
+
+        // Characters outside the BMP are two UTF-16 code units each.
+        let emoji = format!("{}.jpg", "😀".repeat(200));
+        let sanitized = sanitize(&emoji, Rules::Windows);
+        assert_eq!(sanitized, format!("{}.jpg", "😀".repeat(125)));
+        assert_eq!(sanitized.encode_utf16().count(), 254);
+    }
+
+    #[test]
+    fn test_truncation_keeps_a_short_extension() {
+        let long = format!("{}.jpeg", "a".repeat(300));
+        assert_eq!(
+            sanitize(&long, Rules::Posix),
+            format!("{}.jpeg", "a".repeat(250))
+        );
+
+        // A long "extension" is not one: the name is cut at the end.
+        let dotted = format!("{}.{}", "a".repeat(250), "b".repeat(20));
+        assert_eq!(
+            sanitize(&dotted, Rules::Posix),
+            format!("{}.{}", "a".repeat(250), "b".repeat(4))
+        );
+
+        // A leading dot is a hidden file's name, not an extension.
+        let hidden = format!(".{}", "a".repeat(300));
+        assert_eq!(sanitize(&hidden, Rules::Posix).len(), MAX_LEN);
     }
 
     /// Truncation must not leave a trailing `.` or ` ` behind on Windows-like
