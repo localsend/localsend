@@ -1,4 +1,4 @@
-import Defaults
+import Cocoa
 
 class ContentDropView: NSView {
     override init(frame frameRect: NSRect) {
@@ -20,6 +20,7 @@ class ContentDropView: NSView {
     }
     
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let appDelegate = NSApplication.shared.delegate as? AppDelegate else { return false }
         let pasteboard = sender.draggingPasteboard
         var success = false
         
@@ -31,7 +32,7 @@ class ContentDropView: NSView {
              - SeeAlso: [``Shared/createBookmarkForFile(at:)``](x-source-tag://create-bookmark-func)
              */
             let bookmarks: [Data] = fileUrls.compactMap { createBookmarkForFile(at: $0) }
-            Defaults[.pendingFiles].append(contentsOf: bookmarks)
+            appDelegate.addPendingItems(files: bookmarks)
             success = true
         }
         
@@ -45,7 +46,7 @@ class ContentDropView: NSView {
                 }
                 return nil
             }
-            Defaults[.pendingStrings].append(contentsOf: strings)
+            appDelegate.addPendingItems(strings: strings)
             success = true
         }
         

@@ -4,10 +4,6 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
-	<key>com.apple.security.application-groups</key>
-	<array>
-		<string>$(TeamIdentifierPrefix)localsend.shared_group</string>
-	</array>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
 </dict>
