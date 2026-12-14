@@ -8,6 +8,7 @@ mod status;
 mod target;
 mod web_link;
 
+use crate::composer::Composer;
 use crate::device_list::DeviceList;
 use crate::picker::Picker;
 use crate::slots::Slots;
@@ -246,6 +247,7 @@ enum Overlay {
     None,
     Picker(Box<Picker>),
     DeviceList(DeviceList),
+    Composer(Composer),
 }
 
 struct App {
@@ -293,7 +295,8 @@ struct App {
     overlay: Overlay,
 
     /// Paths given to the `send` command without `--to`: sending uses these
-    /// instead of the picker, and the one transfer is the whole program.
+    /// instead of the picker (and offers no text message), and the one
+    /// transfer is the whole program.
     preselected: Vec<PathBuf>,
 
     /// Returned after network tasks have shut down when a `send` command
@@ -488,6 +491,10 @@ impl App {
                         false
                     }
                     Overlay::DeviceList(_) => self.handle_device_list_key(key),
+                    Overlay::Composer(_) => {
+                        self.handle_composer_key(key);
+                        false
+                    }
                     Overlay::None => false,
                 };
             }
@@ -496,6 +503,7 @@ impl App {
             Intent::Answer(answer) => self.answer_pending(answer),
             Intent::OpenDeviceList => self.open_device_list(),
             Intent::PickDevice(slot) => self.start_picking(slot),
+            Intent::ComposeText(slot) => self.start_composing(slot),
         }
         false
     }
@@ -505,7 +513,7 @@ impl App {
     /// nothing to cancel.
     fn handle_ctrl_c(&mut self) -> bool {
         match &self.overlay {
-            Overlay::Picker(_) => {
+            Overlay::Picker(_) | Overlay::Composer(_) => {
                 self.close_overlay();
                 return false;
             }
@@ -541,7 +549,49 @@ impl App {
             Overlay::None => return,
             Overlay::Picker(picker) => picker.close(),
             Overlay::DeviceList(list) => list.close(),
+            Overlay::Composer(composer) => composer.close(),
         }
         self.ui.resume();
+    }
+
+    /// Replaces the open overlay (if any) with the one `open` builds. `open`
+    /// is told whether the alternate screen is still entered: the device list
+    /// hands it over, as leaving and re-entering it would flash the main
+    /// screen.
+    fn replace_overlay(
+        &mut self,
+        open: impl FnOnce(bool) -> anyhow::Result<Overlay>,
+    ) -> anyhow::Result<()> {
+        let handoff = match std::mem::replace(&mut self.overlay, Overlay::None) {
+            Overlay::DeviceList(list) => {
+                list.close_keeping_screen();
+                true
+            }
+            // An open picker or composer never reaches here: it consumes
+            // every key.
+            Overlay::Picker(picker) => {
+                picker.close();
+                false
+            }
+            Overlay::Composer(composer) => {
+                composer.close();
+                false
+            }
+            Overlay::None => false,
+        };
+        match open(handoff) {
+            Ok(overlay) => {
+                self.ui.suspend();
+                self.overlay = overlay;
+                Ok(())
+            }
+            Err(err) => {
+                if handoff {
+                    crate::util::leave_alternate_screen();
+                    self.ui.resume();
+                }
+                Err(err)
+            }
+        }
     }
 }
