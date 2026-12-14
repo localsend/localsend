@@ -26,6 +26,7 @@ jobs:
   build_apk:
     needs: build
     runs-on: ubuntu-22.04
+    environment: packaging
 
     steps:
       - name: Checkout repository
