@@ -39,9 +39,9 @@ final class ShareController: ExtensionController {
         let handoff = ShareHandoff(files: bookmarks, strings: string.map { [$0] } ?? [])
         let handoffURL = try handoff.write()
         
-        // Do not wait for the main app here. The share extension has no UI, so it has to complete
-        // the request right away. `ExtensionController` does that when this method returns.
-        open(handoffURL, withAppAt: getParentAppURL())
+        // Wait until Launch Services has handed the file over. `ExtensionController` completes the request
+        // when this method returns, and the extension may be ended right after that.
+        await open(handoffURL, withAppAt: getParentAppURL())
         
         return []
     }
