@@ -111,7 +111,10 @@ pub(super) async fn run(
             }
             // No keyboard, no accepted receive sessions and no web links in
             // this mode.
-            AppEvent::Key(_) | AppEvent::ReceiveFileResult { .. } | AppEvent::Web(_) => {}
+            AppEvent::Key(_)
+            | AppEvent::Paste(_)
+            | AppEvent::ReceiveFileResult { .. }
+            | AppEvent::Web(_) => {}
         }
     };
     ui.set_status(None);

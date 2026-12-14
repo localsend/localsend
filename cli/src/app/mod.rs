@@ -15,7 +15,9 @@ use crate::slots::Slots;
 use crate::storage;
 use crate::ui::{Category, Ui};
 use crate::{Args, Command};
-use crossterm::event::{Event, KeyEvent, KeyEventKind};
+use crossterm::event::{
+    DisableBracketedPaste, EnableBracketedPaste, Event, KeyEvent, KeyEventKind,
+};
 use keys::{Intent, KeyDecoder};
 use localsend::discovery::{
     DEFAULT_DISCOVERY_TIMEOUT, DeviceChannel, DeviceIdentity, DiscoveryConfig, DiscoveryEvent,
@@ -40,6 +42,9 @@ use tokio_util::task::TaskTracker;
 pub enum AppEvent {
     /// A key was pressed.
     Key(KeyEvent),
+
+    /// Bracketed paste delivered a string at once.
+    Paste(String),
 
     /// An event of the HTTP server (protocol v2).
     Server(ServerEventV2),
@@ -332,6 +337,7 @@ async fn run_interactive(
     );
 
     crossterm::terminal::enable_raw_mode()?;
+    let _ = crossterm::execute!(std::io::stdout(), EnableBracketedPaste);
 
     // Keyboard reader. The blocking thread ends with the process.
     std::thread::spawn({
@@ -341,6 +347,11 @@ async fn run_interactive(
                 match crossterm::event::read() {
                     Ok(Event::Key(key)) if key.kind == KeyEventKind::Press => {
                         if events_tx.blocking_send(AppEvent::Key(key)).is_err() {
+                            return;
+                        }
+                    }
+                    Ok(Event::Paste(text)) => {
+                        if events_tx.blocking_send(AppEvent::Paste(text)).is_err() {
                             return;
                         }
                     }
@@ -393,12 +404,24 @@ async fn run_interactive(
             _ = tick.tick() => AppEvent::Tick,
         };
         quit = app.dispatch(event).await;
+        // Batch queued events while the composer is open so fast bursts of
+        // keys lay out and redraw the draft once per batch instead of per key.
+        while !quit && matches!(app.overlay, Overlay::Composer(_)) {
+            let Ok(next) = events_rx.try_recv() else {
+                break;
+            };
+            quit = app.dispatch(next).await;
+        }
+        if !quit && let Overlay::Composer(composer) = &mut app.overlay {
+            composer.draw_if_dirty();
+        }
     }
 
     // Shutdown: leave a possibly open overlay, restore the terminal, stop the
     // network tasks.
     app.close_overlay();
     app.ui.set_status(None);
+    let _ = crossterm::execute!(std::io::stdout(), DisableBracketedPaste);
     let _ = crossterm::terminal::disable_raw_mode();
     stop_network(
         &app.server,
@@ -420,6 +443,7 @@ impl App {
     async fn dispatch(&mut self, event: AppEvent) -> bool {
         match event {
             AppEvent::Key(key) => return self.handle_key(key).await,
+            AppEvent::Paste(text) => self.handle_paste(text),
             AppEvent::Server(event) => self.handle_server_event(event),
             AppEvent::Web(event) => self.handle_web_event(event),
             AppEvent::Discovery(event) => self.handle_discovery(event),
@@ -476,6 +500,12 @@ impl App {
         match self.keys.decode(key, overlay_open) {
             Some(intent) => self.handle_intent(intent).await,
             None => false,
+        }
+    }
+
+    fn handle_paste(&mut self, text: String) {
+        if let Overlay::Composer(composer) = &mut self.overlay {
+            composer.handle_paste(&text);
         }
     }
 

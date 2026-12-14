@@ -29,6 +29,9 @@ pub struct Composer {
     /// The width rows were wrapped at in the last draw: Up and Down move
     /// through the rows of that layout.
     width: usize,
+
+    /// Whether the buffer changed since the last draw.
+    dirty: bool,
 }
 
 /// What a key press did to the composer.
@@ -48,7 +51,13 @@ impl Composer {
     /// The caller must suspend the log UI first and resume it after [Composer::close].
     pub fn open(fingerprint: String, alias: String) -> anyhow::Result<Self> {
         util::enter_alternate_screen()?;
-        Self::show(fingerprint, alias)
+        match Self::show(fingerprint, alias) {
+            Ok(composer) => Ok(composer),
+            Err(err) => {
+                util::leave_alternate_screen();
+                Err(err)
+            }
+        }
     }
 
     /// Shows the composer on the blank alternate screen a previous modal left
@@ -68,8 +77,9 @@ impl Composer {
             text: TextBuffer::new(),
             scroll: 0,
             width: util::terminal_width(),
+            dirty: false,
         };
-        composer.draw();
+        composer.try_draw()?;
         Ok(composer)
     }
 
@@ -91,13 +101,31 @@ impl Composer {
                     return ComposerOutcome::Send(self.text.text());
                 }
             }
-            _ => self.text.edit(key, self.width),
+            _ => {
+                self.text.edit(key, self.width);
+                self.dirty = true;
+            }
         }
-        self.draw();
         ComposerOutcome::Open
     }
 
+    pub fn handle_paste(&mut self, text: &str) {
+        self.text.paste(text);
+        self.dirty = true;
+    }
+
+    pub fn draw_if_dirty(&mut self) {
+        if self.dirty {
+            self.draw();
+        }
+    }
+
     pub fn draw(&mut self) {
+        self.dirty = false;
+        let _ = self.try_draw();
+    }
+
+    fn try_draw(&mut self) -> anyhow::Result<()> {
         let Self {
             alias,
             terminal,
@@ -108,7 +136,7 @@ impl Composer {
         } = self;
 
         let help = " Enter: new line  Ctrl+S: send  Esc: cancel";
-        let _ = terminal.draw(|frame| {
+        terminal.draw(|frame| {
             let [main_area, help_area] =
                 Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(frame.area());
 
@@ -140,7 +168,8 @@ impl Composer {
                 text_area.y + (cursor_row - *scroll) as u16,
             ));
             frame.render_widget(Paragraph::new(help), help_area);
-        });
+        })?;
+        Ok(())
     }
 }
 
@@ -198,6 +227,26 @@ impl TextBuffer {
             KeyCode::End => self.column = self.line_len(),
             KeyCode::Char(c) if is_typed(key.modifiers) && !c.is_control() => self.insert(c),
             _ => {}
+        }
+    }
+
+    /// Inserts pasted text as a single operation, normalizing CRLF and
+    /// standalone CR line endings to LF.
+    fn paste(&mut self, text: &str) {
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\r' => {
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    self.insert_line_break();
+                }
+                '\n' => self.insert_line_break(),
+                '\t' => self.insert('\t'),
+                c if !c.is_control() => self.insert(c),
+                _ => {}
+            }
         }
     }
 
@@ -551,5 +600,16 @@ mod tests {
         // it is the start of "efgh" again.
         buffer.edit(key(KeyCode::Up), 4);
         assert_eq!((buffer.line, buffer.column), (0, 3));
+    }
+
+    #[test]
+    fn paste_normalizes_line_endings_and_inserts_at_cursor() {
+        let mut buffer = typed("ab");
+        buffer.column = 1;
+
+        buffer.paste("1\n2\r\n3\r4\t\x07");
+
+        assert_eq!(buffer.text(), "a1\n2\n3\n4\tb");
+        assert_eq!((buffer.line, buffer.column), (3, 2));
     }
 }

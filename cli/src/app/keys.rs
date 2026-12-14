@@ -68,6 +68,10 @@ impl KeyDecoder {
             self.chord = None;
             return None;
         };
+        if !key.modifiers.difference(KeyModifiers::SHIFT).is_empty() {
+            self.chord = None;
+            return None;
+        }
         match (self.chord.take(), c.to_ascii_lowercase()) {
             (Some(Chord::Web), 's') => Some(Intent::ToggleWebShare),
             (Some(Chord::Web), 'r') => Some(Intent::ToggleWebReceive),
@@ -193,6 +197,31 @@ mod tests {
             decoder.decode(char_key('9'), false),
             Some(Intent::ComposeText(9))
         );
+
+        let shift_t = KeyEvent::new(KeyCode::Char('T'), KeyModifiers::SHIFT);
+        assert_eq!(decoder.decode(shift_t, false), None);
+        assert_eq!(
+            decoder.decode(char_key('1'), false),
+            Some(Intent::ComposeText(1))
+        );
+    }
+
+    #[test]
+    fn modified_keys_do_not_activate_shortcuts() {
+        let mut decoder = KeyDecoder::new();
+        let ctrl_t = KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+        let ctrl_d = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
+        let alt_1 = KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT);
+
+        // Ctrl+T must not start the text chord, so a following 1 picks files.
+        assert_eq!(decoder.decode(ctrl_t, false), None);
+        assert_eq!(
+            decoder.decode(char_key('1'), false),
+            Some(Intent::PickDevice(1))
+        );
+
+        assert_eq!(decoder.decode(ctrl_d, false), None);
+        assert_eq!(decoder.decode(alt_1, false), None);
     }
 
     #[test]
