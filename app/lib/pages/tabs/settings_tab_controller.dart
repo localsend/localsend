@@ -44,6 +44,8 @@ class SettingsTabController extends ReduxNotifier<SettingsTabVm> {
   final LocalIpService _localIpService;
   final DeviceInfoResult _initialDeviceInfo;
   final bool _supportsDynamicColors;
+  bool _autoStartReady = false;
+  bool _changingAutoStart = false;
 
   SettingsTabController({
     required SettingsService settingsService,
@@ -103,24 +105,10 @@ class SettingsTabController extends ReduxNotifier<SettingsTabVm> {
       onTapLanguage: (context) async {
         await context.push(() => const LanguagePage());
       },
-      onToggleAutoStart: (context) async {
-        final bool success;
+      onToggleAutoStart: (_) => _setAutoStart(enabled: !state.autoStart, hidden: state.autoStartLaunchHidden),
+      onToggleAutoStartLaunchHidden: (_) async {
         if (state.autoStart) {
-          success = await disableAutoStart();
-        } else {
-          success = await enableAutoStart(startHidden: state.autoStartLaunchHidden);
-        }
-
-        if (success) {
-          redux.dispatch(_SetAutoStartAction(!state.autoStart));
-        }
-      },
-      onToggleAutoStartLaunchHidden: (context) async {
-        if (state.autoStart) {
-          final success = await enableAutoStart(startHidden: !state.autoStartLaunchHidden);
-          if (success) {
-            redux.dispatch(_SetAutoStartLaunchHiddenAction(!state.autoStartLaunchHidden));
-          }
+          await _setAutoStart(enabled: true, hidden: !state.autoStartLaunchHidden);
         }
       },
       onToggleShowInContextMenu: (context) async {
@@ -175,6 +163,21 @@ class SettingsTabController extends ReduxNotifier<SettingsTabVm> {
     );
   }
 
+  Future<void> _setAutoStart({required bool enabled, required bool hidden}) async {
+    if (!_autoStartReady || _changingAutoStart) {
+      return;
+    }
+    _changingAutoStart = true;
+    try {
+      final success = enabled ? await enableAutoStart(startHidden: hidden) : await disableAutoStart();
+      if (success) {
+        redux.dispatch(_SetAutoStartAction(enabled: enabled, hidden: hidden));
+      }
+    } finally {
+      _changingAutoStart = false;
+    }
+  }
+
   @override
   get initialAction => _SettingsTabInitAction();
 
@@ -204,6 +207,11 @@ class _SettingsTabInitAction extends AsyncReduxAction<SettingsTabController, Set
       softwareRendering: softwareRendering,
     );
   }
+
+  @override
+  void after() {
+    notifier._autoStartReady = true;
+  }
 }
 
 class _SettingsTabWatchAction extends WatchAction<SettingsTabController, SettingsTabVm> {
@@ -230,23 +238,13 @@ class SetAdvancedAction extends ReduxAction<SettingsTabController, SettingsTabVm
 
 class _SetAutoStartAction extends ReduxAction<SettingsTabController, SettingsTabVm> {
   final bool enabled;
+  final bool hidden;
 
-  _SetAutoStartAction(this.enabled);
-
-  @override
-  SettingsTabVm reduce() {
-    return state.copyWith(autoStart: enabled);
-  }
-}
-
-class _SetAutoStartLaunchHiddenAction extends ReduxAction<SettingsTabController, SettingsTabVm> {
-  final bool enabled;
-
-  _SetAutoStartLaunchHiddenAction(this.enabled);
+  _SetAutoStartAction({required this.enabled, required this.hidden});
 
   @override
   SettingsTabVm reduce() {
-    return state.copyWith(autoStartLaunchHidden: enabled);
+    return state.copyWith(autoStart: enabled, autoStartLaunchHidden: hidden);
   }
 }
 
