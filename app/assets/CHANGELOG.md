@@ -1,3 +1,11 @@
+## 1.19.2 (2026-12-14)
+
+macOS only update.
+
+- fix(macos): items shared through the share extension sometimes never arrived in the app (@Tienisto)
+- fix(macos): keep files, links and text received while the app is starting (@Tienisto)
+- refactor(macos): remove the app group; the share extension now hands items over through a file (@Tienisto)
+
 ## 1.19.1 (2026-12-11)
 
 - feat: show a banner in the receive tab instead of a popup for what's new after an update (@Tienisto)
