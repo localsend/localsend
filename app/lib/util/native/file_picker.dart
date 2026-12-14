@@ -17,6 +17,7 @@ import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/ui/asset_picker_translated_text_delegate.dart';
+import 'package:localsend_app/util/ui/custom_asset_picker_builder_delegate.dart';
 import 'package:localsend_app/widget/dialogs/loading_dialog.dart';
 import 'package:localsend_app/widget/dialogs/message_input_dialog.dart';
 import 'package:localsend_app/widget/dialogs/no_permission_dialog.dart';
@@ -256,11 +257,37 @@ Future<void> _pickMedia(BuildContext context, Ref ref) async {
 
   if (!context.mounted) return;
 
-  final oldBrightness = Theme.of(context).brightness;
-  final List<AssetEntity>? result = await AssetPicker.pickAssets(
-    context,
-    pickerConfig: const AssetPickerConfig(maxAssets: 999, textDelegate: TranslatedAssetPickerTextDelegate()),
+  const permissionRequestOption = PermissionRequestOption(
+    androidPermission: AndroidPermission(
+      type: RequestType.common,
+      mediaLocation: false,
+    ),
   );
+  final ps = await AssetPicker.permissionCheck(requestOption: permissionRequestOption);
+  if (!context.mounted) return;
+
+  final oldBrightness = Theme.of(context).brightness;
+  final provider = DefaultAssetPickerProvider(
+    maxAssets: 999,
+    requestType: RequestType.common,
+  );
+  final List<AssetEntity>? result;
+  try {
+    result = await AssetPicker.pickAssetsWithDelegate<AssetEntity, AssetPathEntity, DefaultAssetPickerProvider, CustomAssetPickerBuilderDelegate>(
+      context,
+      permissionRequestOption: permissionRequestOption,
+      delegate: CustomAssetPickerBuilderDelegate(
+        provider: provider,
+        initialPermission: ps,
+        textDelegate: const TranslatedAssetPickerTextDelegate(),
+        locale: Localizations.maybeLocaleOf(context),
+      ),
+    );
+  } finally {
+    if (provider.mounted) {
+      provider.dispose();
+    }
+  }
 
   WidgetsBinding.instance.addPostFrameCallback((_) async {
     // restore brightness for Android
