@@ -183,16 +183,18 @@ class SendTab extends StatelessWidget {
                 ),
                 Tooltip(
                   message: t.sendTab.manualSending,
+                  excludeFromSemantics: true,
                   child: CustomIconButton(
                     onPressed: () async => vm.onTapAddress(context),
-                    child: const Icon(Icons.ads_click),
+                    child: Icon(Icons.ads_click, semanticLabel: t.sendTab.manualSending),
                   ),
                 ),
                 Tooltip(
                   message: t.dialogs.favoriteDialog.title,
+                  excludeFromSemantics: true,
                   child: CustomIconButton(
                     onPressed: () async => await vm.onTapFavorite(context),
-                    child: const Icon(Icons.favorite),
+                    child: Icon(Icons.favorite, semanticLabel: t.dialogs.favoriteDialog.title),
                   ),
                 ),
                 _SendModeButton(
@@ -302,12 +304,20 @@ class _CircularPopupButton<T> extends StatelessWidget {
             data: DividerThemeData(
               color: Theme.of(context).brightness == Brightness.light ? Colors.teal.shade100 : Colors.grey.shade700,
             ),
-            child: PopupMenuButton(
-              offset: const Offset(0, 40),
-              onSelected: onSelected,
-              tooltip: tooltip,
-              itemBuilder: itemBuilder,
-              child: child,
+            // The tooltip alone is not announced by VoiceOver on macOS, so the text is the button's label instead.
+            child: TooltipTheme(
+              data: TooltipTheme.of(context).copyWith(excludeFromSemantics: true),
+              child: PopupMenuButton(
+                offset: const Offset(0, 40),
+                onSelected: onSelected,
+                tooltip: tooltip,
+                itemBuilder: itemBuilder,
+                child: Semantics(
+                  button: true,
+                  label: tooltip,
+                  child: child,
+                ),
+              ),
             ),
           ),
         ),
@@ -335,6 +345,7 @@ class _ScanButton extends StatelessWidget {
     if (ips.length <= StartSmartScan.maxInterfaces) {
       return Tooltip(
         message: t.sendTab.scan,
+        excludeFromSemantics: true,
         child: RotatingWidget(
           duration: const Duration(seconds: 2),
           spinning: spinning,
@@ -344,7 +355,7 @@ class _ScanButton extends StatelessWidget {
               context.redux(nearbyDevicesProvider).dispatch(ClearFoundDevicesAction());
               await context.global.dispatchAsync(StartSmartScan());
             },
-            child: Icon(Icons.sync, color: iconColor),
+            child: Icon(Icons.sync, color: iconColor, semanticLabel: t.sendTab.scan),
           ),
         ),
       );
