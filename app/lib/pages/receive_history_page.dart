@@ -126,6 +126,7 @@ class ReceiveHistoryPage extends StatelessWidget {
             ...entries.map((entry) {
               // The same corners as the thumbnail, which the focus highlight and ring hug.
               const borderRadius = BorderRadius.all(Radius.circular(10));
+              final missing = entry.path != null && !entry.path!.startsWith('content://') && !File(entry.path!).existsSync();
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
                 child: InkWell(
@@ -134,7 +135,7 @@ class ReceiveHistoryPage extends StatelessWidget {
                   splashFactory: NoSplash.splashFactory,
                   highlightColor: Colors.transparent,
                   hoverColor: Colors.transparent,
-                  onTap: entry.path != null || entry.isMessage
+                  onTap: entry.isMessage || (entry.path != null && !missing)
                       ? () async {
                           if (entry.isMessage) {
                             final vm = ViewProvider((ref) {
@@ -187,7 +188,7 @@ class ReceiveHistoryPage extends StatelessWidget {
                               const SizedBox(height: 3),
                               Text(
                                 entry.fileName,
-                                style: const TextStyle(fontSize: 16),
+                                style: TextStyle(fontSize: 16, color: missing ? Colors.grey : null),
                                 maxLines: 1,
                                 overflow: TextOverflow.fade,
                                 softWrap: false,
@@ -231,7 +232,7 @@ class ReceiveHistoryPage extends StatelessWidget {
                             }
                           },
                           itemBuilder: (BuildContext context) {
-                            return (entry.path != null ? _optionsAll : _optionsWithoutOpen).map((e) {
+                            return (entry.path != null && !missing ? _optionsAll : _optionsWithoutOpen).map((e) {
                               return PopupMenuItem<_EntryOption>(
                                 value: e,
                                 child: Text(e.label),
