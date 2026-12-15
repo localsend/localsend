@@ -1,13 +1,14 @@
 mod devices;
-mod discovery;
+pub(crate) mod discovery;
 mod headless;
 mod keys;
-mod receive;
+pub(crate) mod receive;
 mod sending;
 mod status;
 mod target;
 mod web_link;
 
+use crate::commands;
 use crate::device_list::DeviceList;
 use crate::picker::Picker;
 use crate::slots::Slots;
@@ -85,6 +86,60 @@ pub enum AppEvent {
 }
 
 pub async fn run(args: Args) -> anyhow::Result<()> {
+    // The non-interactive commands do not build the interactive app: they
+    // load the storage, run their task and exit.
+    match &args.command {
+        Some(Command::Scan { timeout, json, ip }) => {
+            let storage = storage::Repository::load(&args)?;
+            return commands::scan::run(
+                storage,
+                commands::scan::Options {
+                    timeout: *timeout,
+                    json: *json,
+                    address: ip.clone(),
+                },
+            )
+            .await;
+        }
+        Some(Command::Serve {
+            auto_accept,
+            confirm,
+            web,
+        }) => {
+            let storage = storage::Repository::load(&args)?;
+            return commands::serve::run(
+                storage,
+                commands::serve::Options {
+                    pin: args.pin.clone(),
+                    auto_accept: *auto_accept,
+                    confirm: *confirm,
+                    web: *web,
+                },
+            )
+            .await;
+        }
+        Some(Command::Info { json }) => {
+            let storage = storage::Repository::load(&args)?;
+            return commands::info::run(&storage, *json);
+        }
+        // `--show` is the default: without `--set`/`--reset` the command
+        // prints the file and the settings in effect.
+        Some(Command::Config { set, reset, .. }) => {
+            return commands::config::run(
+                &args,
+                commands::config::Options {
+                    set: set.clone(),
+                    reset: *reset,
+                },
+            );
+        }
+        Some(Command::Troubleshoot) => {
+            let storage = storage::Repository::load(&args)?;
+            return commands::troubleshoot::run(&storage).await;
+        }
+        Some(Command::Send { .. }) | None => {}
+    }
+
     let (payload, target) = match &args.command {
         Some(Command::Send { to, text, paths }) => {
             let payload = match text {
@@ -97,6 +152,8 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
             )
         }
         None => (Payload::Files(Vec::new()), None),
+        // Every other command returned above.
+        Some(_) => unreachable!("the non-interactive commands return before this"),
     };
     if let Payload::Files(paths) = &payload {
         for path in paths {
@@ -109,8 +166,10 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     }
     let storage = storage::Repository::load(&args)?;
     match (target, payload) {
-        (Some(target), payload) => headless::run(storage, target, payload).await,
-        (None, Payload::Files(preselected)) => run_interactive(storage, preselected).await,
+        (Some(target), payload) => headless::run(storage, target, payload, args.pin.clone()).await,
+        (None, Payload::Files(preselected)) => {
+            run_interactive(storage, preselected, args.pin.clone()).await
+        }
         // clap only accepts `--text` together with `--to`.
         (None, Payload::Text(_)) => unreachable!("--text requires --to"),
     }
@@ -134,7 +193,10 @@ struct Network {
     discovery_stop_tx: oneshot::Sender<()>,
 }
 
-async fn start_network(identity: &Arc<storage::Identity>) -> anyhow::Result<Network> {
+async fn start_network(
+    identity: &Arc<storage::Identity>,
+    pin: Option<String>,
+) -> anyhow::Result<Network> {
     let (server_tx, server_rx) = mpsc::channel::<ServerEventV2>(16);
     let (server_stop_tx, server_stop_rx) = oneshot::channel::<()>();
     let server = start_with_port(
@@ -143,7 +205,7 @@ async fn start_network(identity: &Arc<storage::Identity>) -> anyhow::Result<Netw
         identity.client_info(),
         None,
         Some(ServerConfigV2 {
-            pin: None,
+            pin,
             verify_checksums: true,
             event_tx: server_tx.clone(),
         }),
@@ -164,7 +226,10 @@ async fn start_network(identity: &Arc<storage::Identity>) -> anyhow::Result<Netw
                 group_v6: Some(DEFAULT_MULTICAST_GROUP_V6),
                 port: DEFAULT_PORT,
                 interface_filter: InterfaceFilter::default(),
-                device: identity.multicast_device(),
+                // HTTPS: the interactive server is encrypted except while a
+                // web link is active, and the announcement cannot follow that
+                // switch (the device it carries is fixed at startup).
+                device: identity.multicast_device(ProtocolType::Https),
                 identity: DeviceIdentity {
                     cert_pem: identity.cert_pem.clone(),
                     private_key_pem: identity.key_pem.clone(),
@@ -300,6 +365,9 @@ struct App {
     /// could not complete.
     exit_error: Option<anyhow::Error>,
 
+    /// PIN of the receiver a transfer is sent to (`--pin`).
+    pin: Option<String>,
+
     events_tx: mpsc::Sender<AppEvent>,
 }
 
@@ -308,6 +376,7 @@ struct App {
 async fn run_interactive(
     storage: storage::Repository,
     preselected: Vec<PathBuf>,
+    pin: Option<String>,
 ) -> anyhow::Result<()> {
     let identity = storage.identity.clone();
     let (events_tx, mut events_rx) = mpsc::channel::<AppEvent>(64);
@@ -320,7 +389,7 @@ async fn run_interactive(
         discovery,
         mut discovery_rx,
         discovery_stop_tx,
-    } = start_network(&identity).await?;
+    } = start_network(&identity, pin.clone()).await?;
     spawn_staged_discovery(
         discovery.clone(),
         events_tx.clone(),
@@ -367,6 +436,7 @@ async fn run_interactive(
         overlay: Overlay::None,
         preselected,
         exit_error: None,
+        pin,
         events_tx: events_tx.clone(),
     };
 

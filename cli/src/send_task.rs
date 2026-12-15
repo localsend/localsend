@@ -64,8 +64,19 @@ pub async fn run_send(
     progress: Arc<AtomicU64>,
     cancel: SendCancel,
     events: mpsc::Sender<AppEvent>,
+    pin: Option<String>,
 ) {
-    let success = send_inner(identity, device, files, sources, progress, cancel, &events).await;
+    let success = send_inner(
+        identity,
+        device,
+        files,
+        sources,
+        progress,
+        cancel,
+        &events,
+        pin.as_deref(),
+    )
+    .await;
     let _ = events.send(AppEvent::SendEnded { success }).await;
 }
 
@@ -77,6 +88,7 @@ async fn send_inner(
     progress: Arc<AtomicU64>,
     cancel: SendCancel,
     events: &mpsc::Sender<AppEvent>,
+    pin: Option<&str>,
 ) -> bool {
     let alias = sanitize::single_line(&device.device.alias);
     let log = |text: String| {
@@ -132,7 +144,7 @@ async fn send_inner(
             http.port,
             None,
             payload,
-            None,
+            pin,
             cancel.token.clone(),
         )
         .await;
@@ -157,7 +169,10 @@ async fn send_inner(
         }
         Err(ClientError::StatusCode(err)) => {
             let reason = match err.status {
-                401 => "PIN required (not supported by the CLI)".to_string(),
+                401 => match pin {
+                    Some(_) => "PIN rejected".to_string(),
+                    None => "PIN required (use --pin)".to_string(),
+                },
                 403 => "Declined".to_string(),
                 409 => "Blocked by another session".to_string(),
                 429 => "Too many requests".to_string(),
@@ -172,7 +187,10 @@ async fn send_inner(
             return false;
         }
         Err(err) => {
-            log(format!("{alias}: {err}")).await;
+            // A transport error can quote the dialed URL, and the URL carries
+            // the PIN: it must not reach the log or the discovery channel.
+            let text = sanitize::single_line(&sanitize::redact_pin(&err.to_string()));
+            log(format!("{alias}: {text}")).await;
             return false;
         }
     };
@@ -328,7 +346,9 @@ fn channel_outcome<T>(result: &Result<T, ClientError>) -> Option<Result<(), Stri
     match result {
         // The request got no response: the connection could not be
         // established (refused, timed out, failed TLS handshake) or broke.
-        Err(err) if err.is_unreachable() => Some(Err(ErrorChain(err).to_string())),
+        Err(err) if err.is_unreachable() => Some(Err(sanitize::single_line(
+            &sanitize::redact_pin(&ErrorChain(err).to_string()),
+        ))),
 
         // Any other transport error means the response arrived, only its
         // body could not be read or parsed.
