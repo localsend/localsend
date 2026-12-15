@@ -228,33 +228,15 @@ class SettingsTab extends StatelessWidget {
                 if (checkPlatformWithFileSystem())
                   _SettingsEntry(
                     label: t.settingsTab.receive.destination,
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        backgroundColor: Theme.of(context).inputDecorationTheme.fillColor,
-                        shape: RoundedRectangleBorder(borderRadius: Theme.of(context).inputDecorationTheme.borderRadius),
-                        foregroundColor: Theme.of(context).colorScheme.onSurface,
-                      ),
-                      onPressed: () async {
-                        if (vm.settings.destination != null) {
-                          await ref.notifier(settingsProvider).setDestination(null);
-                          if (defaultTargetPlatform == TargetPlatform.macOS) {
-                            await removeExistingDestinationAccess();
-                          }
-                          return;
-                        }
-
-                        final directory = await pickDirectoryPath();
-                        if (directory != null) {
-                          if (defaultTargetPlatform == TargetPlatform.macOS) {
-                            await persistDestinationFolderAccess(directory);
-                          }
-                          await ref.notifier(settingsProvider).setDestination(directory);
-                        }
+                    child: DestinationFolderSelector(
+                      destination: vm.settings.destination,
+                      defaultLabel: t.settingsTab.receive.downloads,
+                      onPickDirectory: pickDirectoryPath,
+                      onDestinationChanged: (directory) async {
+                        await ref.notifier(settingsProvider).setDestination(directory);
                       },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Text(vm.settings.destination ?? t.settingsTab.receive.downloads, style: Theme.of(context).textTheme.titleMedium),
-                      ),
+                      onPersistAccess: defaultTargetPlatform == TargetPlatform.macOS ? persistDestinationFolderAccess : null,
+                      onRemoveAccess: defaultTargetPlatform == TargetPlatform.macOS ? removeExistingDestinationAccess : null,
                     ),
                   ),
                 if (checkPlatformWithGallery())
@@ -830,5 +812,73 @@ extension on ColorMode {
       ColorMode.yaru => 'Yaru',
       ColorMode.custom => t.settingsTab.general.colorOptions.custom,
     };
+  }
+}
+
+@visibleForTesting
+class DestinationFolderSelector extends StatelessWidget {
+  final String? destination;
+  final String defaultLabel;
+  final Future<String?> Function() onPickDirectory;
+  final Future<void> Function(String? destination) onDestinationChanged;
+  final Future<void> Function(String path)? onPersistAccess;
+  final Future<void> Function()? onRemoveAccess;
+
+  const DestinationFolderSelector({
+    required this.destination,
+    required this.defaultLabel,
+    required this.onPickDirectory,
+    required this.onDestinationChanged,
+    this.onPersistAccess,
+    this.onRemoveAccess,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: TextButton(
+            style: TextButton.styleFrom(
+              backgroundColor: Theme.of(context).inputDecorationTheme.fillColor,
+              shape: RoundedRectangleBorder(borderRadius: Theme.of(context).inputDecorationTheme.borderRadius),
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+            ),
+            onPressed: () async {
+              final directory = await onPickDirectory();
+              if (directory != null) {
+                if (onPersistAccess != null) {
+                  await onPersistAccess!(directory);
+                }
+                await onDestinationChanged(directory);
+              }
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Text(
+                destination ?? defaultLabel,
+                style: Theme.of(context).textTheme.titleMedium,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ),
+        if (destination != null)
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.only(left: 4),
+            constraints: const BoxConstraints(),
+            tooltip: defaultLabel,
+            onPressed: () async {
+              await onDestinationChanged(null);
+              if (onRemoveAccess != null) {
+                await onRemoveAccess!();
+              }
+            },
+            icon: const Icon(Icons.close, size: 18),
+          ),
+      ],
+    );
   }
 }
