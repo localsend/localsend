@@ -28,6 +28,7 @@ impl App {
                 log_unreachable(&mut self.ui, &mut self.unreachable, device, error);
                 return;
             }
+            DiscoveryEvent::Removed { .. } => return,
             DiscoveryEvent::MulticastFailed => {
                 self.ui.log(
                     Category::Discovery,

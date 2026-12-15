@@ -118,6 +118,8 @@ pub struct RsStoredDevice {
 
 /// An event emitted on [RsDiscovery::listen].
 pub enum RsDiscoveryEvent {
+    /// The transport withdrew the last known channel.
+    Removed(String),
     /// The state of a confirmed device changed: it was discovered or
     /// confirmed again (answered announcements, scan results and devices fed
     /// in via [RsDiscovery::observe_inbound]), or a request to it failed.
@@ -360,6 +362,13 @@ impl RsDiscovery {
                         }
                     })
                 }
+                Some(DiscoveryEvent::Removed { fingerprint }) => {
+                    if let Some(stored) = handle.device_by_fingerprint(&fingerprint) {
+                        Some(RsDiscoveryEvent::Device(rs_stored_device(stored)))
+                    } else {
+                        Some(RsDiscoveryEvent::Removed(fingerprint))
+                    }
+                }
                 Some(DiscoveryEvent::MulticastFailed) => {
                     tracing::error!("Multicast sockets failed, ending the discovery event stream");
                     break;
@@ -452,6 +461,33 @@ impl RsDiscovery {
             )
             .await?;
         Ok(())
+    }
+
+    /// Registers with an endpoint provided by an OS transport.
+    pub async fn discover_endpoint(&self, channel: RsDeviceChannel) -> anyhow::Result<()> {
+        // The OS may still be establishing the peer-to-peer link.
+        self.instance
+            .handle
+            .discover_with_timeout(
+                &channel.host,
+                channel.port,
+                channel.protocol,
+                Duration::from_secs(8),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Withdraws an endpoint when its OS transport disconnects.
+    pub async fn forget_endpoint(&self, channel: RsDeviceChannel) {
+        tokio::select! {
+            _ = self.instance.handle.forget_channel(HttpChannel {
+                host: channel.host,
+                port: channel.port,
+                protocol: channel.protocol,
+            }) => {}
+            _ = self.instance.cancel.cancelled() => {}
+        }
     }
 
     /// Scans the `/24` subnet of the local interface address [interface_ip]

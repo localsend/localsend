@@ -37,6 +37,7 @@ private const val API_LEVEL_ANDROID_17 = 37
 
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
+    private var wifiAware: WifiAwareController? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
 
     /// share_handler drops share intents arriving via onNewIntent while the Dart side
@@ -78,6 +79,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            wifiAware = WifiAwareController(this, flutterEngine.dartExecutor.binaryMessenger)
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             CHANNEL
@@ -145,6 +149,12 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        wifiAware?.dispose()
+        wifiAware = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     /// Android 17+ gates local network access behind a runtime permission; older versions grant it implicitly.
     private fun hasLocalNetworkPermission(): Boolean {
         if (Build.VERSION.SDK_INT < API_LEVEL_ANDROID_17) {
@@ -155,6 +165,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == WifiAwareController.PERMISSION_REQUEST) {
+            wifiAware?.onPermissionResult(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+        }
         if (requestCode == REQUEST_CODE_LOCAL_NETWORK) {
             pendingPermissionResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
             pendingPermissionResult = null

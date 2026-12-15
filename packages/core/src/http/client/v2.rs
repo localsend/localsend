@@ -311,7 +311,10 @@ impl LsHttpClientV2 {
         }
         .to_string();
 
-        self.client.post(&url).send().await?;
+        let response = self.client.post(&url).send().await?;
+        if response.status().is_client_error() || response.status().is_server_error() {
+            return response.into_error().await;
+        }
 
         Ok(())
     }

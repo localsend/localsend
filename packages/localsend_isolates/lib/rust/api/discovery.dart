@@ -81,6 +81,9 @@ abstract class RsDiscovery implements RustOpaqueInterface {
   /// the store's log limit. Empty when the fingerprint is unknown.
   Future<List<RsDeviceLog>> deviceLogs({required String fingerprint});
 
+  /// Registers with an endpoint provided by an OS transport.
+  Future<void> discoverEndpoint({required RsDeviceChannel channel});
+
   /// Discovers devices in stages, cheapest first: announces this device to
   /// the network and probes [channels] (e.g. the favorites), then falls
   /// back to scanning the `/24` subnets of the local interface addresses
@@ -98,6 +101,9 @@ abstract class RsDiscovery implements RustOpaqueInterface {
     required ProtocolType protocol,
     required BigInt graceMs,
   });
+
+  /// Withdraws an endpoint when its OS transport disconnects.
+  Future<void> forgetEndpoint({required RsDeviceChannel channel});
 
   /// Emits a [RsDiscoveryEvent] for every observation of a device until
   /// the discovery is stopped. Can only be listened to once.
@@ -306,6 +312,11 @@ class RsDiscoveredDevice {
 @freezed
 sealed class RsDiscoveryEvent with _$RsDiscoveryEvent {
   const RsDiscoveryEvent._();
+
+  /// The transport withdrew the last known channel.
+  const factory RsDiscoveryEvent.removed(
+    String field0,
+  ) = RsDiscoveryEvent_Removed;
 
   /// The state of a confirmed device changed: it was discovered or
   /// confirmed again (answered announcements, scan results and devices fed
