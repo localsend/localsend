@@ -504,8 +504,10 @@ impl App {
     }
 
     fn handle_paste(&mut self, text: String) {
-        if let Overlay::Composer(composer) = &mut self.overlay {
-            composer.handle_paste(&text);
+        match &mut self.overlay {
+            Overlay::Composer(composer) => composer.handle_paste(&text),
+            Overlay::Picker(picker) => picker.handle_paste(&text),
+            Overlay::DeviceList(_) | Overlay::None => {}
         }
     }
 

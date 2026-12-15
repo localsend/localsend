@@ -192,6 +192,13 @@ impl Picker {
         PickerOutcome::Open
     }
 
+    pub fn handle_paste(&mut self, text: &str) {
+        if push_pasted(&mut self.query, text) {
+            self.refresh_matches();
+            self.draw();
+        }
+    }
+
     /// The highlighted entry, or `None` while nothing matches the query.
     fn current(&self) -> Option<&File> {
         self.cursor().map(|_| self.explorer.current())
@@ -428,6 +435,12 @@ fn truncate(name: &str, width: usize) -> (String, usize) {
     (truncated, truncated_width + 1)
 }
 
+fn push_pasted(query: &mut String, text: &str) -> bool {
+    let before = query.len();
+    query.extend(text.chars().filter(|c| !c.is_control()));
+    query.len() != before
+}
+
 /// Case-insensitive subsequence match, so `myrep` finds `My Report.pdf`
 /// even though Space cannot be typed into the query.
 fn matches_query(query: &str, name: &str) -> bool {
@@ -437,4 +450,24 @@ fn matches_query(query: &str, name: &str) -> bool {
         .to_lowercase()
         .chars()
         .all(|needle| name.any(|c| c == needle))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paste_appends_text_without_control_characters() {
+        let mut query = String::from("my");
+        assert!(push_pasted(&mut query, " report\r\n"));
+        assert_eq!(query, "my report");
+        assert!(matches_query(&query, "My Report.pdf"));
+    }
+
+    #[test]
+    fn paste_of_only_control_characters_leaves_query_unchanged() {
+        let mut query = String::from("a");
+        assert!(!push_pasted(&mut query, "\n\t"));
+        assert_eq!(query, "a");
+    }
 }
