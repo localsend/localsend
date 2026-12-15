@@ -359,9 +359,9 @@ class HttpServerListenerFailedEvent extends HttpServerEvent {
 class _ReceiveSession {
   final HttpServerReceiveConfig config;
 
-  /// Directories already created inside the destination, shared across all
-  /// files of the session.
-  final Set<String> createdDirectories = {};
+  /// Directories and resolved incoming root folders shared across all files
+  /// of the session so a folder collision is resolved consistently.
+  final ReceiveDirectoryState directoryState;
 
   /// One queue per file ID, so that uploads of the same file do not overlap.
   ///
@@ -375,7 +375,7 @@ class _ReceiveSession {
   /// of being saved next to it under a numbered name.
   final Map<String, FileSaveTarget> targets = {};
 
-  _ReceiveSession(this.config);
+  _ReceiveSession(this.config) : directoryState = ReceiveDirectoryState(sessionFileNames: config.fileNameMap.values);
 }
 
 /// Holds the active receive session, set when a prepare-upload request is accepted.
@@ -664,7 +664,8 @@ Future<void> _handleFileUpload({
             cacheDirectory: config.cacheDirectory,
             fileName: desiredName,
             saveToGallery: shouldSaveToGallery,
-            createdDirectories: session.createdDirectories,
+            createdDirectories: session.directoryState.createdDirectories,
+            directoryState: session.directoryState,
             androidSdkInt: config.androidSdkInt,
           );
     session.targets[fileId] = target;
@@ -720,7 +721,8 @@ Future<void> _handleFileUpload({
         destinationDirectory: config.destinationDirectory,
         fileName: desiredName,
         isImage: isImage,
-        createdDirectories: session.createdDirectories,
+        createdDirectories: session.directoryState.createdDirectories,
+        directoryState: session.directoryState,
       );
     } else {
       filePath = target.displayPath;

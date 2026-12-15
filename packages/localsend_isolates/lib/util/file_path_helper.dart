@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:localsend_isolates/model/file_type.dart';
+
+const _maxPathComponentBytes = 255;
 
 /// Matches myFile (123) -> "myFile", " (123)"
 final _fileNumberRegex = RegExp(r'^(.*)(?:(\s\(\d+\)))$');
@@ -49,6 +53,45 @@ extension FilePathStringExt on String {
     } else {
       return '$fileName ($count)'.withExtension(extension);
     }
+  }
+
+  /// Appends or increments a collision counter (` (count)`) for a directory name
+  /// without treating dots as a file extension boundary, preserving the 255-byte
+  /// UTF-8 component limit without splitting multi-byte characters.
+  String withFolderCount(int count) {
+    final match = _fileNumberRegex.firstMatch(this);
+    final baseName = match != null ? match.group(1)! : this;
+    final suffix = ' ($count)';
+    final suffixBytes = utf8.encode(suffix).length;
+    final truncatedBase = _truncateUtf8Bytes(baseName, _maxPathComponentBytes - suffixBytes);
+    return '$truncatedBase$suffix';
+  }
+
+  static String _truncateUtf8Bytes(String input, int maxBytes) {
+    if (maxBytes <= 0) {
+      return '';
+    }
+    if (utf8.encode(input).length <= maxBytes) {
+      return input;
+    }
+
+    final buffer = StringBuffer();
+    var byteCount = 0;
+    for (final rune in input.runes) {
+      final runeBytes = rune <= 0x7F
+          ? 1
+          : rune <= 0x7FF
+          ? 2
+          : rune <= 0xFFFF
+          ? 3
+          : 4;
+      if (byteCount + runeBytes > maxBytes) {
+        break;
+      }
+      buffer.writeCharCode(rune);
+      byteCount += runeBytes;
+    }
+    return buffer.toString();
   }
 
   String parentPath() {
