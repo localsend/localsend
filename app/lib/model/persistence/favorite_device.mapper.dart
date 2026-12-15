@@ -42,6 +42,13 @@ class FavoriteDeviceMapper extends ClassMapperBase<FavoriteDevice> {
     opt: true,
     def: false,
   );
+  static bool _$customIp(FavoriteDevice v) => v.customIp;
+  static const Field<FavoriteDevice, bool> _f$customIp = Field(
+    'customIp',
+    _$customIp,
+    opt: true,
+    def: false,
+  );
 
   @override
   final MappableFields<FavoriteDevice> fields = const {
@@ -51,6 +58,7 @@ class FavoriteDeviceMapper extends ClassMapperBase<FavoriteDevice> {
     #port: _f$port,
     #alias: _f$alias,
     #customAlias: _f$customAlias,
+    #customIp: _f$customIp,
   };
 
   static FavoriteDevice _instantiate(DecodingData data) {
@@ -61,6 +69,7 @@ class FavoriteDeviceMapper extends ClassMapperBase<FavoriteDevice> {
       port: data.dec(_f$port),
       alias: data.dec(_f$alias),
       customAlias: data.dec(_f$customAlias),
+      customIp: data.dec(_f$customIp),
     );
   }
 
@@ -133,6 +142,7 @@ abstract class FavoriteDeviceCopyWith<$R, $In extends FavoriteDevice, $Out>
     int? port,
     String? alias,
     bool? customAlias,
+    bool? customIp,
   });
   FavoriteDeviceCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -155,6 +165,7 @@ class _FavoriteDeviceCopyWithImpl<$R, $Out>
     int? port,
     String? alias,
     bool? customAlias,
+    bool? customIp,
   }) => $apply(
     FieldCopyWithData({
       if (id != null) #id: id,
@@ -163,6 +174,7 @@ class _FavoriteDeviceCopyWithImpl<$R, $Out>
       if (port != null) #port: port,
       if (alias != null) #alias: alias,
       if (customAlias != null) #customAlias: customAlias,
+      if (customIp != null) #customIp: customIp,
     }),
   );
   @override
@@ -173,6 +185,7 @@ class _FavoriteDeviceCopyWithImpl<$R, $Out>
     port: data.get(#port, or: $value.port),
     alias: data.get(#alias, or: $value.alias),
     customAlias: data.get(#customAlias, or: $value.customAlias),
+    customIp: data.get(#customIp, or: $value.customIp),
   );
 
   @override

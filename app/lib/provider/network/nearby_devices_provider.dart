@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
 import 'package:localsend_app/model/state/nearby_devices_state.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
+import 'package:localsend_app/provider/hidden_devices_provider.dart';
 import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -19,6 +20,7 @@ final nearbyDevicesProvider = ReduxProvider<NearbyDevicesService, NearbyDevicesS
   return NearbyDevicesService(
     isolateController: ref.notifier(parentIsolateProvider),
     favoriteService: ref.notifier(favoritesProvider),
+    hiddenDevicesService: ref.notifier(hiddenDevicesProvider),
     discoveryLogs: ref.notifier(discoveryLoggerProvider),
   );
 });
@@ -26,15 +28,18 @@ final nearbyDevicesProvider = ReduxProvider<NearbyDevicesService, NearbyDevicesS
 class NearbyDevicesService extends ReduxNotifier<NearbyDevicesState> {
   final IsolateController _isolateController;
   final FavoritesService _favoriteService;
+  final HiddenDevicesService _hiddenDevicesService;
   final DiscoveryLogger _discoveryLogger;
 
   NearbyDevicesService({
     required IsolateController isolateController,
     required FavoritesService favoriteService,
+    required HiddenDevicesService hiddenDevicesService,
     required DiscoveryLogger discoveryLogs,
   }) : _discoveryLogger = discoveryLogs,
        _isolateController = isolateController,
-       _favoriteService = favoriteService;
+       _favoriteService = favoriteService,
+       _hiddenDevicesService = hiddenDevicesService;
 
   @override
   NearbyDevicesState init() => const NearbyDevicesState(
@@ -81,6 +86,25 @@ class ClearFoundDevicesAction extends ReduxAction<NearbyDevicesService, NearbyDe
   }
 }
 
+/// Removes a single device from the in-memory nearby list without touching
+/// favorites. Used right after [HideDeviceAction] so the tile disappears
+/// immediately instead of waiting for the next discovery cycle.
+class RemoveFoundDeviceAction extends ReduxAction<NearbyDevicesService, NearbyDevicesState> {
+  final String fingerprint;
+
+  RemoveFoundDeviceAction(this.fingerprint);
+
+  @override
+  NearbyDevicesState reduce() {
+    if (!state.devices.containsKey(fingerprint)) {
+      return state;
+    }
+    return state.copyWith(
+      devices: {...state.devices}..remove(fingerprint),
+    );
+  }
+}
+
 /// Registers a device in the state.
 /// It will override any existing device with the same fingerprint: the
 /// incoming device is the merged store state, so it already carries every
@@ -97,12 +121,28 @@ class RegisterDeviceAction extends AsyncReduxAction<NearbyDevicesService, Nearby
   Future<NearbyDevicesState> reduce() async {
     assert(device.ip?.isNotEmpty ?? false, 'IP must not be empty');
 
+    if (notifier._hiddenDevicesService.state.contains(device.fingerprint)) {
+      // The user hid this device from the nearby list; keep ignoring it.
+      return state;
+    }
+
     final favoriteDevice = notifier._favoriteService.state.firstWhereOrNull((e) => e.fingerprint == device.fingerprint);
-    if (favoriteDevice != null && !favoriteDevice.customAlias) {
-      // Update existing favorite with new alias
-      await external(notifier._favoriteService).dispatchAsync(UpdateFavoriteAction(favoriteDevice.copyWith(alias: device.alias)));
-    } else {
-      await Future.microtask(() {});
+    if (favoriteDevice != null) {
+      // Keep the favorite in sync with what discovery just confirmed:
+      // - alias, unless the user renamed it (customAlias)
+      // - ip/port, unless the user pinned an address manually (customIp).
+      // Refreshing the address fixes a favorite that keeps pointing at a peer's
+      // old IP after a DHCP reassignment or on a multi-homed machine.
+      FavoriteDevice? updated;
+      if (!favoriteDevice.customAlias && favoriteDevice.alias != device.alias) {
+        updated = favoriteDevice.copyWith(alias: device.alias);
+      }
+      if (!favoriteDevice.customIp && (favoriteDevice.ip != device.ip || favoriteDevice.port != device.port)) {
+        updated = (updated ?? favoriteDevice).copyWith(ip: device.ip, port: device.port);
+      }
+      if (updated != null) {
+        await external(notifier._favoriteService).dispatchAsync(UpdateFavoriteAction(updated));
+      }
     }
     return state.copyWith(
       devices: {...state.devices}..update(device.fingerprint, (_) => device, ifAbsent: () => device),

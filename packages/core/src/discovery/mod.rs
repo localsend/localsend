@@ -710,9 +710,25 @@ async fn dial(
 
     match result {
         Ok(response) => {
-            // The pinned certificate identifies the peer, so the fingerprint
-            // is the claimed one, not the one from the response body.
-            let device = confirmed_device(response.body, host, port, protocol, device.fingerprint);
+            // Derive the identity from the answer itself, exactly like `probe`:
+            // the certificate fingerprint in HTTPS mode, the claimed one only
+            // without encryption. The store normalizes it, so the key is
+            // identical no matter which path observed the device.
+            let fingerprint = match protocol {
+                ProtocolType::Https => match response.cert_fingerprint.clone() {
+                    Some(fingerprint) => fingerprint,
+                    None => {
+                        state.observed(
+                            device,
+                            Observation::Failed("HTTPS response carried no peer certificate".to_string()),
+                            announcement,
+                        );
+                        return;
+                    }
+                },
+                ProtocolType::Http => response.body.fingerprint.clone(),
+            };
+            let device = confirmed_device(response.body, host, port, protocol, fingerprint);
             state.observed(device, Observation::Reached, announcement);
         }
         Err(err) => {

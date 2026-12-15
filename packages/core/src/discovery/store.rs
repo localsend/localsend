@@ -13,6 +13,16 @@ use std::time::SystemTime;
 /// dropped beyond this.
 const MAX_LOGS: usize = 100;
 
+/// Canonical form of a fingerprint used as the deduplication key: trimmed of
+/// surrounding whitespace and uppercased. The same certificate always hashes
+/// to the same value, but a peer may report it in slightly different shapes
+/// (e.g. an announcement vs. a register body, or differing case/whitespace).
+/// Normalizing at the store boundary keeps one physical device from splitting
+/// into two entries and lookups from missing it because of a stray difference.
+fn normalize_fingerprint(fingerprint: &str) -> String {
+    fingerprint.trim().to_uppercase()
+}
+
 /// A device discovered on the network, as it was observed on one of its
 /// channels.
 #[derive(Clone, Debug)]
@@ -477,6 +487,8 @@ impl DeviceStore {
         announcement: Option<Announcement>,
         timestamp: SystemTime,
     ) -> (Option<DiscoveryEvent>, StatefulDevice) {
+        let mut device = device;
+        device.fingerprint = normalize_fingerprint(&device.fingerprint);
         let mut devices = self.devices.lock().unwrap();
         let index = match devices
             .iter()
@@ -528,6 +540,7 @@ impl DeviceStore {
         result: Result<(), String>,
         timestamp: SystemTime,
     ) -> Option<Option<DiscoveryEvent>> {
+        let fingerprint = normalize_fingerprint(fingerprint);
         let mut devices = self.devices.lock().unwrap();
         let known = devices
             .iter_mut()
@@ -560,6 +573,7 @@ impl DeviceStore {
 
     /// The confirmed device with the given fingerprint.
     pub(super) fn by_fingerprint(&self, fingerprint: &str) -> Option<StatefulDevice> {
+        let fingerprint = normalize_fingerprint(fingerprint);
         self.devices
             .lock()
             .unwrap()
@@ -671,6 +685,26 @@ mod tests {
         assert!(matches!(event, DiscoveryEvent::Updated { .. }));
         let event = reached_by(&store, device("a", "10.0.0.10"));
         assert!(matches!(event, DiscoveryEvent::Updated { .. }));
+    }
+
+    #[test]
+    fn test_fingerprint_is_normalized_before_deduplication() {
+        let store = DeviceStore::new();
+
+        // The same physical device confirmed on two channels, its fingerprint
+        // reported in different shapes (whitespace + case): it must stay one
+        // entry, and lookups must find it regardless of the input shape.
+        reach(&store, device("  ab:cd ", "192.168.0.10"));
+        reach(&store, device("AB:CD", "192.168.0.11"));
+
+        assert_eq!(store.devices().len(), 1);
+
+        let known = store.by_fingerprint("ab:cd").expect("lookup must be normalized too");
+        assert_eq!(known.device.fingerprint, "AB:CD");
+
+        let mut hosts = ranked_hosts(&known);
+        hosts.sort();
+        assert_eq!(hosts, ["192.168.0.10", "192.168.0.11"]);
     }
 
     #[test]
@@ -1180,7 +1214,8 @@ mod tests {
             .into_iter()
             .map(|known| known.device.fingerprint)
             .collect();
-        assert_eq!(fingerprints, ["a", "b"]);
+        // fingerprints are normalized to uppercase on ingest
+        assert_eq!(fingerprints, ["A", "B"]);
 
         assert_eq!(
             store

@@ -258,6 +258,13 @@ class Translations$sendTab$en {
 
   /// en: 'Place items to share.'
   String get placeItems => 'Place items to share.';
+
+  /// en: 'Hide "{name}" from the nearby list? It stays hidden until you restore hidden devices on the troubleshooting page.'
+  String hideDeviceConfirm({required Object name}) =>
+      'Hide "${name}" from the nearby list? It stays hidden until you restore hidden devices on the troubleshooting page.';
+
+  /// en: 'Hidden devices will reappear on the next scan.'
+  String get hiddenDevicesRestored => 'Hidden devices will reappear on the next scan.';
 }
 
 // Path: settingsTab
@@ -304,6 +311,9 @@ class Translations$troubleshootPage$en {
   late final Translations$troubleshootPage$firewall$en firewall = Translations$troubleshootPage$firewall$en.internal(_root);
   late final Translations$troubleshootPage$noDiscovery$en noDiscovery = Translations$troubleshootPage$noDiscovery$en.internal(_root);
   late final Translations$troubleshootPage$noConnection$en noConnection = Translations$troubleshootPage$noConnection$en.internal(_root);
+
+  /// en: 'Restore hidden devices'
+  String get restoreHiddenDevices => 'Restore hidden devices';
 }
 
 // Path: networkInterfacesPage

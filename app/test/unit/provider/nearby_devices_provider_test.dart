@@ -1,3 +1,4 @@
+import 'package:localsend_app/provider/hidden_devices_provider.dart';
 import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
@@ -72,6 +73,19 @@ void main() {
     await ref.redux(nearbyDevicesProvider).dispatchAsync(StartDiscoveryListener());
 
     expect(ref.read(nearbyDevicesProvider).devices, {'111': device});
+  });
+
+  test('Should not register a hidden device', () async {
+    final device = _createDevice(fingerprint: '111');
+    final ref = createContainer([DiscoveryDeviceEvent(device: device)]);
+
+    // The user dismissed the device before it is rediscovered.
+    await ref.redux(hiddenDevicesProvider).dispatchAsync(HideDeviceAction('111'));
+
+    await ref.redux(nearbyDevicesProvider).dispatchAsync(StartDiscoveryListener());
+
+    expect(ref.read(nearbyDevicesProvider).devices, isEmpty);
+    expect(ref.read(hiddenDevicesProvider), {'111'});
   });
 }
 
