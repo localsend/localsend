@@ -272,6 +272,14 @@ class SettingsTab extends StatelessWidget {
                     await ref.notifier(settingsProvider).setAutoFinish(b);
                   },
                 ),
+                if (checkPlatform([TargetPlatform.macOS]))
+                  _BooleanEntry(
+                    label: t.settingsTab.receive.autoCopyImage,
+                    value: vm.settings.autoCopyImage,
+                    onChanged: (b) async {
+                      await ref.notifier(settingsProvider).setAutoCopyImage(b);
+                    },
+                  ),
                 _BooleanEntry(
                   label: t.settingsTab.receive.saveToHistory,
                   value: vm.settings.saveToHistory,
