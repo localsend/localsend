@@ -171,24 +171,20 @@ class IsolateDiscoveryAnnouncementAction extends ReduxAction<IsolateController, 
 }
 
 /// Restarts the discovery, e.g. after the port or the network settings changed.
-class IsolateDiscoveryRestartAction extends ReduxAction<IsolateController, ParentIsolateState> {
+class IsolateDiscoveryRestartAction extends ReduxActionWithResult<IsolateController, ParentIsolateState, Stream<void>> {
   @override
-  ParentIsolateState reduce() {
+  (ParentIsolateState, Stream<void>) reduce() {
     final connection = state.discovery;
     if (connection == null) {
       throw StateError('discovery is not initialized');
     }
 
-    connection.sendToIsolate(
-      SendToIsolateData(
-        syncState: null,
-        data: IsolateTask(
-          data: DiscoveryRestartTask(),
-        ),
+    return (
+      state,
+      connection.sendWrappedTaskAndListenStream(
+        task: DiscoveryRestartTask(),
       ),
     );
-
-    return state;
   }
 }
 

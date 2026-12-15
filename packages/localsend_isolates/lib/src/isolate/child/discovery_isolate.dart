@@ -1,6 +1,11 @@
+import 'dart:async';
+
+import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/discovery_event.dart';
 import 'package:localsend_isolates/src/isolate/child/main.dart';
+import 'package:localsend_isolates/src/isolate/child/sync_provider.dart';
 import 'package:localsend_isolates/src/isolate/dto/send_to_isolate_data.dart';
 import 'package:localsend_isolates/src/task/discovery/discovery.dart';
 import 'package:typed_isolates/typed_isolates.dart';
@@ -117,6 +122,15 @@ class DiscoveryDeviceLogsTask implements DiscoveryTask {
   });
 }
 
+@visibleForTesting
+bool hasDiscoveryNetworkConfigChanged(SyncState prev, SyncState next) {
+  const listEq = ListEquality<String>();
+  return !listEq.equals(prev.networkWhitelist, next.networkWhitelist) ||
+      !listEq.equals(prev.networkBlacklist, next.networkBlacklist) ||
+      prev.multicastGroup != next.multicastGroup ||
+      prev.port != next.port;
+}
+
 Future<void> setupDiscoveryIsolate(
   Stream<SendToIsolateData<IsolateTask<DiscoveryTask>>> receiveFromMain,
   void Function(IsolateTaskStreamResult<DiscoveryResult>) sendToMain,
@@ -127,6 +141,13 @@ Future<void> setupDiscoveryIsolate(
     receiveFromMain: receiveFromMain,
     sendToMain: sendToMain,
     initialData: initialData,
+    init: (ref) async {
+      ref.stream(syncProvider).listen((event) {
+        if (hasDiscoveryNetworkConfigChanged(event.prev, event.next)) {
+          unawaited(ref.read(discoveryProvider).restartListener());
+        }
+      });
+    },
     handler: (ref, task) async {
       switch (task.data) {
         case DiscoveryListenTask():
@@ -143,7 +164,7 @@ Future<void> setupDiscoveryIsolate(
           await ref.read(discoveryProvider).sendAnnouncement();
           break;
         case DiscoveryRestartTask():
-          ref.read(discoveryProvider).restartListener();
+          await ref.read(discoveryProvider).restartListener();
           break;
         case DiscoverySubnetScanTask data:
           await ref
