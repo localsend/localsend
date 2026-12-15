@@ -54,7 +54,13 @@ static const guint kRenderCheckSeconds = 3;
 
 // Returns the directory next to the executable in portable mode (settings.json
 // next to the executable, see shared_preferences_portable.dart), otherwise the
-// app's data directory (~/.local/share/org.localsend.localsend_app).
+// app's data directory.
+//
+// The data directory has to be the one path_provider_linux picks on the Dart
+// side: ~/.local/share/org.localsend.localsend_app if it exists, else the
+// legacy directory named after the executable (~/.local/share/localsend_app) if
+// that exists, else the former. Creating the former while the legacy directory
+// is in use would make the app lose its settings (issue #3793).
 static gchar* get_state_dir() {
   g_autofree gchar* exe = g_file_read_link("/proc/self/exe", nullptr);
   if (exe != nullptr) {
@@ -66,7 +72,22 @@ static gchar* get_state_dir() {
     }
     g_free(exe_dir);
   }
-  return g_build_filename(g_get_user_data_dir(), APPLICATION_ID, nullptr);
+
+  g_autofree gchar* data_dir =
+      g_build_filename(g_get_user_data_dir(), APPLICATION_ID, nullptr);
+  if (exe != nullptr && !g_file_test(data_dir, G_FILE_TEST_IS_DIR)) {
+    g_autofree gchar* exe_name = g_path_get_basename(exe);
+    char* extension = strrchr(exe_name, '.');
+    if (extension != nullptr && extension != exe_name) {
+      *extension = '\0';
+    }
+    g_autofree gchar* legacy_dir =
+        g_build_filename(g_get_user_data_dir(), exe_name, nullptr);
+    if (g_file_test(legacy_dir, G_FILE_TEST_IS_DIR)) {
+      return g_steal_pointer(&legacy_dir);
+    }
+  }
+  return g_steal_pointer(&data_dir);
 }
 
 static bool state_file_exists(MyApplication* self, const char* name) {
