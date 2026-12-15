@@ -411,8 +411,10 @@ impl RsDiscovery {
     /// the network and probes [channels] (e.g. the favorites), then falls
     /// back to scanning the `/24` subnets of the local interface addresses
     /// [interface_ips], for networks that do not carry multicast. The
-    /// fallback only runs when nothing was confirmed until [grace_ms] after
-    /// the channels have been probed.
+    /// fallback only runs when no request sent by this device was answered
+    /// until [grace_ms] after the channels have been probed; a peer that
+    /// reaches this device does not count, because its source address can be
+    /// a NAT, a VPN or a VPN exit node instead of the peer.
     ///
     /// The found devices are emitted on [RsDiscovery::listen] as they answer;
     /// returns once every stage has finished, including the whole
