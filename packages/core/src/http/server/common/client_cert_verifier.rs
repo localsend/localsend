@@ -26,7 +26,11 @@ impl CustomClientCertVerifier {
         root_cert_store.add(PemObject::from_pem_slice(cert.as_bytes())?)?;
 
         Ok(Self {
-            inner: WebPkiClientVerifier::builder(Arc::new(root_cert_store)).build()?,
+            inner: WebPkiClientVerifier::builder_with_provider(
+                Arc::new(root_cert_store),
+                crate::tls_crypto_provider(),
+            )
+            .build()?,
             mandatory,
         })
     }

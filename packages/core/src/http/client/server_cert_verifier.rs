@@ -75,7 +75,11 @@ impl PinnedServerCertVerifier {
         root_cert_store.add(PemObject::from_pem_slice(cert.as_bytes())?)?;
 
         Ok(Self {
-            inner: WebPkiServerVerifier::builder(Arc::new(root_cert_store)).build()?,
+            inner: WebPkiServerVerifier::builder_with_provider(
+                Arc::new(root_cert_store),
+                crate::tls_crypto_provider(),
+            )
+            .build()?,
             expected_fingerprint: expected_fingerprint.map(|f| f.to_ascii_uppercase()),
         })
     }
@@ -166,7 +170,7 @@ VRus1zGVD8IVpIdPMyz01WJyS7M0fWaHXKWo+Bo=
     static FINGERPRINT: &str = "4BADDE53A7F7CDEEED93189FD898E02BF6B4806CA4C05DE0ACE08319B86552FA";
 
     fn verify(expected_fingerprint: Option<&str>) -> Result<(), Error> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::install_tls_provider();
 
         let verifier =
             PinnedServerCertVerifier::try_new(CERT, expected_fingerprint.map(|f| f.to_string()))

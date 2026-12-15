@@ -196,6 +196,7 @@ impl SignalingConnection {
 
         tracing::debug!("Connecting to the signaling server at {uri}");
 
+        crate::install_tls_provider();
         let (ws_stream, _) = connect_async(&uri).await?;
 
         tracing::debug!("Connected to the signaling server. Waiting for hello...");

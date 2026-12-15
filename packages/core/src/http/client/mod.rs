@@ -249,29 +249,11 @@ fn build_reqwest_client(
     timeout: Option<std::time::Duration>,
     connect_timeout: Option<std::time::Duration>,
 ) -> Result<reqwest::Client, ClientError> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // The TLS config below carries its provider explicitly. The default is
+    // still installed, as before, for anything in reqwest that falls back to it.
+    crate::install_tls_provider();
 
-    let mut tls_config = {
-        let certs =
-            vec![CertificateDer::from_pem_slice(cert.as_bytes()).map_err(anyhow::Error::from)?];
-        let key =
-            PrivateKeyDer::from_pem_slice(private_key.as_bytes()).map_err(anyhow::Error::from)?;
-
-        rustls::ClientConfig::builder()
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(
-                server_cert_verifier::PinnedServerCertVerifier::try_new(
-                    cert,
-                    expected_fingerprint,
-                )?,
-            ))
-            .with_client_auth_cert(certs, key)
-            .map_err(anyhow::Error::from)?
-    };
-
-    // Must be set explicitly, see the doc comment of `create_reqwest_client`.
-    // HTTP/1.1 only: HTTP/2's flow-control window caps bulk upload throughput.
-    tls_config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    let tls_config = tls_client_config(private_key, cert, expected_fingerprint)?;
 
     let mut builder = reqwest::Client::builder()
         .tls_backend_preconfigured(tls_config)
@@ -296,6 +278,34 @@ fn build_reqwest_client(
     let client = builder.build()?;
 
     Ok(client)
+}
+
+/// The rustls config of [`build_reqwest_client`]: mTLS with the given identity,
+/// the peer pinned by [`server_cert_verifier::PinnedServerCertVerifier`], and
+/// [`crate::tls_crypto_provider`] (hybrid post-quantum key exchange first).
+fn tls_client_config(
+    private_key: &str,
+    cert: &str,
+    expected_fingerprint: Option<String>,
+) -> Result<rustls::ClientConfig, ClientError> {
+    let certs = vec![CertificateDer::from_pem_slice(cert.as_bytes()).map_err(anyhow::Error::from)?];
+    let key = PrivateKeyDer::from_pem_slice(private_key.as_bytes()).map_err(anyhow::Error::from)?;
+
+    let mut tls_config = rustls::ClientConfig::builder_with_provider(crate::tls_crypto_provider())
+        .with_safe_default_protocol_versions()
+        .map_err(anyhow::Error::from)?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(
+            server_cert_verifier::PinnedServerCertVerifier::try_new(cert, expected_fingerprint)?,
+        ))
+        .with_client_auth_cert(certs, key)
+        .map_err(anyhow::Error::from)?;
+
+    // Must be set explicitly, see the doc comment of `create_reqwest_client`.
+    // HTTP/1.1 only: HTTP/2's flow-control window caps bulk upload throughput.
+    tls_config.alpn_protocols = vec![b"http/1.1".to_vec()];
+
+    Ok(tls_config)
 }
 
 /// DNS resolver that turns the synthetic host names produced by
@@ -406,6 +416,30 @@ mod tests {
     use tokio::sync::oneshot;
     use tokio::task::JoinHandle;
     use tokio_util::sync::CancellationToken;
+
+    /// The pinned mTLS client offers the hybrid post-quantum group first and
+    /// keeps classical X25519 as a fallback, regardless of which provider is
+    /// installed as the process default.
+    #[test]
+    fn tls_client_config_prefers_hybrid_post_quantum_key_exchange() {
+        let identity = crypto::cert::generate_self_signed().unwrap();
+        let config = tls_client_config(
+            &identity.private_key_pem,
+            &identity.certificate_pem,
+            Some(identity.fingerprint.clone()),
+        )
+        .unwrap();
+
+        let groups: Vec<_> = config
+            .crypto_provider()
+            .kx_groups
+            .iter()
+            .map(|group| group.name())
+            .collect();
+        assert_eq!(groups.first(), Some(&rustls::NamedGroup::X25519MLKEM768));
+        assert!(groups.contains(&rustls::NamedGroup::X25519));
+        assert_eq!(config.alpn_protocols, vec![b"http/1.1".to_vec()]);
+    }
 
     fn prepare_upload_payload() -> http::dto::PrepareUploadRequestDto {
         http::dto::PrepareUploadRequestDto {
