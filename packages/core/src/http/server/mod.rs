@@ -604,6 +604,15 @@ impl RequestClientInfo {
         }
     }
 
+    /// Returns the SHA-256 fingerprint of the verified TLS client certificate.
+    /// Returns `None` for plain HTTP or cert-less TLS requests.
+    fn verified_cert_fingerprint(&self) -> Option<String> {
+        match (&self.cert, self.tls) {
+            (Some(cert), true) => Some(fingerprint_from_cert_der(cert)),
+            _ => None,
+        }
+    }
+
     fn extract_public_key(&self) -> Option<String> {
         match &self.cert {
             Some(cert) => match public_key_from_cert_der(cert) {
@@ -687,6 +696,13 @@ async fn handle_request_inner(mut req: Request<Incoming>) -> Result<Response<Box
             }
 
             v2::cancel(req, state, client_info).await
+        }
+        (&Method::POST, "/api/localsend/v2/link/message") => {
+            if !v2_enabled {
+                return Err(AppError::Status(StatusCode::NOT_FOUND));
+            }
+
+            v2::link_message(req.into_body(), state, client_info).await
         }
         // The versioned path is retained for compatibility, but this endpoint is internal.
         (&Method::POST, "/api/localsend/v2/show") => internal::show(req, state).await,

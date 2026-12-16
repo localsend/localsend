@@ -109,6 +109,15 @@ pub enum RsServerEvent {
         /// Description of the failure.
         error: String,
     },
+
+    /// An authenticated peer-link message received via `POST /api/localsend/v2/link/message`.
+    LinkMessage {
+        ip: String,
+        info: RegisterDtoV2,
+        sender_fingerprint: String,
+        kind: String,
+        payload: String,
+    },
 }
 
 pub struct RsHttpServer {
@@ -221,7 +230,7 @@ pub async fn start_server(
         previous.stop().await;
     }
 
-    let (event_tx, event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (event_tx, event_rx) = mpsc::channel::<ServerEventV2>(64);
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
 
     let (web_mode, web_event_rx) = match web.mode {
@@ -435,6 +444,21 @@ impl RsHttpServer {
             ServerEventV2::ListenerFailed { error } => {
                 sink.add(RsServerEvent::ListenerFailed { error }).is_ok()
             }
+            ServerEventV2::LinkMessage {
+                ip,
+                info,
+                sender_fingerprint,
+                kind,
+                payload,
+            } => sink
+                .add(RsServerEvent::LinkMessage {
+                    ip: ip.to_string(),
+                    info,
+                    sender_fingerprint,
+                    kind,
+                    payload,
+                })
+                .is_ok(),
         }
     }
 

@@ -9,6 +9,7 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/apk_picker_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
+import 'package:localsend_app/provider/network/peer_link_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/determine_image_type.dart';
 import 'package:localsend_app/util/image_converter.dart';
@@ -102,38 +103,53 @@ enum FilePickerOption {
 class PickFileAction extends AsyncGlobalAction {
   final FilePickerOption option;
   final BuildContext context;
+  final bool sendImmediately;
 
   PickFileAction({
     required this.option,
     required this.context,
+    this.sendImmediately = false,
   });
 
   @override
   Future<void> reduce() async {
+    final peerLink = ref.notifier(peerLinkProvider);
+    final capturedTarget = ref.read(peerLinkProvider).connectedDevice;
+    final collectOnly = sendImmediately && peerLink.shouldSendImmediately && capturedTarget != null;
+    final collector = collectOnly ? <CrossFile>[] : null;
+
     switch (option) {
       case FilePickerOption.file:
-        await _pickFiles(context, ref);
+        await _pickFiles(context, ref, collector: collector);
         break;
       case FilePickerOption.folder:
         // ignore: use_build_context_synchronously
-        await _pickFolder(context, ref);
+        await _pickFolder(context, ref, collector: collector);
         break;
       case FilePickerOption.media:
         // ignore: use_build_context_synchronously
-        await _pickMedia(context, ref);
+        await _pickMedia(context, ref, collector: collector);
         break;
       case FilePickerOption.text:
         // ignore: use_build_context_synchronously
-        await _pickText(context, ref);
+        await _pickText(context, ref, collector: collector);
         break;
       case FilePickerOption.clipboard:
         // ignore: use_build_context_synchronously
-        await _pickClipboard(context, ref);
+        await _pickClipboard(context, ref, collector: collector);
         break;
       case FilePickerOption.app:
         // ignore: use_build_context_synchronously
-        await _pickApp(context);
+        await _pickApp(context, collector: collector);
         break;
+    }
+
+    if (collector != null && collector.isNotEmpty) {
+      if (peerLink.isConnectedTargetActive(capturedTarget)) {
+        await peerLink.sendFilesImmediately(collector, target: capturedTarget);
+      } else {
+        ref.redux(selectedSendingFilesProvider).dispatch(AddCrossFilesAction(collector));
+      }
     }
   }
 
@@ -143,7 +159,7 @@ class PickFileAction extends AsyncGlobalAction {
   }
 }
 
-Future<void> _pickFiles(BuildContext context, Ref ref) async {
+Future<void> _pickFiles(BuildContext context, Ref ref, {List<CrossFile>? collector}) async {
   if (checkPlatform([TargetPlatform.android])) {
     // On android, the files are copied to the cache which takes some time.
     // ignore: unawaited_futures
@@ -157,25 +173,33 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
     if (defaultTargetPlatform == TargetPlatform.android) {
       final result = await android_channel.pickFilesAndroid();
       if (result != null) {
+        if (collector != null) {
+          collector.addAll(await collectCrossFiles(files: result, converter: CrossFileConverters.convertFileInfo));
+        } else {
+          await ref
+              .redux(selectedSendingFilesProvider)
+              .dispatchAsync(
+                AddFilesAction(
+                  files: result,
+                  converter: CrossFileConverters.convertFileInfo,
+                ),
+              );
+        }
+      }
+    } else {
+      final result = await openFiles();
+      if (collector != null) {
+        collector.addAll(await collectCrossFiles(files: result, converter: CrossFileConverters.convertXFile));
+      } else {
         await ref
             .redux(selectedSendingFilesProvider)
             .dispatchAsync(
               AddFilesAction(
                 files: result,
-                converter: CrossFileConverters.convertFileInfo,
+                converter: CrossFileConverters.convertXFile,
               ),
             );
       }
-    } else {
-      final result = await openFiles();
-      await ref
-          .redux(selectedSendingFilesProvider)
-          .dispatchAsync(
-            AddFilesAction(
-              files: result,
-              converter: CrossFileConverters.convertXFile,
-            ),
-          );
     }
   } catch (e) {
     if (e is PlatformException && e.code == 'CANCELED') {
@@ -193,7 +217,7 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
   }
 }
 
-Future<void> _pickFolder(BuildContext context, Ref ref) async {
+Future<void> _pickFolder(BuildContext context, Ref ref, {List<CrossFile>? collector}) async {
   if (checkPlatform([TargetPlatform.android])) {
     try {
       await Permission.storage.request();
@@ -218,12 +242,20 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
       // Android 8 and above have more predictable content URIs that we can parse.
       final result = await android_channel.pickDirectoryAndroid();
       if (result != null) {
-        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(result));
+        if (collector != null) {
+          collector.addAll(collectAndroidDirectoryCrossFiles(result));
+        } else {
+          await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(result));
+        }
       }
     } else {
       final directoryPath = await pickDirectoryPath();
       if (directoryPath != null) {
-        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directoryPath));
+        if (collector != null) {
+          collector.addAll(await collectDirectoryCrossFiles(directoryPath));
+        } else {
+          await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directoryPath));
+        }
       }
     }
   } catch (e) {
@@ -242,7 +274,7 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
   }
 }
 
-Future<void> _pickMedia(BuildContext context, Ref ref) async {
+Future<void> _pickMedia(BuildContext context, Ref ref, {List<CrossFile>? collector}) async {
   if (checkPlatform([TargetPlatform.android])) {
     await PhotoManager.requestPermissionExtend(
       requestOption: const PermissionRequestOption(
@@ -271,28 +303,40 @@ Future<void> _pickMedia(BuildContext context, Ref ref) async {
   });
 
   if (result != null) {
-    await ref
-        .redux(selectedSendingFilesProvider)
-        .dispatchAsync(
-          AddFilesAction(
-            files: result,
-            converter: CrossFileConverters.convertAssetEntity,
-          ),
-        );
+    if (collector != null) {
+      collector.addAll(await collectCrossFiles(files: result, converter: CrossFileConverters.convertAssetEntity));
+    } else {
+      await ref
+          .redux(selectedSendingFilesProvider)
+          .dispatchAsync(
+            AddFilesAction(
+              files: result,
+              converter: CrossFileConverters.convertAssetEntity,
+            ),
+          );
+    }
   }
 }
 
-Future<void> _pickText(BuildContext context, Ref ref) async {
+Future<void> _pickText(BuildContext context, Ref ref, {List<CrossFile>? collector}) async {
   final result = await showDialog<String>(context: context, builder: (_) => const MessageInputDialog());
   if (result != null) {
-    ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: result));
+    if (collector != null) {
+      collector.add(createMessageCrossFile(result));
+    } else {
+      ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: result));
+    }
   }
 }
 
-Future<void> _pickClipboard(BuildContext context, Ref ref) async {
+Future<void> _pickClipboard(BuildContext context, Ref ref, {List<CrossFile>? collector}) async {
   final data = await Clipboard.getData(Clipboard.kTextPlain);
   if (data?.text != null) {
-    ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: data!.text!));
+    if (collector != null) {
+      collector.add(createMessageCrossFile(data!.text!));
+    } else {
+      ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: data!.text!));
+    }
     return;
   }
 
@@ -316,44 +360,60 @@ Future<void> _pickClipboard(BuildContext context, Ref ref) async {
     final now = DateTime.now();
     final fileName =
         'clipboard_${now.year}-${now.month.twoDigitString}-${now.day.twoDigitString}_${now.hour.twoDigitString}-${now.minute.twoDigitString}.$imageType';
-    ref
-        .redux(selectedSendingFilesProvider)
-        .dispatch(
-          AddBinaryAction(
-            bytes: currImage,
-            fileType: FileType.image,
-            fileName: fileName,
-          ),
-        );
+    if (collector != null) {
+      collector.add(
+        createBinaryCrossFile(
+          bytes: currImage,
+          fileType: FileType.image,
+          fileName: fileName,
+        ),
+      );
+    } else {
+      ref
+          .redux(selectedSendingFilesProvider)
+          .dispatch(
+            AddBinaryAction(
+              bytes: currImage,
+              fileType: FileType.image,
+              fileName: fileName,
+            ),
+          );
+    }
     return;
   }
 
   final List<String> files = await Pasteboard.files();
   if (files.isNotEmpty) {
-    await ref
-        .redux(selectedSendingFilesProvider)
-        .dispatchAsync(
-          AddFilesAction(
-            files: files.map((e) => XFile(e)).toList(),
-            converter: (file) async {
-              if (!file.path.startsWith('content://')) {
-                return CrossFileConverters.convertXFile(file);
-              }
-              // handle content uri
-              return CrossFile(
-                name: file.name,
-                fileType: file.name.guessFileType(),
-                size: await _uriContent.getContentLength(Uri.parse(file.path)) ?? -1,
-                path: file.path,
-                thumbnail: null,
-                asset: null,
-                bytes: null,
-                lastModified: null,
-                lastAccessed: null,
-              );
-            },
-          ),
-        );
+    Future<CrossFile> convertXFileOrUri(XFile file) async {
+      if (!file.path.startsWith('content://')) {
+        return CrossFileConverters.convertXFile(file);
+      }
+      return CrossFile(
+        name: file.name,
+        fileType: file.name.guessFileType(),
+        size: await _uriContent.getContentLength(Uri.parse(file.path)) ?? -1,
+        path: file.path,
+        thumbnail: null,
+        asset: null,
+        bytes: null,
+        lastModified: null,
+        lastAccessed: null,
+      );
+    }
+
+    final xFiles = files.map((e) => XFile(e)).toList();
+    if (collector != null) {
+      collector.addAll(await collectCrossFiles(files: xFiles, converter: convertXFileOrUri));
+    } else {
+      await ref
+          .redux(selectedSendingFilesProvider)
+          .dispatchAsync(
+            AddFilesAction(
+              files: xFiles,
+              converter: convertXFileOrUri,
+            ),
+          );
+    }
     return;
   }
 
@@ -368,8 +428,15 @@ Future<void> _pickClipboard(BuildContext context, Ref ref) async {
   );
 }
 
-Future<void> _pickApp(BuildContext context) async {
+Future<void> _pickApp(BuildContext context, {List<CrossFile>? collector}) async {
   // Currently, only Android APK
+  if (collector != null) {
+    final result = await context.push<List<CrossFile>, ApkPickerPage>(() => const ApkPickerPage(returnSelection: true));
+    if (result != null && result.isNotEmpty) {
+      collector.addAll(result);
+    }
+    return;
+  }
   await context.push(() => const ApkPickerPage());
 }
 

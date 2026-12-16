@@ -14,6 +14,7 @@ import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
+import 'package:localsend_app/provider/network/peer_link_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/server/server_utils.dart';
@@ -132,6 +133,16 @@ class ReceiveController {
     bool quickSave = settings.quickSave && server.getState().session?.isMessageRequest != true;
     final quickSaveFromFavorites = settings.quickSaveFromFavorites && server.getState().session?.isMessageRequest != true;
     if (quickSaveFromFavorites && senderFavorite != null) {
+      quickSave = true;
+    }
+    final serverState = server.getState();
+    final connectedPeer = server.ref.read(peerLinkProvider).connectedDevice;
+    if (serverState.https &&
+        connectedPeer != null &&
+        connectedPeer.https &&
+        senderFingerprint != null &&
+        senderFingerprint == connectedPeer.fingerprint &&
+        serverState.session?.isMessageRequest != true) {
       quickSave = true;
     }
     if (server.getState().webUpload && settings.receiveViaLinkAutoAccept && server.getState().session?.isMessageRequest != true) {

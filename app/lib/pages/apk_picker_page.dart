@@ -14,7 +14,12 @@ import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
 class ApkPickerPage extends StatefulWidget {
-  const ApkPickerPage({super.key});
+  final bool returnSelection;
+
+  const ApkPickerPage({
+    this.returnSelection = false,
+    super.key,
+  });
 
   @override
   State<ApkPickerPage> createState() => _ApkPickerPageState();
@@ -25,6 +30,14 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
   final List<Application> _selectedApps = [];
 
   Future<void> _pickApp(Application app) async {
+    if (widget.returnSelection) {
+      final converted = await CrossFileConverters.convertApplication(app);
+      if (mounted) {
+        context.pop([converted]);
+      }
+      return;
+    }
+
     await ref
         .redux(selectedSendingFilesProvider)
         .dispatchAsync(
@@ -40,7 +53,16 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
   }
 
   Future<void> _pickApps(List<Application> apps) async {
-    // ignore: discarded_futures
+    if (widget.returnSelection) {
+      final converted = await collectCrossFiles(
+        files: apps,
+        converter: CrossFileConverters.convertApplication,
+      );
+      if (mounted) {
+        context.pop(converted);
+      }
+      return;
+    }
 
     for (Application app in apps) {
       await ref

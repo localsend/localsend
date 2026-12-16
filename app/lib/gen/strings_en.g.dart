@@ -258,6 +258,9 @@ class Translations$sendTab$en {
 
   /// en: 'Place items to share.'
   String get placeItems => 'Place items to share.';
+
+  late final Translations$sendTab$modes$en modes = Translations$sendTab$modes$en.internal(_root);
+  late final Translations$sendTab$connectMode$en connectMode = Translations$sendTab$connectMode$en.internal(_root);
 }
 
 // Path: settingsTab
@@ -759,6 +762,7 @@ class Translations$dialogs$en {
   late final Translations$dialogs$addFile$en addFile = Translations$dialogs$addFile$en.internal(_root);
   late final Translations$dialogs$openFile$en openFile = Translations$dialogs$openFile$en.internal(_root);
   late final Translations$dialogs$addressInput$en addressInput = Translations$dialogs$addressInput$en.internal(_root);
+  late final Translations$dialogs$connectRequest$en connectRequest = Translations$dialogs$connectRequest$en.internal(_root);
   late final Translations$dialogs$cancelSession$en cancelSession = Translations$dialogs$cancelSession$en.internal(_root);
   late final Translations$dialogs$cannotOpenFile$en cannotOpenFile = Translations$dialogs$cannotOpenFile$en.internal(_root);
   late final Translations$dialogs$encryptionDisabledNotice$en encryptionDisabledNotice = Translations$dialogs$encryptionDisabledNotice$en.internal(
@@ -1045,6 +1049,107 @@ class Translations$sendTab$sendModes$en {
 
   /// en: 'Share via link'
   String get link => 'Share via link';
+}
+
+// Path: sendTab.modes
+class Translations$sendTab$modes$en {
+  Translations$sendTab$modes$en.internal(this._root);
+
+  final Translations _root; // ignore: unused_field
+
+  // Translations
+
+  /// en: 'Normal File Send'
+  String get normal => 'Normal File Send';
+
+  /// en: 'Connect Device'
+  String get connect => 'Connect Device';
+}
+
+// Path: sendTab.connectMode
+class Translations$sendTab$connectMode$en {
+  Translations$sendTab$connectMode$en.internal(this._root);
+
+  final Translations _root; // ignore: unused_field
+
+  // Translations
+
+  /// en: 'Connect to an Available Device'
+  String get introTitle => 'Connect to an Available Device';
+
+  /// en: 'Choose a device below to connect manually. Once connected, dropped or picked files send immediately and copied text & images sync both ways.'
+  String get introDescription =>
+      'Choose a device below to connect manually. Once connected, dropped or picked files send immediately and copied text & images sync both ways.';
+
+  /// en: 'Available Devices'
+  String get availableDevices => 'Available Devices';
+
+  /// en: 'Connect'
+  String get connectAction => 'Connect';
+
+  /// en: 'Disconnect'
+  String get disconnectAction => 'Disconnect';
+
+  /// en: 'Connected • {ip}:{port}'
+  String connectedSubtitle({required Object ip, required Object port}) => 'Connected • ${ip}:${port}';
+
+  /// en: 'Send Immediately to {alias}'
+  String sendImmediatelyTitle({required Object alias}) => 'Send Immediately to ${alias}';
+
+  /// en: 'Sending {count} item(s)'
+  String sendingItems({required Object count}) => 'Sending ${count} item(s)';
+
+  /// en: 'Details'
+  String get details => 'Details';
+
+  /// en: 'Sync Copied Text & Images'
+  String get clipboardTitle => 'Sync Copied Text & Images';
+
+  /// en: 'Instant sync in foreground • Tip: highlight text -> "Send to LocalSend" or use the "Send Clipboard" Quick Settings tile'
+  String get clipboardSubtitleAndroid =>
+      'Instant sync in foreground • Tip: highlight text -> "Send to LocalSend" or use the "Send Clipboard" Quick Settings tile';
+
+  /// en: 'Automatically syncs clipboard both ways'
+  String get clipboardSubtitleDesktop => 'Automatically syncs clipboard both ways';
+
+  /// en: 'Push Clipboard Now'
+  String get pushClipboardNow => 'Push Clipboard Now';
+
+  /// en: 'Connected to {alias}'
+  String statusConnected({required Object alias}) => 'Connected to ${alias}';
+
+  /// en: 'Sending {count} item(s) to {alias}...'
+  String statusSending({required Object count, required Object alias}) => 'Sending ${count} item(s) to ${alias}...';
+
+  /// en: 'Sent copied text to {alias}'
+  String statusSentText({required Object alias}) => 'Sent copied text to ${alias}';
+
+  /// en: 'Sent copied image to {alias}'
+  String statusSentImage({required Object alias}) => 'Sent copied image to ${alias}';
+
+  /// en: 'Clipboard text synced from {alias}'
+  String statusReceivedText({required Object alias}) => 'Clipboard text synced from ${alias}';
+
+  /// en: 'Clipboard image synced from {alias}'
+  String statusReceivedImage({required Object alias}) => 'Clipboard image synced from ${alias}';
+
+  /// en: 'Selected device has no reachable LAN IP.'
+  String get noReachableIp => 'Selected device has no reachable LAN IP.';
+
+  /// en: 'Connection request to {alias} timed out.'
+  String timeout({required Object alias}) => 'Connection request to ${alias} timed out.';
+
+  /// en: 'Failed to reach {alias}: {error}'
+  String failedToReach({required Object alias, required Object error}) => 'Failed to reach ${alias}: ${error}';
+
+  /// en: '{alias} declined the connection.'
+  String declined({required Object alias}) => '${alias} declined the connection.';
+
+  /// en: '{alias} disconnected.'
+  String disconnected({required Object alias}) => '${alias} disconnected.';
+
+  /// en: '{alias} went offline.'
+  String offline({required Object alias}) => '${alias} went offline.';
 }
 
 // Path: settingsTab.general
@@ -1507,6 +1612,36 @@ class Translations$dialogs$addressInput$en {
 
   /// en: 'Recently used: '
   String get recentlyUsed => 'Recently used: ';
+}
+
+// Path: dialogs.connectRequest
+class Translations$dialogs$connectRequest$en {
+  Translations$dialogs$connectRequest$en.internal(this._root);
+
+  final Translations _root; // ignore: unused_field
+
+  // Translations
+
+  /// en: 'Connect Request'
+  String get title => 'Connect Request';
+
+  /// en: '{alias} ({ip}) wants to connect.'
+  String wantsToConnect({required Object alias, required Object ip}) => '${alias} (${ip}) wants to connect.';
+
+  /// en: 'unknown IP'
+  String get unknownIp => 'unknown IP';
+
+  /// en: 'While connected: • Files sent between both devices auto-accept immediately • Copied text and images sync automatically'
+  String get benefits => 'While connected:\n• Files sent between both devices auto-accept immediately\n• Copied text and images sync automatically';
+
+  /// en: 'Add to Favorites'
+  String get addToFavorites => 'Add to Favorites';
+
+  /// en: 'Decline'
+  String get decline => 'Decline';
+
+  /// en: 'Connect'
+  String get connect => 'Connect';
 }
 
 // Path: dialogs.cancelSession

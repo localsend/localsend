@@ -356,6 +356,23 @@ class HttpServerListenerFailedEvent extends HttpServerEvent {
   });
 }
 
+/// An authenticated peer-link message received via `POST /api/localsend/v2/link/message`.
+class HttpServerLinkMessageEvent extends HttpServerEvent {
+  final String ip;
+  final RegisterDtoV2 info;
+  final String senderFingerprint;
+  final String kind;
+  final String payload;
+
+  HttpServerLinkMessageEvent({
+    required this.ip,
+    required this.info,
+    required this.senderFingerprint,
+    required this.kind,
+    required this.payload,
+  });
+}
+
 class _ReceiveSession {
   final HttpServerReceiveConfig config;
 
@@ -553,6 +570,16 @@ Future<void> setupHttpServerIsolate(
                 case RsServerEvent_ListenerFailed(:final error):
                   ref.read(_receiveSessionProvider).session = null;
                   emit(HttpServerListenerFailedEvent(error: error));
+                case RsServerEvent_LinkMessage(:final ip, :final info, :final senderFingerprint, :final kind, :final payload):
+                  emit(
+                    HttpServerLinkMessageEvent(
+                      ip: ip,
+                      info: info,
+                      senderFingerprint: senderFingerprint,
+                      kind: kind,
+                      payload: payload,
+                    ),
+                  );
               }
             }
           } finally {
