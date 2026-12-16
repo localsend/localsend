@@ -172,6 +172,32 @@ impl RsHttpClient {
 
         Ok(())
     }
+
+    pub async fn send_link_message(
+        &self,
+        protocol: ProtocolType,
+        ip: &str,
+        port: u16,
+        info: RegisterDto,
+        kind: &str,
+        payload: &str,
+        cancel_token: &RsCancellationToken,
+    ) -> Result<(), RsHttpClientError> {
+        self.inner
+            .send_link_message(localsend::http::client::LinkMessageParams {
+                protocol,
+                ip,
+                port,
+                info,
+                kind,
+                payload,
+                cancel: cancel_token.inner.clone(),
+            })
+            .await
+            .map_err(RsHttpClientError::from)?;
+
+        Ok(())
+    }
 }
 
 fn resolve_file_content(
