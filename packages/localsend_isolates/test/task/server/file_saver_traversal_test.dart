@@ -85,6 +85,8 @@ void main() {
   /// An empty name used to reach `take(-1)` and fail with a `RangeError`.
   test('falls back to a placeholder for an empty name', () async {
     expect(await digest(''), p.join(destination.path, 'untitled'));
+    // The first call reserved the name, so a second one gets a numbered name.
+    File(p.join(destination.path, 'untitled')).deleteSync();
     expect(await digest('.'), p.join(destination.path, 'untitled'));
   });
 

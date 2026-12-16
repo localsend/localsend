@@ -55,6 +55,12 @@ void main() {
     expect(File(p.join(tempDir.path, 'file.txt')).readAsStringSync(), 'hello');
   });
 
+  test('concurrent files with the same name get distinct paths', () async {
+    final paths = await Future.wait([for (var i = 0; i < 10; i++) digest(tempDir.path, 'file.txt')]);
+
+    expect(paths.toSet().length, 10);
+  });
+
   test('still rejects path traversal', () async {
     await expectLater(
       digest(tempDir.path, p.join('..', 'escaped', 'file.txt')),
