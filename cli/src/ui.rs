@@ -3,6 +3,7 @@ use crossterm::style::{Color, Print, Stylize};
 use crossterm::terminal::{Clear, ClearType};
 use crossterm::{QueueableCommand, cursor};
 use std::io::{Stdout, Write, stdout};
+use unicode_width::UnicodeWidthChar;
 
 /// The category of a log event, shown as its colored `D` / `R` / `S` tag.
 #[derive(Clone, Copy, Debug)]
@@ -166,19 +167,49 @@ fn segments(s: &str) -> impl Iterator<Item = Segment<'_>> {
 }
 
 /// Truncates to at most `max` visible columns, keeping ANSI escape sequences
-/// intact (they take no columns and must not be cut in half).
+/// intact (they take no columns and must not be cut in half). CJK and emoji
+/// take two columns per character.
 fn truncate_visible(s: &str, max: usize) -> String {
     let mut out = String::new();
     let mut visible = 0usize;
     for segment in segments(s) {
         match segment {
             Segment::Escape(escape) => out.push_str(escape),
-            Segment::Visible(_) if visible == max => break,
             Segment::Visible(c) => {
-                visible += 1;
+                let width = c.width().unwrap_or(0);
+                if visible + width > max {
+                    break;
+                }
+                visible += width;
                 out.push(c);
             }
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::truncate_visible;
+
+    #[test]
+    fn truncates_ascii_to_the_column_limit() {
+        assert_eq!(truncate_visible("abcdef", 4), "abcd");
+        assert_eq!(truncate_visible("abc", 4), "abc");
+    }
+
+    #[test]
+    fn keeps_escape_sequences_whole() {
+        assert_eq!(
+            truncate_visible("\u{1b}[36mD\u{1b}[0m abcdef", 4),
+            "\u{1b}[36mD\u{1b}[0m ab"
+        );
+    }
+
+    #[test]
+    fn counts_wide_characters_as_two_columns() {
+        assert_eq!(truncate_visible("小米手机ab", 5), "小米");
+        assert_eq!(truncate_visible("小米手机ab", 8), "小米手机");
+        assert_eq!(truncate_visible("a🍅b", 2), "a");
+    }
 }
