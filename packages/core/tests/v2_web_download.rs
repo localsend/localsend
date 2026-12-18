@@ -603,3 +603,177 @@ async fn test_pin_too_many_attempts() {
 
     let _ = std::fs::remove_file(disk_path);
 }
+
+struct ManualTestServer {
+    port: u16,
+    prepare_rx: mpsc::Receiver<oneshot::Sender<bool>>,
+    _stop_tx: oneshot::Sender<()>,
+}
+
+async fn start_manual_test_server(
+    mut config: WebDownloadConfig,
+    contents: HashMap<String, TestFileContent>,
+) -> ManualTestServer {
+    let _ = tracing_subscriber::fmt().with_test_writer().try_init();
+    let (web_event_tx, mut web_event_rx) = mpsc::channel::<WebDownloadEvent>(16);
+    let (prepare_tx, prepare_rx) = mpsc::channel::<oneshot::Sender<bool>>(16);
+
+    tokio::spawn(async move {
+        while let Some(event) = web_event_rx.recv().await {
+            match event {
+                WebDownloadEvent::PrepareDownload { decision_tx, .. } => {
+                    if prepare_tx.send(decision_tx).await.is_err() {
+                        break;
+                    }
+                }
+                WebDownloadEvent::FileDownload {
+                    file_id,
+                    content_tx,
+                    ..
+                } => {
+                    let content = contents
+                        .get(&file_id)
+                        .expect("FileDownload for unknown file")
+                        .clone();
+                    tokio::spawn(async move {
+                        let (tx, rx) = mpsc::channel::<Bytes>(16);
+                        if content_tx.send(FileContent::Stream(rx)).is_err() {
+                            return;
+                        }
+                        content.stream(tx).await;
+                    });
+                }
+            }
+        }
+    });
+
+    let (v2_event_tx, _v2_event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (stop_tx, stop_rx) = oneshot::channel::<()>();
+
+    config.event_tx = web_event_tx;
+    let handle = start_with_port(
+        0,
+        None,
+        ClientInfo {
+            alias: "Test Server".to_string(),
+            version: "2.2".to_string(),
+            device_model: Some("Rust".to_string()),
+            device_type: None,
+            token: "server-fingerprint".to_string(),
+        },
+        None,
+        Some(ServerConfigV2 {
+            pin: None,
+            verify_checksums: true,
+            event_tx: v2_event_tx,
+        }),
+        WebConfig {
+            mode: WebMode::Download(config),
+            ..WebConfig::default()
+        },
+        stop_rx,
+    )
+    .await
+    .expect("Failed to start server");
+
+    ManualTestServer {
+        port: handle.port(),
+        prepare_rx,
+        _stop_tx: stop_tx,
+    }
+}
+
+#[tokio::test]
+async fn test_overlapping_prepare_download_dropped_first_keeps_second_session() {
+    let (config, contents, disk_path, _) = web_download_config(None);
+    let mut server = start_manual_test_server(config, contents).await;
+
+    let client1 = LsHttpClientV2::try_new_without_cert().unwrap();
+    let port = server.port;
+    let req1 = tokio::spawn(async move {
+        client1
+            .prepare_download(ProtocolType::Http, "127.0.0.1", port, None, None)
+            .await
+    });
+    let decision1 = server.prepare_rx.recv().await.unwrap();
+
+    // A second prepare-download from the same IP arrives while the first is still pending
+    // (e.g. the user reloads the browser page before the host accepts).
+    let client2 = LsHttpClientV2::try_new_without_cert().unwrap();
+    let req2 = tokio::spawn(async move {
+        client2
+            .prepare_download(ProtocolType::Http, "127.0.0.1", port, None, None)
+            .await
+    });
+    let decision2 = server.prepare_rx.recv().await.unwrap();
+
+    // Dropping the first decision_tx causes the first request to return 500 and
+    // drop its PendingWebSessionGuard.
+    drop(decision1);
+    assert_status(req1.await.unwrap(), 500);
+    tokio::task::yield_now().await;
+
+    // Accepting the second request must leave an accepted session that can download files.
+    decision2.send(true).unwrap();
+    let response = req2.await.unwrap().unwrap();
+
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+    let download = client
+        .download(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            &response.session_id,
+            "file-text",
+        )
+        .await
+        .unwrap();
+    assert_eq!(download.bytes().await.unwrap().as_ref(), b"hello");
+
+    let _ = std::fs::remove_file(disk_path);
+}
+
+#[tokio::test]
+async fn test_overlapping_prepare_download_rejected_first_keeps_second_session() {
+    let (config, contents, disk_path, _) = web_download_config(None);
+    let mut server = start_manual_test_server(config, contents).await;
+
+    let client1 = LsHttpClientV2::try_new_without_cert().unwrap();
+    let port = server.port;
+    let req1 = tokio::spawn(async move {
+        client1
+            .prepare_download(ProtocolType::Http, "127.0.0.1", port, None, None)
+            .await
+    });
+    let decision1 = server.prepare_rx.recv().await.unwrap();
+
+    let client2 = LsHttpClientV2::try_new_without_cert().unwrap();
+    let req2 = tokio::spawn(async move {
+        client2
+            .prepare_download(ProtocolType::Http, "127.0.0.1", port, None, None)
+            .await
+    });
+    let decision2 = server.prepare_rx.recv().await.unwrap();
+
+    // Declining the superseded first request must not clear the second request's pending session.
+    decision1.send(false).unwrap();
+    assert_status(req1.await.unwrap(), 403);
+
+    decision2.send(true).unwrap();
+    let response = req2.await.unwrap().unwrap();
+
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+    let download = client
+        .download(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            &response.session_id,
+            "file-text",
+        )
+        .await
+        .unwrap();
+    assert_eq!(download.bytes().await.unwrap().as_ref(), b"hello");
+
+    let _ = std::fs::remove_file(disk_path);
+}
