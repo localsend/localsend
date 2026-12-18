@@ -1,6 +1,7 @@
 //! The device list overlay: paired and discovered devices, with the send
 //! and unpair actions.
 
+use super::sending::Payload;
 use super::{App, Overlay};
 use crate::device_list::{DeviceHost, DeviceList, DeviceListOutcome, DeviceRow, Row};
 use crate::picker::PickerTarget;
@@ -12,7 +13,9 @@ use localsend::discovery::StatefulDevice;
 
 impl App {
     pub(super) fn open_device_list(&mut self) {
-        match DeviceList::open(self.device_rows()) {
+        // In `send` mode, the preselected files are the only thing to send.
+        let offers_text = self.preselected.is_empty();
+        match DeviceList::open(self.device_rows(), offers_text) {
             Ok(list) => {
                 self.ui.suspend();
                 self.overlay = Overlay::DeviceList(list);
@@ -96,8 +99,17 @@ impl App {
                 } else {
                     self.close_overlay();
                     if !self.preselected.is_empty() {
-                        self.start_send(&fingerprint, self.preselected.clone());
+                        let files = Payload::Files(self.preselected.clone());
+                        self.start_send(&fingerprint, files);
                     }
+                }
+            }
+            DeviceListOutcome::SendText { fingerprint } => {
+                match self.discovery.device_by_fingerprint(&fingerprint) {
+                    // Like the picker, the composer takes over the list's
+                    // alternate screen.
+                    Some(device) => self.open_composer(&device),
+                    None => self.close_overlay(),
                 }
             }
             DeviceListOutcome::Pair { fingerprint } => self.pair(&fingerprint),

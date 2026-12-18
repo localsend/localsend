@@ -1,7 +1,8 @@
-//! The sending side: picking a target device and files, and tracking the
-//! transfer driven by the [`crate::send_task`].
+//! The sending side: picking a target device and files or writing a text
+//! message, and tracking the transfer driven by the [`crate::send_task`].
 
 use super::{App, AppEvent, Overlay};
+use crate::composer::{Composer, ComposerOutcome};
 use crate::picker::{Picker, PickerOutcome, PickerTarget};
 use crate::sanitize;
 use crate::send_task::{self, FileSource};
@@ -36,7 +37,7 @@ pub(super) const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 /// Largest input read from stdin, which is held in memory until sent.
 const MAX_STDIN_BYTES: u64 = 16_000_000;
 
-/// What the headless mode sends.
+/// What is sent: files and directories, or a text message.
 pub(super) enum Payload {
     Files(Vec<PathBuf>),
     Text(Bytes),
@@ -339,18 +340,26 @@ pub(super) fn collect_files(
 }
 
 impl App {
-    pub(super) fn start_picking(&mut self, slot: u8) {
+    /// The device on the hotkey `slot`; logs when there is none.
+    fn device_on_slot(&mut self, slot: u8) -> Option<StatefulDevice> {
         let device = self
             .slots
             .fingerprint_by_slot(slot)
             .and_then(|fingerprint| self.discovery.device_by_fingerprint(fingerprint));
-        let Some(device) = device else {
+        if device.is_none() {
             self.ui
                 .log(Category::Send, &format!("No device on [{slot}]"));
+        }
+        device
+    }
+
+    pub(super) fn start_picking(&mut self, slot: u8) {
+        let Some(device) = self.device_on_slot(slot) else {
             return;
         };
         if !self.preselected.is_empty() {
-            self.start_send(&device.device.fingerprint, self.preselected.clone());
+            let files = Payload::Files(self.preselected.clone());
+            self.start_send(&device.device.fingerprint, files);
             return;
         }
         self.open_picker(PickerTarget::Device {
@@ -365,39 +374,67 @@ impl App {
             self.ui.log(Category::Send, "A send is already in progress");
             return;
         }
-        // When the device list is open, the picker takes over its alternate
-        // screen — leaving and re-entering it would flash the main screen.
-        let handoff = match std::mem::replace(&mut self.overlay, Overlay::None) {
-            Overlay::DeviceList(list) => {
-                list.close_keeping_screen();
-                true
-            }
-            // An open picker never reaches here: it consumes every key.
-            Overlay::Picker(picker) => {
-                picker.close();
-                false
-            }
-            Overlay::None => false,
+        let opened = self.replace_overlay(|handoff| {
+            let picker = match handoff {
+                true => Picker::open_on_alternate_screen(target)?,
+                false => Picker::open(target)?,
+            };
+            Ok(Overlay::Picker(Box::new(picker)))
+        });
+        if let Err(err) = opened {
+            self.ui.log(
+                Category::Send,
+                &format!("Could not open the file picker: {err}"),
+            );
+        }
+    }
+
+    pub(super) fn start_composing(&mut self, slot: u8) {
+        // In `send` mode, the preselected files are the only thing to send.
+        if !self.preselected.is_empty() {
+            return;
+        }
+        if let Some(device) = self.device_on_slot(slot) {
+            self.open_composer(&device);
+        }
+    }
+
+    /// Opens the editor for a text message to `device`.
+    pub(super) fn open_composer(&mut self, device: &StatefulDevice) {
+        if self.send.is_some() {
+            self.close_overlay();
+            self.ui.log(Category::Send, "A send is already in progress");
+            return;
+        }
+        let fingerprint = device.device.fingerprint.clone();
+        let alias = sanitize::single_line(&device.device.alias);
+        let opened = self.replace_overlay(|handoff| {
+            let composer = match handoff {
+                true => Composer::open_on_alternate_screen(fingerprint, alias)?,
+                false => Composer::open(fingerprint, alias)?,
+            };
+            Ok(Overlay::Composer(composer))
+        });
+        if let Err(err) = opened {
+            self.ui.log(
+                Category::Send,
+                &format!("Could not open the message editor: {err}"),
+            );
+        }
+    }
+
+    pub(super) fn handle_composer_key(&mut self, key: KeyEvent) {
+        let Overlay::Composer(composer) = &mut self.overlay else {
+            return;
         };
-        let opened = match handoff {
-            true => Picker::open_on_alternate_screen(target),
-            false => Picker::open(target),
-        };
-        match opened {
-            Ok(picker) => {
-                self.ui.suspend();
-                self.overlay = Overlay::Picker(Box::new(picker));
+        match composer.handle_key(key) {
+            ComposerOutcome::Open => {}
+            ComposerOutcome::Send(text) => {
+                let fingerprint = composer.fingerprint.clone();
+                self.close_overlay();
+                self.start_send(&fingerprint, Payload::Text(text.into()));
             }
-            Err(err) => {
-                if handoff {
-                    crate::util::leave_alternate_screen();
-                    self.ui.resume();
-                }
-                self.ui.log(
-                    Category::Send,
-                    &format!("Could not open the file picker: {err}"),
-                );
-            }
+            ComposerOutcome::Cancelled => self.close_overlay(),
         }
     }
 
@@ -412,7 +449,7 @@ impl App {
                 self.close_overlay();
                 match target {
                     PickerTarget::Device { fingerprint, .. } => {
-                        self.start_send(&fingerprint, files)
+                        self.start_send(&fingerprint, Payload::Files(files))
                     }
                     PickerTarget::WebShare => self.enable_web_share(files).await,
                 }
@@ -421,7 +458,7 @@ impl App {
         }
     }
 
-    pub(super) fn start_send(&mut self, fingerprint: &str, picked: Vec<PathBuf>) {
+    pub(super) fn start_send(&mut self, fingerprint: &str, payload: Payload) {
         if self.send.is_some() {
             self.ui.log(Category::Send, "A send is already in progress");
             return;
@@ -429,13 +466,13 @@ impl App {
         let Some(device) = self.discovery.device_by_fingerprint(fingerprint) else {
             return;
         };
-        match spawn_send(
-            &mut self.ui,
-            self.storage.identity.clone(),
-            device,
-            picked,
-            self.events_tx.clone(),
-        ) {
+        let identity = self.storage.identity.clone();
+        let events_tx = self.events_tx.clone();
+        let started = match payload {
+            Payload::Files(picked) => spawn_send(&mut self.ui, identity, device, picked, events_tx),
+            Payload::Text(text) => spawn_send_text(&mut self.ui, identity, device, text, events_tx),
+        };
+        match started {
             Ok(state) => self.send = Some(state),
             Err(reason) => self.ui.log(Category::Send, &reason),
         }

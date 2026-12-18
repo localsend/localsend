@@ -14,6 +14,11 @@ impl App {
             picker.draw();
             return;
         }
+        if let Overlay::Composer(composer) = &mut self.overlay {
+            // Likewise for the composer.
+            composer.draw();
+            return;
+        }
         if matches!(self.overlay, Overlay::DeviceList(_)) {
             // Also picks up devices discovered while the list is open.
             let rows = self.device_rows();

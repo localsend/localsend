@@ -1,5 +1,6 @@
 mod app;
 mod banner;
+mod composer;
 mod device_list;
 mod picker;
 mod sanitize;
@@ -56,6 +57,7 @@ const HELP_SECTIONS: &str = "Events:\n  \
                              R      Receiving files\n\
                              \nHotkeys:\n  \
                              1-9    Send files to the device with that number\n  \
+                             T+1-9  Send a text message to the device with that number\n  \
                              D      Show the paired and discovered devices\n  \
                              W+S    Toggle share via link: serve files to browsers over plain HTTP\n  \
                              W+R    Toggle receive via link: let browsers upload files over plain HTTP\n  \
