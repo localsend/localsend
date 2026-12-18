@@ -72,17 +72,26 @@ Pointer allocateFileDrop(String filePath) {
 
 /// Decode the original once. The Windows clipboard accepts a packed DIB
 /// directly, so there is no PNG encoding, temporary file or second decode.
+///
+/// Some files classified as images (e.g. SVG, HEIC, DNG) cannot be decoded
+/// by Flutter on Windows. Those are copied as a file instead.
 Future<void> copyWindowsImage(String filePath, IsCurrent current) async {
   final encoded = await File(filePath).readAsBytes();
   if (!current()) return;
   final jpeg = encoded.length >= 2 && encoded[0] == 0xff && encoded[1] == 0xd8;
-  final codec = await ui.instantiateImageCodec(encoded);
   final ui.FrameInfo frame;
   try {
+    final codec = await ui.instantiateImageCodec(encoded);
+    try {
+      if (!current()) return;
+      frame = await codec.getNextFrame();
+    } finally {
+      codec.dispose();
+    }
+  } catch (_) {
     if (!current()) return;
-    frame = await codec.getNextFrame();
-  } finally {
-    codec.dispose();
+    await copyWindowsFile(filePath, current);
+    return;
   }
   final image = frame.image;
   final width = image.width;
