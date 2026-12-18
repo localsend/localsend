@@ -659,16 +659,16 @@ class ReceiveController {
     // notify sender
     final target = session.sender;
     try {
-      server.ref
-          .read(httpProvider)
-          .pinnedTo(target.fingerprint)
-          // ignore: unawaited_futures
+      final client = server.ref.read(httpProvider).pinnedTo(target.fingerprint);
+      client
           .cancel(
             protocol: target.getProtocolType(),
             ip: target.ip!,
             port: target.port,
             sessionId: session.sessionId,
-          );
+          )
+          // ignore: unawaited_futures
+          .whenComplete(client.dispose);
     } catch (e) {
       _logger.warning('Failed to notify sender', e);
     }

@@ -365,6 +365,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       } while (invalidPin);
     } finally {
       _prepareUploadCancelTokens.remove(sessionId);
+      // Closes the connection: left open, the receiver counts it against the
+      // connections it accepts from this device.
+      client.dispose();
     }
 
     if (response == null) {
@@ -788,18 +791,18 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   /// Tells [target] that its session [remoteSessionId] is canceled.
   /// Errors are only logged.
   Future<void> _notifyReceiverCancel(Device target, String remoteSessionId) async {
+    final client = ref.read(httpProvider).pinnedTo(target.fingerprint);
     try {
-      await ref
-          .read(httpProvider)
-          .pinnedTo(target.fingerprint)
-          .cancel(
-            protocol: target.getProtocolType(),
-            ip: target.ip!,
-            port: target.port,
-            sessionId: remoteSessionId,
-          );
+      await client.cancel(
+        protocol: target.getProtocolType(),
+        ip: target.ip!,
+        port: target.port,
+        sessionId: remoteSessionId,
+      );
     } catch (e) {
       _logger.warning('Error while canceling session', e);
+    } finally {
+      client.dispose();
     }
   }
 

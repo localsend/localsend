@@ -227,6 +227,10 @@ Future<void> setupHttpUploadIsolate(
         );
       } finally {
         ref.read(_cancelTokenProvider).remove(task.id);
+        // Closes the connections to the receiver. Without this they stay open
+        // until the garbage collector frees the client, and the receiver
+        // counts them against the connections it accepts from this device.
+        client.dispose();
       }
     },
   );
