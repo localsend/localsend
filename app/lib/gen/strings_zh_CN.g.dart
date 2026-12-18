@@ -56,6 +56,8 @@ class TranslationsZhCn extends Translations with BaseTranslations<AppLocale, Tra
   @override
   late final Translations$receiveHistoryPage$zh_CN receiveHistoryPage = Translations$receiveHistoryPage$zh_CN.internal(_root);
   @override
+  late final Translations$copyReceived$zh_CN copyReceived = Translations$copyReceived$zh_CN.internal(_root);
+  @override
   late final Translations$apkPickerPage$zh_CN apkPickerPage = Translations$apkPickerPage$zh_CN.internal(_root);
   @override
   late final Translations$selectedFilesPage$zh_CN selectedFilesPage = Translations$selectedFilesPage$zh_CN.internal(_root);
@@ -316,6 +318,33 @@ class Translations$receiveHistoryPage$zh_CN extends Translations$receiveHistoryP
   String get empty => '无历史记录。';
   @override
   late final Translations$receiveHistoryPage$entryActions$zh_CN entryActions = Translations$receiveHistoryPage$entryActions$zh_CN.internal(_root);
+}
+
+// Path: copyReceived
+class Translations$copyReceived$zh_CN extends Translations$copyReceived$en {
+  Translations$copyReceived$zh_CN.internal(TranslationsZhCn root) : this._root = root, super.internal(root);
+
+  final TranslationsZhCn _root; // ignore: unused_field
+
+  // Translations
+  @override
+  String get copyText => '复制文字';
+  @override
+  String get copyImage => '复制图片';
+  @override
+  String get copyFile => '复制文件';
+  @override
+  String get copying => '复制中';
+  @override
+  String get copied => '已复制';
+  @override
+  String get failed => '复制失败';
+  @override
+  String get failedMessage => '复制失败，请检查文件或稍后重试';
+  @override
+  String get hintHistory => '左键打开，右键点缩略图或文字即可复制';
+  @override
+  String get hintReceiving => '已接收的文件可左键打开，右键复制';
 }
 
 // Path: apkPickerPage

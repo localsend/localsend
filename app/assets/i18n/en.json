@@ -201,6 +201,17 @@
       "deleteFromHistory": "Delete from history"
     }
   },
+  "copyReceived": {
+    "copyText": "Copy text",
+    "copyImage": "Copy image",
+    "copyFile": "Copy file",
+    "copying": "Copying",
+    "copied": "Copied",
+    "failed": "Failed",
+    "failedMessage": "Copy failed. Check the file or try again.",
+    "hintHistory": "Left-click to open. Right-click the thumbnail or text to copy.",
+    "hintReceiving": "Once a file is received, left-click to open or right-click to copy."
+  },
   "apkPickerPage": {
     "title": "Apps (APK)",
     "excludeSystemApps": "Exclude system apps",
