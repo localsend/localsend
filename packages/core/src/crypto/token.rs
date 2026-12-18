@@ -157,8 +157,8 @@ pub fn verify_token_timestamp(public_key: &dyn VerifyingTokenKey, token: &str) -
         };
 
         let now_seconds = util::time::unix_timestamp_u64()?;
-        if now_seconds - salt > 60 * 60 {
-            // Fingerprint is older than 1h, reject
+        if now_seconds.abs_diff(salt) > 60 * 60 {
+            // Fingerprint is older than 1h or more than 1h in the future, reject
             return Err(anyhow::anyhow!("Fingerprint timestamp expired"));
         }
 
@@ -184,7 +184,7 @@ pub fn verify_token_with_result(
     verify_salt: impl Fn(&[u8]) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     let parts: Vec<&str> = token.split('.').collect();
-    let [hash_method, hash_base64, salt_base64, sign_method, signature_base64] = parts[0..5] else {
+    let &[hash_method, hash_base64, salt_base64, sign_method, signature_base64] = parts.as_slice() else {
         return Err(anyhow::anyhow!("Invalid structure"));
     };
 
@@ -267,5 +267,35 @@ mod tests {
         let data = b"hello world";
         let signature = key.inner.sign(data);
         assert!(public_key.verify(data, signature.to_vec().as_ref()).is_ok());
+    }
+
+    #[test]
+    fn test_verify_token_malformed_structure_does_not_panic() {
+        let key = generate_key();
+        let verifying_key = key.to_verifying_key();
+        let valid = generate_token_nonce(&key, b"nonce").unwrap();
+        let with_extra = format!("{valid}.extra");
+
+        for malformed in ["", "only_one", "a.b.c", "a.b.c.ed25519", with_extra.as_str()] {
+            assert!(!verify_token_nonce(&*verifying_key, malformed, b"nonce"));
+            assert!(!verify_token_timestamp(&*verifying_key, malformed));
+        }
+    }
+
+    #[test]
+    fn test_verify_token_timestamp_bounds_and_clock_skew() {
+        let key = generate_key();
+        let verifying_key = key.to_verifying_key();
+        let now = util::time::unix_timestamp_u64().unwrap();
+
+        // Slight forward clock skew should be accepted without underflow.
+        let slightly_future = generate_token_nonce(&key, &(now + 10).to_le_bytes()).unwrap();
+        assert!(verify_token_timestamp(&*verifying_key, &slightly_future));
+
+        // Timestamps more than 1 hour in the past or future must be rejected without panicking.
+        for out_of_range in [0u64, now.saturating_sub(60 * 60 + 60), now + 60 * 60 + 60, u64::MAX] {
+            let token = generate_token_nonce(&key, &out_of_range.to_le_bytes()).unwrap();
+            assert!(!verify_token_timestamp(&*verifying_key, &token));
+        }
     }
 }
