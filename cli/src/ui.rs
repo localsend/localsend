@@ -3,6 +3,8 @@ use crossterm::style::{Color, Print, Stylize};
 use crossterm::terminal::{Clear, ClearType};
 use crossterm::{QueueableCommand, cursor};
 use std::io::{Stdout, Write, stdout};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 /// The category of a log event, shown as its colored `D` / `R` / `S` tag.
 #[derive(Clone, Copy, Debug)]
@@ -136,49 +138,106 @@ impl Ui {
 }
 
 /// A piece of a string that may contain ANSI escape sequences: either a
-/// sequence, which takes no columns, or a single visible character.
+/// sequence, which takes no columns, or a run of visible text.
 enum Segment<'a> {
     Escape(&'a str),
-    Visible(char),
+    Visible(&'a str),
 }
 
-/// Splits `s` into escape sequences and visible characters, so that everything
-/// measuring or cutting a formatted string agrees on what occupies a column.
+/// Splits `s` into escape sequences and runs of visible text, so that
+/// everything measuring or cutting a formatted string agrees on what occupies
+/// a column.
 ///
 /// A trailing escape sequence that is never terminated runs to the end of `s`.
 fn segments(s: &str) -> impl Iterator<Item = Segment<'_>> {
-    let mut iter = s.char_indices();
+    let mut rest = s;
     std::iter::from_fn(move || {
-        let (start, c) = iter.next()?;
-        if c != '\u{1b}' {
-            return Some(Segment::Visible(c));
+        if rest.is_empty() {
+            return None;
         }
-        // A CSI sequence like `\x1b[36m` is terminated by a letter.
-        let mut end = start + c.len_utf8();
-        for (i, c) in iter.by_ref() {
-            end = i + c.len_utf8();
-            if c.is_ascii_alphabetic() {
-                break;
-            }
-        }
-        Some(Segment::Escape(&s[start..end]))
+        let (segment, tail) = if rest.starts_with('\u{1b}') {
+            // A CSI sequence like `\x1b[36m` is terminated by a letter.
+            let end = rest
+                .find(|c: char| c.is_ascii_alphabetic())
+                .map_or(rest.len(), |i| i + 1);
+            let (escape, tail) = rest.split_at(end);
+            (Segment::Escape(escape), tail)
+        } else {
+            let end = rest.find('\u{1b}').unwrap_or(rest.len());
+            let (text, tail) = rest.split_at(end);
+            (Segment::Visible(text), tail)
+        };
+        rest = tail;
+        Some(segment)
     })
 }
 
 /// Truncates to at most `max` visible columns, keeping ANSI escape sequences
-/// intact (they take no columns and must not be cut in half).
+/// intact (they take no columns and must not be cut in half). CJK and emoji
+/// take two columns. A displayed character such as `❤️` (U+2764 U+FE0F) is
+/// measured and kept or dropped as a whole, because its columns are not the
+/// sum of its code points.
 fn truncate_visible(s: &str, max: usize) -> String {
     let mut out = String::new();
     let mut visible = 0usize;
-    for segment in segments(s) {
+    'segments: for segment in segments(s) {
         match segment {
             Segment::Escape(escape) => out.push_str(escape),
-            Segment::Visible(_) if visible == max => break,
-            Segment::Visible(c) => {
-                visible += 1;
-                out.push(c);
+            Segment::Visible(text) => {
+                for grapheme in text.graphemes(true) {
+                    let width = grapheme.width();
+                    if visible + width > max {
+                        break 'segments;
+                    }
+                    visible += width;
+                    out.push_str(grapheme);
+                }
             }
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::truncate_visible;
+
+    #[test]
+    fn truncates_ascii_to_the_column_limit() {
+        assert_eq!(truncate_visible("abcdef", 4), "abcd");
+        assert_eq!(truncate_visible("abc", 4), "abc");
+    }
+
+    #[test]
+    fn keeps_escape_sequences_whole() {
+        assert_eq!(
+            truncate_visible("\u{1b}[36mD\u{1b}[0m abcdef", 4),
+            "\u{1b}[36mD\u{1b}[0m ab"
+        );
+    }
+
+    #[test]
+    fn counts_wide_characters_as_two_columns() {
+        assert_eq!(truncate_visible("小米手机ab", 5), "小米");
+        assert_eq!(truncate_visible("小米手机ab", 8), "小米手机");
+        assert_eq!(truncate_visible("a🍅b", 2), "a");
+    }
+
+    #[test]
+    fn counts_an_emoji_presentation_sequence_as_two_columns() {
+        let heart = "\u{2764}\u{fe0f}";
+        let hearts = heart.repeat(40);
+
+        assert_eq!(truncate_visible(&hearts, 79), heart.repeat(39));
+        assert_eq!(truncate_visible(&hearts, 80), hearts);
+        assert_eq!(truncate_visible(heart, 1), "");
+    }
+
+    #[test]
+    fn keeps_escape_sequences_around_wide_text() {
+        assert_eq!(
+            truncate_visible("\u{1b}[36m小米手机\u{1b}[0m", 5),
+            "\u{1b}[36m小米"
+        );
+    }
 }
