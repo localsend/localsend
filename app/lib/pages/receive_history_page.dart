@@ -40,6 +40,10 @@ enum _EntryOption {
   }
 }
 
+/// [ReceiveHistoryEntry.id] is the file ID, which is only unique inside one session,
+/// so two transfers can produce entries with the same ID. Add the receive time to tell rows apart.
+String _rowId(ReceiveHistoryEntry entry) => '${entry.id}@${entry.timestamp.microsecondsSinceEpoch}';
+
 const _optionsAll = _EntryOption.values;
 final _optionsWithoutOpen = [_EntryOption.info, _EntryOption.delete];
 
@@ -138,10 +142,10 @@ class _ReceiveHistoryPageState extends State<ReceiveHistoryPage> with ReceivedIt
               // The same corners as the thumbnail, which the focus highlight and ring hug.
               const borderRadius = BorderRadius.all(Radius.circular(10));
               return Padding(
-                key: ValueKey(entry.id),
+                key: ValueKey(_rowId(entry)),
                 padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
                 child: copyableRow(
-                  id: entry.id,
+                  id: _rowId(entry),
                   fileName: entry.fileName,
                   fileType: entry.fileType,
                   filePath: entry.path,
