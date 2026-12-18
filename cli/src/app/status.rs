@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn the_status_fits_the_width_for_wide_alias() {
-        for alias in ["小米手机", "Cute Tomato 🍅", "ｱｲｳ"] {
+        for alias in ["小米手机", "Cute Tomato 🍅", "ｱｲｳ", "Love \u{2764}\u{fe0f}"] {
             let status = transfer_status(Category::Receive, alias, 50, 100, 1000.0, 80);
 
             assert_eq!(visible_width(&status), 80, "alias {alias}");
