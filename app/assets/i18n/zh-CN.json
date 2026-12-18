@@ -201,6 +201,17 @@
       "deleteFromHistory": "从历史记录中删除"
     }
   },
+  "copyReceived": {
+    "copyText": "复制文字",
+    "copyImage": "复制图片",
+    "copyFile": "复制文件",
+    "copying": "复制中",
+    "copied": "已复制",
+    "failed": "复制失败",
+    "failedMessage": "复制失败，请检查文件或稍后重试",
+    "hintHistory": "左键打开，右键点缩略图或文字即可复制",
+    "hintReceiving": "已接收的文件可左键打开，右键复制"
+  },
   "apkPickerPage": {
     "title": "应用（APK）",
     "excludeSystemApps": "排除系统应用",
