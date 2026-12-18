@@ -233,21 +233,29 @@ impl TextBuffer {
     /// Inserts pasted text as a single operation, normalizing CRLF and
     /// standalone CR line endings to LF.
     fn paste(&mut self, text: &str) {
+        let mut segment = String::new();
         let mut chars = text.chars().peekable();
         while let Some(c) = chars.next() {
             match c {
-                '\r' => {
-                    if chars.peek() == Some(&'\n') {
+                '\r' | '\n' => {
+                    if c == '\r' && chars.peek() == Some(&'\n') {
                         chars.next();
                     }
+                    self.insert_str(&segment);
+                    segment.clear();
                     self.insert_line_break();
                 }
-                '\n' => self.insert_line_break(),
-                '\t' => self.insert('\t'),
-                c if !c.is_control() => self.insert(c),
+                c if c == '\t' || !c.is_control() => segment.push(c),
                 _ => {}
             }
         }
+        self.insert_str(&segment);
+    }
+
+    fn insert_str(&mut self, text: &str) {
+        let line = &mut self.lines[self.line];
+        line.insert_str(byte_index(line, self.column), text);
+        self.column += text.chars().count();
     }
 
     fn line_len(&self) -> usize {
@@ -611,5 +619,29 @@ mod tests {
 
         assert_eq!(buffer.text(), "a1\n2\n3\n4\tb");
         assert_eq!((buffer.line, buffer.column), (3, 2));
+    }
+
+    #[test]
+    fn paste_keeps_multibyte_characters_and_the_cursor_column() {
+        let mut buffer = typed("äb");
+        buffer.column = 1;
+
+        buffer.paste("ö😀\nü😀");
+
+        assert_eq!(buffer.text(), "äö😀\nü😀b");
+        assert_eq!((buffer.line, buffer.column), (1, 2));
+    }
+
+    #[test]
+    fn paste_handles_a_large_single_line_quickly() {
+        let mut buffer = TextBuffer::new();
+        let text = "x".repeat(256 * 1024);
+
+        let start = std::time::Instant::now();
+        buffer.paste(&text);
+
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        assert_eq!(buffer.column, text.len());
+        assert_eq!(buffer.lines.len(), 1);
     }
 }
