@@ -16,6 +16,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio_stream::StreamExt;
@@ -200,6 +201,10 @@ pub(crate) struct WebDownloadState {
 
     /// Maps client IPs to the number of failed PIN attempts.
     pub(crate) pin_attempts: Mutex<LruCache<IpAddr, u32>>,
+
+    /// Monotonic identifier assigned to each pending prepare-download request
+    /// so a superseded request cannot clear a newer session for the same IP.
+    pub(crate) next_request_id: AtomicU64,
 }
 
 impl WebDownloadState {
@@ -210,6 +215,7 @@ impl WebDownloadState {
             event_tx: config.event_tx,
             sessions: Mutex::new(HashMap::new()),
             pin_attempts: Mutex::new(LruCache::new(NonZeroUsize::new(200).unwrap())),
+            next_request_id: AtomicU64::new(0),
         }
     }
 }
@@ -278,6 +284,9 @@ pub(crate) struct WebDownloadSession {
 
     /// `false` while the prepare-download request is waiting for the application's decision.
     accepted: bool,
+
+    /// Identifies the `prepare_download` request that owns this session entry.
+    request_id: u64,
 }
 
 pub(crate) fn index(state: &AppState) -> Response<BoxedBody> {
@@ -341,6 +350,7 @@ pub(crate) async fn prepare_download(
 
     // One session per IP; a new request replaces any previous session of this client.
     let session_id = client_info.ip.to_string();
+    let request_id = web.next_request_id.fetch_add(1, Ordering::Relaxed);
     {
         let mut sessions = web.sessions.lock().await;
         sessions.insert(
@@ -348,13 +358,14 @@ pub(crate) async fn prepare_download(
             WebDownloadSession {
                 ip: client_info.ip,
                 accepted: false,
+                request_id,
             },
         );
     }
 
     // Removes the pending session again if this request is declined or aborted
     // before the application accepted it.
-    let mut pending_guard = PendingWebSessionGuard::new(web.clone(), session_id.clone());
+    let mut pending_guard = PendingWebSessionGuard::new(web.clone(), session_id.clone(), request_id);
 
     let (decision_tx, decision_rx) = oneshot::channel();
     let event = WebDownloadEvent::PrepareDownload {
@@ -381,9 +392,14 @@ pub(crate) async fn prepare_download(
 
     {
         let mut sessions = web.sessions.lock().await;
-        if let Some(session) = sessions.get_mut(&session_id) {
-            session.accepted = true;
-        }
+        sessions.insert(
+            session_id.clone(),
+            WebDownloadSession {
+                ip: client_info.ip,
+                accepted: true,
+                request_id,
+            },
+        );
     }
     pending_guard.disarm();
 
@@ -539,14 +555,16 @@ fn file_content_body(content: FileContent) -> BoxedBody {
 struct PendingWebSessionGuard {
     web: Arc<WebDownloadState>,
     session_id: String,
+    request_id: u64,
     armed: bool,
 }
 
 impl PendingWebSessionGuard {
-    fn new(web: Arc<WebDownloadState>, session_id: String) -> Self {
+    fn new(web: Arc<WebDownloadState>, session_id: String, request_id: u64) -> Self {
         Self {
             web,
             session_id,
+            request_id,
             armed: true,
         }
     }
@@ -559,7 +577,7 @@ impl PendingWebSessionGuard {
     /// Removes the pending session immediately.
     async fn clear(&mut self) {
         self.armed = false;
-        clear_pending_session(&self.web, &self.session_id).await;
+        clear_pending_session(&self.web, &self.session_id, self.request_id).await;
     }
 }
 
@@ -570,17 +588,18 @@ impl Drop for PendingWebSessionGuard {
         }
         let web = self.web.clone();
         let session_id = std::mem::take(&mut self.session_id);
+        let request_id = self.request_id;
         tokio::spawn(async move {
-            clear_pending_session(&web, &session_id).await;
+            clear_pending_session(&web, &session_id, request_id).await;
         });
     }
 }
 
-async fn clear_pending_session(web: &WebDownloadState, session_id: &str) {
+async fn clear_pending_session(web: &WebDownloadState, session_id: &str, request_id: u64) {
     let mut sessions = web.sessions.lock().await;
     if sessions
         .get(session_id)
-        .is_some_and(|session| !session.accepted)
+        .is_some_and(|session| !session.accepted && session.request_id == request_id)
     {
         sessions.remove(session_id);
     }
