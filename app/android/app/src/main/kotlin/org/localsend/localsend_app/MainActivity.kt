@@ -10,6 +10,7 @@ import android.database.Cursor
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.Settings
@@ -46,6 +47,18 @@ class MainActivity : FlutterActivity() {
     /// replay them through the regular plugin path.
     private val pendingShareIntents = mutableListOf<Intent>()
     private var shareIntentReady = false
+
+    /// Android keeps the intent that started the task, and hands it back to the activity when it
+    /// restores it after the process was killed (savedInstanceState != null). For a share, that
+    /// intent is a share that was already handled; share_handler would copy and select it again,
+    /// next to the new share that arrives through onNewIntent. A new share starts the activity
+    /// with savedInstanceState == null, or arrives through onNewIntent, so none is lost here.
+    override fun onCreate(savedInstanceState: Bundle?) {
+        if (savedInstanceState != null && (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)) {
+            intent = Intent(Intent.ACTION_MAIN)
+        }
+        super.onCreate(savedInstanceState)
+    }
 
     override fun onNewIntent(intent: Intent) {
         if (!shareIntentReady && (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)) {
