@@ -62,6 +62,9 @@ final serverProvider = NotifierProvider<ServerService, ServerState?>(
   },
 );
 
+/// Holds the last error when starting the HTTP server failed, or null when running or stopped intentionally.
+final serverStartErrorProvider = StateProvider<String?>((ref) => null, debugLabel: 'serverStartErrorProvider');
+
 class ServerService extends Notifier<ServerState?> {
   late final _serverUtils = ServerUtils(
     refFunc: () => ref,
@@ -74,8 +77,23 @@ class ServerService extends Notifier<ServerState?> {
   late final _sendController = SendController(_serverUtils);
 
   StreamSubscription<HttpServerEvent>? _subscription;
+  Future<void> _lifecycleQueue = Future<void>.value();
 
   ServerService();
+
+  /// Serializes server lifecycle operations so concurrent starts, stops, and restarts cannot interleave.
+  Future<T> _runExclusive<T>(Future<T> Function() action) async {
+    final previous = _lifecycleQueue;
+    final completer = Completer<void>();
+    _lifecycleQueue = completer.future;
+
+    await previous;
+    try {
+      return await action();
+    } finally {
+      completer.complete();
+    }
+  }
 
   @override
   ServerState? init() {
@@ -99,7 +117,7 @@ class ServerService extends Notifier<ServerState?> {
   }
 
   /// Starts the server from user settings.
-  Future<ServerState?> startServerFromSettings() async {
+  Future<ServerState?> startServerFromSettings() {
     final settings = ref.read(settingsProvider);
     return startServer(
       alias: settings.alias,
@@ -113,6 +131,22 @@ class ServerService extends Notifier<ServerState?> {
   /// ([WebShareDownload], so web browsers can download the offered files)
   /// or the upload page ([WebShareUpload], so web browsers can upload files).
   Future<ServerState?> startServer({
+    required String alias,
+    required int port,
+    required bool https,
+    WebShareState? web,
+  }) {
+    return _runExclusive(
+      () => _startServerInternal(
+        alias: alias,
+        port: port,
+        https: https,
+        web: web,
+      ),
+    );
+  }
+
+  Future<ServerState?> _startServerInternal({
     required String alias,
     required int port,
     required bool https,
@@ -207,6 +241,7 @@ class ServerService extends Notifier<ServerState?> {
     } catch (e) {
       await subscription.cancel();
       _syncServerState(alias: alias, port: port, https: https, serverRunning: false, download: false);
+      ref.notifier(serverStartErrorProvider).setState((_) => e.toString());
       _logger.warning('Failed to start server', e);
       rethrow;
     }
@@ -221,23 +256,36 @@ class ServerService extends Notifier<ServerState?> {
       web: web,
     );
 
+    ref.notifier(serverStartErrorProvider).setState((_) => null);
     state = newServerState;
     _logger.info('Server started. (Port: $port, ${https ? 'HTTPS' : 'HTTP'} only)');
     return newServerState;
   }
 
-  Future<void> stopServer() async {
+  Future<void> stopServer() {
+    return _runExclusive(_stopServerInternal);
+  }
+
+  Future<void> _stopServerInternal() async {
     _logger.info('Stopping server...');
     await _subscription?.cancel();
     _subscription = null;
     await ref.redux(parentIsolateProvider).dispatchAsync(IsolateHttpServerStopAction());
+    ref.notifier(serverStartErrorProvider).setState((_) => null);
     state = null;
     _logger.info('Server stopped.');
   }
 
-  Future<ServerState?> restartServerFromSettings() async {
-    await stopServer();
-    return await startServerFromSettings();
+  Future<ServerState?> restartServerFromSettings() {
+    return _runExclusive(() async {
+      await _stopServerInternal();
+      final settings = ref.read(settingsProvider);
+      return _startServerInternal(
+        alias: settings.alias,
+        port: settings.port,
+        https: settings.https,
+      );
+    });
   }
 
   Future<ServerState?> restartServer({
@@ -245,9 +293,11 @@ class ServerService extends Notifier<ServerState?> {
     required int port,
     required bool https,
     WebShareState? web,
-  }) async {
-    await stopServer();
-    return await startServer(alias: alias, port: port, https: https, web: web);
+  }) {
+    return _runExclusive(() async {
+      await _stopServerInternal();
+      return _startServerInternal(alias: alias, port: port, https: https, web: web);
+    });
   }
 
   Future<void> acceptFileRequest(Map<String, String> fileNameMap) async {
@@ -406,25 +456,27 @@ class ServerService extends Notifier<ServerState?> {
 
   /// Restarts the server with its current configuration after its listening socket died.
   Future<void> _restartDeadServer() async {
-    final current = state;
-    if (current == null) {
-      return;
-    }
-
     try {
-      await restartServer(
-        alias: current.alias,
-        port: current.port,
-        https: current.https,
-        web: switch (current.web) {
-          // Sessions do not survive a server restart.
-          WebShareDownload(:final state, :final pin) => WebShareDownload(
-            state: state.copyWith(sessions: {}),
-            pin: pin,
-          ),
-          final other => other,
-        },
-      );
+      await _runExclusive(() async {
+        final current = state;
+        if (current == null) {
+          return;
+        }
+        await _stopServerInternal();
+        await _startServerInternal(
+          alias: current.alias,
+          port: current.port,
+          https: current.https,
+          web: switch (current.web) {
+            // Sessions do not survive a server restart.
+            WebShareDownload(:final state, :final pin) => WebShareDownload(
+              state: state.copyWith(sessions: {}),
+              pin: pin,
+            ),
+            final other => other,
+          },
+        );
+      });
     } catch (e) {
       _logger.severe('Failed to restart the server after its listener failed', e);
     }

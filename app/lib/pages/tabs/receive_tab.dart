@@ -6,6 +6,7 @@ import 'package:localsend_app/pages/changelog_page.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/receive_history_page.dart';
+import 'package:localsend_app/pages/tabs/settings_tab_controller.dart';
 import 'package:localsend_app/pages/web_share_page.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
@@ -40,6 +41,9 @@ class _ReceiveTabState extends State<ReceiveTab> {
   /// This extra boolean is needed to delay the animation
   bool _showHistoryButton = true;
 
+  /// Whether a manual server start retry is currently in progress
+  bool _startingServer = false;
+
   Future<void> _toggleAdvanced() async {
     if (_showAdvanced) {
       setState(() => _showAdvanced = false);
@@ -55,10 +59,32 @@ class _ReceiveTabState extends State<ReceiveTab> {
     }
   }
 
+  Future<void> _retryStartServer() async {
+    if (_startingServer) {
+      return;
+    }
+    setState(() => _startingServer = true);
+    try {
+      await context.ref.notifier(serverProvider).startServerFromSettings();
+    } catch (_) {
+      // The failure message is surfaced persistently via [serverStartErrorProvider].
+    } finally {
+      if (mounted) {
+        setState(() => _startingServer = false);
+      }
+    }
+  }
+
+  void _openNetworkSettings() {
+    context.ref.redux(settingsTabControllerProvider).dispatch(SetAdvancedAction(true));
+    context.ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.settings));
+  }
+
   @override
   Widget build(BuildContext context) {
     final alias = context.watch(settingsProvider.select((s) => s.alias));
     final serverState = context.watch(serverProvider);
+    final serverStartError = context.watch(serverStartErrorProvider);
     final localIps = context.watch(localIpProvider.select((s) => s.localIps));
 
     return Stack(
@@ -103,6 +129,45 @@ class _ReceiveTabState extends State<ReceiveTab> {
                             textAlign: TextAlign.center,
                           ),
                         ),
+                        if (serverState == null && serverStartError != null) ...[
+                          const SizedBox(height: 16),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(
+                              serverStartError,
+                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                              textAlign: TextAlign.center,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: _startingServer ? null : _retryStartServer,
+                                icon: _startingServer
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.refresh),
+                                label: Text(t.general.start),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _openNetworkSettings,
+                                icon: const Icon(Icons.settings),
+                                label: Text(t.general.settings),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
