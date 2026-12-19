@@ -10,6 +10,11 @@ part 'send_session_state.mapper.dart';
 class SendSessionState with SendSessionStateMappable implements SessionState {
   final String sessionId;
   final String? remoteSessionId; // v2
+
+  /// How many parallel uploads the receiver named when it accepted the
+  /// session, `null` if it named none.
+  final int? parallelUploads;
+
   final bool background;
 
   @override
@@ -35,6 +40,7 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
   const SendSessionState({
     required this.sessionId,
     required this.remoteSessionId,
+    this.parallelUploads,
     required this.background,
     required this.status,
     required this.target,
@@ -51,7 +57,7 @@ class SendSessionState with SendSessionStateMappable implements SessionState {
   /// SendingFile.
   @override
   String toString() {
-    return 'SendSessionState(sessionId: $sessionId, remoteSessionId: $remoteSessionId, background: $background, status: $status, target: $target, files: $files, hashedFileCount: $hashedFileCount, startTime: $startTime, endTime: $endTime, sendingTasks: $sendingTasks, errorMessage: $errorMessage)';
+    return 'SendSessionState(sessionId: $sessionId, remoteSessionId: $remoteSessionId, parallelUploads: $parallelUploads, background: $background, status: $status, target: $target, files: $files, hashedFileCount: $hashedFileCount, startTime: $startTime, endTime: $endTime, sendingTasks: $sendingTasks, errorMessage: $errorMessage)';
   }
 }
 

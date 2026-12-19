@@ -46,6 +46,9 @@ final sendProvider = NotifierProvider<SendNotifier, Map<String, SendSessionState
   return SendNotifier();
 });
 
+/// The counter that a receiver adds to a name that is taken, e.g. " (2)" in "photo (2).jpg".
+final _nameCounter = RegExp(r' \(\d+\)(?=(\.[^./]*)?$)');
+
 class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   SendNotifier();
 
@@ -393,10 +396,12 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       try {
         fileMap = response.response!.files;
         final remoteSessionId = response.response!.sessionId;
+        final parallelUploads = response.response!.parallelUploads;
         state = state.updateSession(
           sessionId: sessionId,
           state: (s) => s?.copyWith(
             remoteSessionId: remoteSessionId,
+            parallelUploads: parallelUploads,
           ),
         );
       } catch (e) {
@@ -675,6 +680,14 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       return;
     }
 
+    // A receiver that does not say how many uploads it accepts may save two
+    // files of the same name that arrive at the same time under one name, so
+    // that one overwrites the other. It gets such files one after the other.
+    // "photo (2).jpg" counts as "photo.jpg": a receiver that has a "photo.jpg"
+    // saves another one under that name.
+    final names = <String>{};
+    final sameNames = files.any((file) => !names.add(file.file.fileName.toLowerCase().replaceFirst(_nameCounter, '')));
+
     final taskResult = ref
         .redux(parentIsolateProvider)
         .dispatchTakeResult(
@@ -682,6 +695,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             remoteSessionId: sessionState.remoteSessionId,
             files: uploadFiles,
             device: sessionState.target,
+            parallelUploads: sessionState.parallelUploads ?? (sameNames ? 1 : null),
           ),
         );
 

@@ -11,9 +11,18 @@ use tokio_util::sync::CancellationToken;
 pub(crate) const MAX_CONNECTIONS: usize = 64;
 
 /// How many connections a single peer may hold, so that one peer cannot take
-/// every slot. Real peers use a few: a sender uploads two files in parallel
-/// and browsers open up to six connections per host.
-pub(crate) const MAX_CONNECTIONS_PER_IP: usize = 8;
+/// every slot. Real peers use a few: a sender uploads up to
+/// [PARALLEL_UPLOADS] files in parallel and browsers open up to six
+/// connections per host.
+pub(crate) const MAX_CONNECTIONS_PER_IP: usize = 16;
+
+/// How many files a sender is told it may upload in parallel. Fewer than
+/// [MAX_CONNECTIONS_PER_IP], because the sender holds other connections
+/// beside its uploads, and a connection above the limit is closed without an
+/// answer.
+pub(crate) const PARALLEL_UPLOADS: u32 = 12;
+
+const _: () = assert!((PARALLEL_UPLOADS as usize) < MAX_CONNECTIONS_PER_IP);
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum LimitReached {

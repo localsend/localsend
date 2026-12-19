@@ -286,10 +286,14 @@ class IsolateHttpUploadFilesAction extends ReduxActionWithResult<IsolateControll
   final List<HttpUploadFile> files;
   final Device device;
 
+  /// See [HttpUploadFilesTask.parallelUploads].
+  final int? parallelUploads;
+
   IsolateHttpUploadFilesAction({
     required this.remoteSessionId,
     required this.files,
     required this.device,
+    this.parallelUploads,
   });
 
   @override
@@ -304,6 +308,7 @@ class IsolateHttpUploadFilesAction extends ReduxActionWithResult<IsolateControll
         remoteSessionId: remoteSessionId,
         files: files,
         device: device,
+        parallelUploads: parallelUploads,
       ),
       taskId: taskId,
     );

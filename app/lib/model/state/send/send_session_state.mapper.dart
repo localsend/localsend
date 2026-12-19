@@ -34,6 +34,12 @@ class SendSessionStateMapper extends ClassMapperBase<SendSessionState> {
     'remoteSessionId',
     _$remoteSessionId,
   );
+  static int? _$parallelUploads(SendSessionState v) => v.parallelUploads;
+  static const Field<SendSessionState, int> _f$parallelUploads = Field(
+    'parallelUploads',
+    _$parallelUploads,
+    opt: true,
+  );
   static bool _$background(SendSessionState v) => v.background;
   static const Field<SendSessionState, bool> _f$background = Field(
     'background',
@@ -81,6 +87,7 @@ class SendSessionStateMapper extends ClassMapperBase<SendSessionState> {
   final MappableFields<SendSessionState> fields = const {
     #sessionId: _f$sessionId,
     #remoteSessionId: _f$remoteSessionId,
+    #parallelUploads: _f$parallelUploads,
     #background: _f$background,
     #status: _f$status,
     #target: _f$target,
@@ -96,6 +103,7 @@ class SendSessionStateMapper extends ClassMapperBase<SendSessionState> {
     return SendSessionState(
       sessionId: data.dec(_f$sessionId),
       remoteSessionId: data.dec(_f$remoteSessionId),
+      parallelUploads: data.dec(_f$parallelUploads),
       background: data.dec(_f$background),
       status: data.dec(_f$status),
       target: data.dec(_f$target),
@@ -183,6 +191,7 @@ abstract class SendSessionStateCopyWith<$R, $In extends SendSessionState, $Out>
   $R call({
     String? sessionId,
     String? remoteSessionId,
+    int? parallelUploads,
     bool? background,
     SessionStatus? status,
     Device? target,
@@ -234,6 +243,7 @@ class _SendSessionStateCopyWithImpl<$R, $Out>
   $R call({
     String? sessionId,
     Object? remoteSessionId = $none,
+    Object? parallelUploads = $none,
     bool? background,
     SessionStatus? status,
     Device? target,
@@ -247,6 +257,7 @@ class _SendSessionStateCopyWithImpl<$R, $Out>
     FieldCopyWithData({
       if (sessionId != null) #sessionId: sessionId,
       if (remoteSessionId != $none) #remoteSessionId: remoteSessionId,
+      if (parallelUploads != $none) #parallelUploads: parallelUploads,
       if (background != null) #background: background,
       if (status != null) #status: status,
       if (target != null) #target: target,
@@ -262,6 +273,7 @@ class _SendSessionStateCopyWithImpl<$R, $Out>
   SendSessionState $make(CopyWithData data) => SendSessionState(
     sessionId: data.get(#sessionId, or: $value.sessionId),
     remoteSessionId: data.get(#remoteSessionId, or: $value.remoteSessionId),
+    parallelUploads: data.get(#parallelUploads, or: $value.parallelUploads),
     background: data.get(#background, or: $value.background),
     status: data.get(#status, or: $value.status),
     target: data.get(#target, or: $value.target),
