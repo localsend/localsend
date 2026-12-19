@@ -8,13 +8,15 @@ import 'package:localsend_app/model/state/server/web_share_state.dart';
 import 'package:localsend_app/provider/network/server/controller/receive_controller.dart';
 import 'package:localsend_app/provider/network/server/controller/send_controller.dart';
 import 'package:localsend_app/provider/network/server/server_utils.dart';
+import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
+import 'package:localsend_app/util/custom_tls_loader.dart';
 import 'package:localsend_app/util/native/web_pages_loader.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/dto/multicast_dto.dart';
-import 'package:localsend_isolates/rust/api/server.dart' show WebI18n, WebMode, WebParams;
+import 'package:localsend_isolates/rust/api/server.dart' show TlsConfig, WebI18n, WebMode, WebParams;
 import 'package:localsend_isolates/util/rust.dart';
 import 'package:logging/logging.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -134,6 +136,32 @@ class ServerService extends Notifier<ServerState?> {
 
     _logger.info('Starting server...');
 
+    // A user-provided TLS certificate is used only while a "Share via link"
+    // page is served. All other server runs keep the generated self-signed
+    // device identity from the sync state.
+    // Load it before publishing the server state so a broken certificate does
+    // not leave discovery believing that the server is running.
+    TlsConfig? tlsOverride;
+    if (web != null && https) {
+      final persistence = ref.read(persistenceProvider);
+      final certificatePath = persistence.getCustomTlsCertificatePath();
+      final privateKeyPath = persistence.getCustomTlsPrivateKeyPath();
+      if (certificatePath != null && privateKeyPath != null) {
+        try {
+          final customIdentity = await readCustomTlsIdentity(
+            certificatePath: certificatePath,
+            privateKeyPath: privateKeyPath,
+          );
+          tlsOverride = TlsConfig(
+            cert: customIdentity.certificate,
+            privateKey: customIdentity.privateKey,
+          );
+        } catch (e) {
+          throw Exception('Could not load the custom TLS certificate for link sharing: $e');
+        }
+      }
+    }
+
     // The server isolate derives its configuration from the sync state,
     // so it must be published before the start task.
     _syncServerState(alias: alias, port: port, https: https, serverRunning: true, download: web is WebShareDownload);
@@ -143,6 +171,7 @@ class ServerService extends Notifier<ServerState?> {
     // A custom error-403.html replaces the built-in 403 page even while no web
     // share is active; client certificates stay mandatory in that mode.
     final customWebPages = await loadCustomWebPages();
+
     final events = ref
         .redux(parentIsolateProvider)
         .dispatchTakeResult(
@@ -179,6 +208,7 @@ class ServerService extends Notifier<ServerState?> {
               pages: customWebPages,
             ),
             showToken: settings.showToken,
+            tlsOverride: tlsOverride,
           ),
         );
 

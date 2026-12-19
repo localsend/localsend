@@ -7,10 +7,9 @@ import 'package:localsend_app/model/state/server/web_share_state.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
-import 'package:localsend_app/provider/security_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/util/custom_tls_loader.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
-import 'package:localsend_app/util/security_helper.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/util/web_share_helper.dart';
 import 'package:localsend_app/widget/custom_checkbox.dart';
@@ -56,7 +55,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final hasCustomCertificate = ref.read(persistenceProvider).getCustomSecurityContext() != null;
+      final hasCustomCertificate = ref.read(persistenceProvider).hasCustomTlsCertificate();
       // A custom certificate is meant to replace the self-signed warning that
       // browsers show for HTTPS, so start link sharing with encryption enabled.
       _init(encrypted: hasCustomCertificate);
@@ -65,8 +64,8 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
 
   void _init({required bool encrypted}) async {
     final settings = ref.read(settingsProvider);
-    final securityContext = ref.read(securityProvider);
-    final hasCustomCertificate = ref.read(persistenceProvider).getCustomSecurityContext() != null;
+    final persistence = ref.read(persistenceProvider);
+    final hasCustomCertificate = persistence.hasCustomTlsCertificate();
     setState(() {
       _stateEnum = _ServerState.initializing;
       _encrypted = encrypted;
@@ -81,7 +80,10 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
     var certificateHostnames = const <String>[];
     if (hasCustomCertificate) {
       try {
-        certificateHostnames = await certificateDnsNames(securityContext.certificate);
+        final certificatePath = persistence.getCustomTlsCertificatePath();
+        if (certificatePath != null) {
+          certificateHostnames = await readCertificateDnsNames(certificatePath);
+        }
       } catch (e) {
         _logger.warning('Could not read DNS names from the TLS certificate', e);
       }

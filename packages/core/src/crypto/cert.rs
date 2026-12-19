@@ -144,37 +144,11 @@ pub fn verify_cert_from_der(cert: &[u8], public_key: Option<&str>) -> anyhow::Re
     verify_cert_from_cert(parsed_cert, public_key)
 }
 
-/// Verifies a peer certificate in LocalSend's fingerprint-based TLS model.
-///
-/// Unlike [`verify_cert_from_der`], the certificate does not have to be
-/// self-signed: peers may use certificates issued by a CA. LocalSend does not
-/// validate certificate chains; it identifies a peer by the certificate
-/// fingerprint, and the TLS handshake proves possession of the private key.
-/// For an expected peer, the caller compares the fingerprint separately.
-///
-/// Verifies:
-/// - the certificate is currently valid
-/// - the certificate contains the expected public key, if provided
-pub fn verify_peer_cert_from_der(cert: &[u8], public_key: Option<&str>) -> anyhow::Result<()> {
-    let (_, parsed_cert) = X509Certificate::from_der(cert)?;
-    verify_cert_validity_and_public_key(&parsed_cert, public_key)
-}
-
 /// Verifies if the certificate is valid
 /// - according to the signature
 /// - according to the time validity
 /// - according to the public key (if provided)
 fn verify_cert_from_cert(cert: X509Certificate, public_key: Option<&str>) -> anyhow::Result<()> {
-    verify_cert_validity_and_public_key(&cert, public_key)?;
-    cert.verify_signature(None)?;
-
-    Ok(())
-}
-
-fn verify_cert_validity_and_public_key(
-    cert: &X509Certificate,
-    public_key: Option<&str>,
-) -> anyhow::Result<()> {
     if !cert.validity.is_valid() {
         return Err(anyhow::anyhow!("Time validity error"));
     }
@@ -192,6 +166,8 @@ fn verify_cert_validity_and_public_key(
             return Err(anyhow::anyhow!("Public key mismatch"));
         }
     }
+
+    cert.verify_signature(None)?;
 
     Ok(())
 }
@@ -408,10 +384,9 @@ nidU/qXQvBJ7NPUkXXgbcgqxK735iijOqQHmKts=
             loaded.public_key_pem
         );
 
-        // The CA-issued certificate is a valid LocalSend peer certificate even
-        // though it is not self-signed.
-        verify_peer_cert_from_der(leaf_cert.der(), Some(&loaded.public_key_pem)).unwrap();
-        // The strict check only accepts self-signed certificates.
+        // LocalSend's device-to-device certificate check still accepts only
+        // self-signed certificates. The CA-issued chain is only used for the
+        // link-share server.
         assert!(verify_cert_from_pem(chain.clone(), Some(&loaded.public_key_pem)).is_err());
 
         // A private key that does not belong to the leaf certificate is rejected.

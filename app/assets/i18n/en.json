@@ -192,7 +192,7 @@
   },
   "tlsCertificatePage": {
     "title": "TLS certificate",
-    "info": "Use your own TLS certificate for HTTPS connections. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. The certificate becomes this device's TLS identity: its SHA-256 fingerprint changes, so other devices may see this device as a new device. When the certificate contains DNS names, link sharing uses them in the URLs.",
+    "info": "Use your own TLS certificate only for HTTPS \"Share via link\" and \"Receive via link\" sessions. All other connections keep using LocalSend's self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths. When the certificate contains DNS names, link sharing uses them in its URLs.",
     "current": "Current certificate",
     "defaultCertificate": "LocalSend self-signed certificate",
     "customCertificate": "Custom certificate",
@@ -202,14 +202,10 @@
     "notSelected": "No file selected",
     "apply": "Apply",
     "useDefault": "Use default self-signed certificate",
-    "restartConfirmTitle": "Restart server to apply the TLS identity?",
-    "restartConfirmContent": "Active transfers will be interrupted. Other devices will see this device by its new fingerprint.",
-    "success": "Certificate applied.",
+    "success": "Certificate paths saved.",
     "resetSuccess": "Switched back to the self-signed certificate.",
     "readError": "Could not read the file: {error}",
-    "invalidError": "Could not use this certificate: {error}",
-    "changeError": "Could not change the certificate: {error}",
-    "restartError": "The certificate was applied, but the server could not be restarted: {error}"
+    "invalidError": "Could not use this certificate: {error}"
   },
   "receiveHistoryPage": {
     "title": "History",

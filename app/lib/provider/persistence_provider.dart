@@ -47,7 +47,12 @@ const _version = 'ls_version';
 
 // Security keys (generated on first app start)
 const _securityContext = 'ls_security_context';
-const _customTlsSecurityContext = 'ls_custom_tls_security_context';
+const _customTlsCertificatePath = 'ls_custom_tls_certificate_path';
+const _customTlsPrivateKeyPath = 'ls_custom_tls_private_key_path';
+
+// Stored the custom TLS private key in plaintext in an older build. Removed on
+// startup; only the file paths above are persisted now.
+const _legacyCustomTlsSecurityContext = 'ls_custom_tls_security_context';
 
 // WebRTC
 const _signalingServers = 'ls_signaling_servers';
@@ -178,6 +183,10 @@ class PersistenceService {
       await prefs.setString(_securityContext, jsonEncode(await generateSecurityContext()));
     }
 
+    if (prefs.containsKey(_legacyCustomTlsSecurityContext)) {
+      await prefs.remove(_legacyCustomTlsSecurityContext);
+    }
+
     if (isFirstAppStart) {
       final systemAnimations = await getSystemAnimationsStatus();
       if (!systemAnimations) {
@@ -221,38 +230,37 @@ class PersistenceService {
     return SharedPreferencesStorePlatform.instance is SharedPreferencesPortable;
   }
 
-  /// The generated self-signed identity. It stays in place while a custom TLS
-  /// certificate is active, so the device can return to it later.
-  StoredSecurityContext getDefaultSecurityContext() {
+  StoredSecurityContext getSecurityContext() {
     final contextRaw = _prefs.getString(_securityContext)!;
     return StoredSecurityContext.fromJson(jsonDecode(contextRaw));
   }
 
-  StoredSecurityContext? getCustomSecurityContext() {
-    final contextRaw = _prefs.getString(_customTlsSecurityContext);
-    if (contextRaw == null) {
-      return null;
-    }
-    return StoredSecurityContext.fromJson(jsonDecode(contextRaw));
-  }
-
-  /// The effective TLS identity: the user-provided certificate if one is
-  /// configured, otherwise the generated self-signed identity.
-  StoredSecurityContext getSecurityContext() {
-    return getCustomSecurityContext() ?? getDefaultSecurityContext();
-  }
-
-  /// Replaces the generated self-signed identity.
   Future<void> setSecurityContext(StoredSecurityContext context) async {
     await _prefs.setString(_securityContext, jsonEncode(context));
   }
 
-  Future<void> setCustomSecurityContext(StoredSecurityContext context) async {
-    await _prefs.setString(_customTlsSecurityContext, jsonEncode(context));
+  /// File paths of the certificate chain and private key used only by the
+  /// "Share via link" pages. The file contents are never persisted.
+  String? getCustomTlsCertificatePath() => _prefs.getString(_customTlsCertificatePath);
+
+  String? getCustomTlsPrivateKeyPath() => _prefs.getString(_customTlsPrivateKeyPath);
+
+  /// Whether both files of a custom link-share certificate are configured.
+  bool hasCustomTlsCertificate() {
+    return getCustomTlsCertificatePath() != null && getCustomTlsPrivateKeyPath() != null;
   }
 
-  Future<void> clearCustomSecurityContext() async {
-    await _prefs.remove(_customTlsSecurityContext);
+  Future<void> setCustomTlsCertificatePaths({
+    required String certificatePath,
+    required String privateKeyPath,
+  }) async {
+    await _prefs.setString(_customTlsCertificatePath, certificatePath);
+    await _prefs.setString(_customTlsPrivateKeyPath, privateKeyPath);
+  }
+
+  Future<void> clearCustomTlsCertificatePaths() async {
+    await _prefs.remove(_customTlsCertificatePath);
+    await _prefs.remove(_customTlsPrivateKeyPath);
   }
 
   List<String>? getSignalingServers() {

@@ -336,7 +336,7 @@ pub(super) fn verify_cert_from_res(
     let cert = tls_info_ext
         .peer_certificate()
         .ok_or_else(|| anyhow::anyhow!("Certificate not found"))?;
-    crypto::cert::verify_peer_cert_from_der(cert, public_key.as_deref())?;
+    crypto::cert::verify_cert_from_der(cert, public_key.as_deref())?;
     let public_key = match public_key {
         Some(public_key) => public_key,
         None => crypto::cert::public_key_from_cert_der(cert)?,

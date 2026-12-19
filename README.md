@@ -134,13 +134,13 @@ LocalSend uses a secure communication protocol that allows devices to communicat
 
 For more information on the LocalSend Protocol, see the [documentation](https://github.com/localsend/protocol).
 
-### Custom TLS certificate
+### Custom TLS certificate for link sharing
 
-By default, LocalSend generates a self-signed certificate on each device. Under **Settings → Advanced settings → TLS certificate** you can import your own certificate instead: a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. The certificate replaces the generated one for HTTPS server and client connections.
+By default, LocalSend generates a self-signed certificate on each device and uses it for every HTTPS connection. Under **Settings → Advanced settings → TLS certificate** you can configure an additional PEM certificate for the **Share via link** and **Receive via link** pages only: a certificate chain (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key.
 
-If the certificate contains DNS subject alternative names, the **Share via link** page uses them as the host names in the displayed URLs so that browsers accept the certificate. When a custom certificate is configured, that page starts with encryption enabled; without DNS names (or without encryption) it falls back to the local IP addresses.
+Only the paths of the certificate and private key files are saved; their contents are read from disk whenever a link-share server starts. The files must therefore remain at those paths and stay readable. Starting link sharing fails with an error if a configured file cannot be read or does not match. Discovery, device-to-device transfers, and the normal server keep using the generated self-signed device identity, so the device fingerprint does not change. While a link-share server is running, the same port also serves the LocalSend protocol with the custom certificate; end the link sharing to restore the default identity.
 
-LocalSend identifies a device by the SHA-256 fingerprint of its certificate, not by a certificate authority chain. Using a custom certificate therefore changes this device's fingerprint: other devices may need to discover it again, and favorites that refer to the old fingerprint no longer match. Device-to-device HTTPS also requires the other LocalSend instance to accept CA-issued certificates; browsers only need to trust the certificate and the host name must match it.
+When a custom certificate is configured, the link-share page starts with encryption enabled. If the leaf certificate contains DNS subject alternative names, those names are used as the host names in the displayed URLs (wildcards are ignored and local IP addresses are used as a fallback).
 
 ## Dependency Hierarchy
 

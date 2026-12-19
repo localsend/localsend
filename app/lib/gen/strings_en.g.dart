@@ -343,9 +343,9 @@ class Translations$tlsCertificatePage$en {
   /// en: 'TLS certificate'
   String get title => 'TLS certificate';
 
-  /// en: 'Use your own TLS certificate for HTTPS connections. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. The certificate becomes this device's TLS identity: its SHA-256 fingerprint changes, so other devices may see this device as a new device. When the certificate contains DNS names, link sharing uses them in the URLs.'
+  /// en: 'Use your own TLS certificate only for HTTPS "Share via link" and "Receive via link" sessions. All other connections keep using LocalSend's self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths. When the certificate contains DNS names, link sharing uses them in its URLs.'
   String get info =>
-      'Use your own TLS certificate for HTTPS connections. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. The certificate becomes this device\'s TLS identity: its SHA-256 fingerprint changes, so other devices may see this device as a new device. When the certificate contains DNS names, link sharing uses them in the URLs.';
+      'Use your own TLS certificate only for HTTPS "Share via link" and "Receive via link" sessions. All other connections keep using LocalSend\'s self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths. When the certificate contains DNS names, link sharing uses them in its URLs.';
 
   /// en: 'Current certificate'
   String get current => 'Current certificate';
@@ -374,14 +374,8 @@ class Translations$tlsCertificatePage$en {
   /// en: 'Use default self-signed certificate'
   String get useDefault => 'Use default self-signed certificate';
 
-  /// en: 'Restart server to apply the TLS identity?'
-  String get restartConfirmTitle => 'Restart server to apply the TLS identity?';
-
-  /// en: 'Active transfers will be interrupted. Other devices will see this device by its new fingerprint.'
-  String get restartConfirmContent => 'Active transfers will be interrupted. Other devices will see this device by its new fingerprint.';
-
-  /// en: 'Certificate applied.'
-  String get success => 'Certificate applied.';
+  /// en: 'Certificate paths saved.'
+  String get success => 'Certificate paths saved.';
 
   /// en: 'Switched back to the self-signed certificate.'
   String get resetSuccess => 'Switched back to the self-signed certificate.';
@@ -391,12 +385,6 @@ class Translations$tlsCertificatePage$en {
 
   /// en: 'Could not use this certificate: {error}'
   String invalidError({required Object error}) => 'Could not use this certificate: ${error}';
-
-  /// en: 'Could not change the certificate: {error}'
-  String changeError({required Object error}) => 'Could not change the certificate: ${error}';
-
-  /// en: 'The certificate was applied, but the server could not be restarted: {error}'
-  String restartError({required Object error}) => 'The certificate was applied, but the server could not be restarted: ${error}';
 }
 
 // Path: receiveHistoryPage

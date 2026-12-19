@@ -44,10 +44,10 @@ fn rejected(reason: String) -> Error {
 
 /// Verifies the certificate of the remote peer during the TLS handshake.
 ///
-/// LocalSend does not chain peers to an authority: a peer certificate may be
-/// self-signed or issued by a CA. The peer identity is the uppercase-hex
-/// SHA-256 of the certificate in DER format, the same identity the server side
-/// enforces for client certificates in [`crate::http::server`].
+/// LocalSend peers use self-signed certificates, so there is no authority to
+/// chain to. The peer identity is the uppercase-hex SHA-256 of the certificate
+/// in DER format, the same identity the server side enforces for client
+/// certificates in [`crate::http::server`].
 ///
 /// Running the check here instead of on the response is what makes it useful:
 /// the handshake fails before any request bytes are written, so a mismatching
@@ -99,7 +99,7 @@ impl ServerCertVerifier for PinnedServerCertVerifier {
         // The hostname is deliberately ignored: peers are addressed by IP and
         // their certificates carry no matching SAN. The fingerprint below is
         // what identifies the peer.
-        crate::crypto::cert::verify_peer_cert_from_der(end_entity.as_bytes(), None)
+        crate::crypto::cert::verify_cert_from_der(end_entity.as_bytes(), None)
             .map_err(|e| rejected(format!("server certificate is not valid: {e:#}")))?;
 
         if let Some(expected) = &self.expected_fingerprint {
