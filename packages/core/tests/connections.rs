@@ -54,6 +54,36 @@ async fn read_until_closed(stream: &mut TcpStream) -> Vec<u8> {
     buf
 }
 
+/// Sends a request that keeps the connection open and reads its response.
+async fn request_info(stream: &mut TcpStream) -> Vec<u8> {
+    stream
+        .write_all(b"GET /api/localsend/v2/info HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .await
+        .unwrap();
+    let mut response = Vec::new();
+    let read = async {
+        loop {
+            let mut chunk = [0u8; 4096];
+            let n = stream.read(&mut chunk).await.unwrap();
+            response.extend_from_slice(&chunk[..n]);
+            let text = String::from_utf8_lossy(&response).to_ascii_lowercase();
+            if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                let length = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .map_or(0, |value| value.trim().parse::<usize>().unwrap());
+                if n == 0 || body.len() >= length {
+                    break;
+                }
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), read)
+        .await
+        .expect("no response");
+    response
+}
+
 #[tokio::test]
 async fn http2_is_refused() {
     let (port, _stop_tx) = start_test_server().await;
@@ -111,4 +141,28 @@ async fn connections_beyond_the_limit_are_closed() {
         served.is_ok(),
         "no connection was served after one was closed"
     );
+}
+
+/// A sender keeps the connections of a finished transfer open for a while.
+/// They must not make the server refuse the sender's next transfer.
+#[tokio::test]
+async fn connections_waiting_for_a_request_do_not_block_new_ones() {
+    let (port, _stop_tx) = start_test_server().await;
+
+    // Every slot is held by a connection that has served a request and now
+    // waits for its next one.
+    let mut held = Vec::new();
+    for _ in 0..MAX_CONNECTIONS {
+        let mut stream = connect(port).await;
+        assert!(request_info(&mut stream).await.starts_with(b"HTTP/1.1 "));
+        held.push(stream);
+    }
+
+    // One more is served: it takes the slot of the one that waited longest.
+    let mut stream = connect(port).await;
+    assert!(request_info(&mut stream).await.starts_with(b"HTTP/1.1 "));
+    assert!(read_until_closed(&mut held[0]).await.is_empty());
+
+    // The others are still served.
+    assert!(request_info(&mut held[1]).await.starts_with(b"HTTP/1.1 "));
 }
