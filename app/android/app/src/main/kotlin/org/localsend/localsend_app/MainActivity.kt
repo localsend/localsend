@@ -1,5 +1,6 @@
 package org.localsend.localsend_app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ContentResolver
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
@@ -31,6 +33,7 @@ private const val REQUEST_CODE_PICK_DIRECTORY = 1
 private const val REQUEST_CODE_PICK_DIRECTORY_PATH = 2
 private const val REQUEST_CODE_PICK_FILE = 3
 private const val REQUEST_CODE_LOCAL_NETWORK = 4
+private const val REQUEST_CODE_MEDIA_LOCATION = 5
 
 // Not available as a constant in compileSdk 36.
 private const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -48,19 +51,51 @@ class MainActivity : FlutterActivity() {
     private val pendingShareIntents = mutableListOf<Intent>()
     private var shareIntentReady = false
 
+    /// MediaProvider zero-fills the GPS location of photos and videos for apps that do not hold the runtime
+    /// permission ACCESS_MEDIA_LOCATION, and share_handler copies the shared files as soon as it sees the
+    /// intent. So a share of such files is held back until the user has answered the permission dialog.
+    private val pendingMediaLocationIntents = mutableListOf<Intent>()
+
+    /// Android answers a permission request that is made while another one is open as if it was denied. So the
+    /// request for the media location and the one for the local network wait for each other.
+    private var mediaLocationDialogOpen = false
+    private var mediaLocationRequestWaiting = false
+    private var localNetworkRequestWaiting = false
+
     /// Android keeps the intent that started the task, and hands it back to the activity when it
     /// restores it after the process was killed (savedInstanceState != null). For a share, that
     /// intent is a share that was already handled; share_handler would copy and select it again,
     /// next to the new share that arrives through onNewIntent. A new share starts the activity
     /// with savedInstanceState == null, or arrives through onNewIntent, so none is lost here.
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (savedInstanceState != null && (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)) {
+        val launchIntent = intent
+        // An intent flagged as launched from history is skipped by share_handler anyway.
+        val fromHistory = launchIntent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState != null && (launchIntent.action == Intent.ACTION_SEND || launchIntent.action == Intent.ACTION_SEND_MULTIPLE)) {
+            intent = Intent(Intent.ACTION_MAIN)
+        } else if (savedInstanceState == null && !fromHistory && needsMediaLocation(launchIntent)) {
+            pendingMediaLocationIntents.add(launchIntent)
+            // Nothing to copy for share_handler, which reads the launch intent when it attaches.
             intent = Intent(Intent.ACTION_MAIN)
         }
         super.onCreate(savedInstanceState)
+        if (pendingMediaLocationIntents.isNotEmpty()) {
+            requestMediaLocationPermission()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
+        if (needsMediaLocation(intent)) {
+            pendingMediaLocationIntents.add(intent)
+            if (pendingMediaLocationIntents.size == 1) {
+                requestMediaLocationPermission()
+            }
+            return
+        }
+        deliverIntent(intent)
+    }
+
+    private fun deliverIntent(intent: Intent) {
         if (!shareIntentReady && (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)) {
             pendingShareIntents.add(intent)
             return
@@ -68,8 +103,40 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
     }
 
-    /// Returns whether held-back share intents were replayed. Their files are already in the cache
-    /// when this returns, so Dart must not clear the cache on this app start.
+    private fun requestMediaLocationPermission() {
+        if (pendingPermissionResult != null) {
+            // The dialog for the local network is open.
+            mediaLocationRequestWaiting = true
+            return
+        }
+        mediaLocationDialogOpen = true
+        requestPermissions(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION), REQUEST_CODE_MEDIA_LOCATION)
+    }
+
+    /// Whether [intent] shares a file from the media store while ACCESS_MEDIA_LOCATION is not granted.
+    @Suppress("DEPRECATION")
+    private fun needsMediaLocation(intent: Intent): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        return try {
+            val uris = when (intent.action) {
+                Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+                Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList<Uri>()
+                else -> emptyList<Uri>()
+            }
+            uris.any { it.authority == MediaStore.AUTHORITY }
+        } catch (e: Exception) {
+            // Another app sent something else than file addresses: share_handler deals with it.
+            false
+        }
+    }
+
+    /// Returns whether held-back share intents were replayed or still wait for the media location
+    /// dialog. The files of the former are already in the cache when this returns, and those of the
+    /// latter are copied there when the user answers, so Dart must not clear the cache on this app start.
     private fun onShareIntentReady(): Boolean {
         shareIntentReady = true
         val pending = pendingShareIntents.toList()
@@ -77,7 +144,7 @@ class MainActivity : FlutterActivity() {
         for (intent in pending) {
             super.onNewIntent(intent)
         }
-        return pending.isNotEmpty()
+        return pending.isNotEmpty() || pendingMediaLocationIntents.isNotEmpty()
     }
 
     // Overriding the static methods we need from the Java class, as described
@@ -151,7 +218,11 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } else {
                         pendingPermissionResult = result
-                        requestPermissions(arrayOf(PERMISSION_ACCESS_LOCAL_NETWORK), REQUEST_CODE_LOCAL_NETWORK)
+                        if (mediaLocationDialogOpen) {
+                            localNetworkRequestWaiting = true
+                        } else {
+                            requestPermissions(arrayOf(PERMISSION_ACCESS_LOCAL_NETWORK), REQUEST_CODE_LOCAL_NETWORK)
+                        }
                     }
                 }
 
@@ -170,9 +241,24 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CODE_MEDIA_LOCATION) {
+            // Share the files whatever the answer was: without the permission their location is lost, nothing else.
+            val intents = pendingMediaLocationIntents.toList()
+            pendingMediaLocationIntents.clear()
+            intents.forEach { deliverIntent(it) }
+            mediaLocationDialogOpen = false
+            if (localNetworkRequestWaiting) {
+                localNetworkRequestWaiting = false
+                requestPermissions(arrayOf(PERMISSION_ACCESS_LOCAL_NETWORK), REQUEST_CODE_LOCAL_NETWORK)
+            }
+        }
         if (requestCode == REQUEST_CODE_LOCAL_NETWORK) {
             pendingPermissionResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
             pendingPermissionResult = null
+            if (mediaLocationRequestWaiting) {
+                mediaLocationRequestWaiting = false
+                requestMediaLocationPermission()
+            }
         }
     }
 

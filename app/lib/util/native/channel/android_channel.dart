@@ -76,7 +76,7 @@ Future<void> openContentUri({
 /// Tells MainActivity that the Dart side is now subscribed to the share_handler media stream,
 /// so share intents that were held back during app start can be replayed.
 ///
-/// Returns whether any share intent was replayed.
+/// Returns whether any share intent was replayed or waits for the media location dialog.
 /// The replayed shared files are already copied to the cache when this returns.
 Future<bool> flushPendingShareIntentsAndroid() async {
   try {
