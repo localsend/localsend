@@ -8,6 +8,7 @@ final httpServerProvider = Provider((ref) => HttpServerService());
 /// Only one server can run at a time.
 class HttpServerService {
   RsHttpServer? _server;
+  int _startGeneration = 0;
 
   bool get running => _server != null;
 
@@ -30,6 +31,7 @@ class HttpServerService {
       throw StateError('Server already running');
     }
 
+    final generation = ++_startGeneration;
     final server = await startServer(
       port: port,
       tls: tls,
@@ -43,6 +45,10 @@ class HttpServerService {
       web: web,
       showToken: showToken,
     );
+    if (generation != _startGeneration) {
+      await server.stop();
+      throw StateError('Server start was cancelled');
+    }
     _server = server;
     return server.listen();
   }
@@ -125,6 +131,7 @@ class HttpServerService {
   /// Stops the server. The event stream returned by [start] will end.
   /// Completes once the port is released and can be bound again.
   Future<void> stop() async {
+    _startGeneration++;
     final server = _server;
     _server = null;
     await server?.stop();

@@ -254,6 +254,13 @@ class ServerService extends Notifier<ServerState?> {
       await started.future.timeout(_startTimeout);
     } catch (e) {
       await subscription?.cancel();
+      if (e is TimeoutException) {
+        try {
+          await ref.redux(parentIsolateProvider).dispatchAsync(IsolateHttpServerStopAction()).timeout(const Duration(seconds: 2));
+        } catch (stopError) {
+          _logger.warning('Failed to stop server after start timeout', stopError);
+        }
+      }
       _syncServerState(alias: alias, port: port, https: https, serverRunning: false, download: false);
       ref.notifier(serverStartErrorProvider).setState((_) => e.toString());
       _logger.warning('Failed to start server', e);
@@ -272,7 +279,9 @@ class ServerService extends Notifier<ServerState?> {
 
     ref.notifier(serverStartErrorProvider).setState((_) => null);
     state = newServerState;
-    if (_announcedEndpoint != nextEndpoint) {
+    // Web Share can temporarily run over HTTP for browser links and must not
+    // re-advertise an unencrypted endpoint via LAN discovery.
+    if (web == null && _announcedEndpoint != nextEndpoint) {
       _announcedEndpoint = nextEndpoint;
       ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryRestartAction());
     }

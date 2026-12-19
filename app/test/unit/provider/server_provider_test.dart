@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:localsend_app/model/state/server/web_share_state.dart';
 import 'package:localsend_app/model/state/settings_state.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
@@ -413,8 +414,10 @@ void main() {
     addTearDown(hungController.close);
     addTearDown(healthyController.close);
 
+    final recorder = _ActionRecorder();
     int attempt = 0;
     final ref = _createContainer(
+      recorder: recorder,
       startTimeout: const Duration(milliseconds: 50),
       onStart: () {
         attempt++;
@@ -434,11 +437,39 @@ void main() {
     expect(ref.read(serverProvider), isNull);
     expect(ref.read(serverStartErrorProvider), contains('TimeoutException'));
     expect(ref.read(parentIsolateProvider).syncState.serverRunning, isFalse);
+    expect(recorder.actions, ['start', 'stop']);
 
     // Queue must not stay wedged after the timeout.
     final recovered = await ref.notifier(serverProvider).startServer(alias: 'Test Device', port: 53317, https: true);
     expect(recovered, isNotNull);
     expect(ref.read(serverStartErrorProvider), isNull);
+  });
+
+  test('Should not restart discovery when starting Web Share over HTTP', () async {
+    final recorder = _ActionRecorder();
+    final controller = StreamController<HttpServerEvent>();
+    addTearDown(controller.close);
+
+    final ref = _createContainer(
+      recorder: recorder,
+      onStart: () {
+        controller.add(HttpServerStartedEvent());
+        return controller.stream;
+      },
+    );
+    addTearDown(ref.disposeContainer);
+
+    await ref
+        .notifier(serverProvider)
+        .startServer(
+          alias: 'Test Device',
+          port: 53317,
+          https: false,
+          web: const WebShareUpload(pin: null),
+        );
+
+    expect(recorder.actions, ['start']);
+    expect(ref.read(serverProvider)?.https, isFalse);
   });
 
   test('Should report error if server event stream closes before emitting started', () async {
