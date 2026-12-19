@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:localsend_app/model/state/settings_state.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
@@ -286,5 +287,72 @@ void main() {
     expect(ref.read(parentIsolateProvider).syncState.alias, 'Restarted');
     expect(ref.read(parentIsolateProvider).syncState.port, 53318);
     expect(ref.read(parentIsolateProvider).syncState.protocol, ProtocolType.http);
+  });
+
+  test('Should skip stale probe recovery when a replacement server is already running', () async {
+    final recorder = _ActionRecorder();
+    final initialController = StreamController<HttpServerEvent>();
+    final replacementController = StreamController<HttpServerEvent>();
+    addTearDown(initialController.close);
+    addTearDown(replacementController.close);
+
+    // Reserve and immediately release a loopback port so ensureRunning()'s probe fails deterministically.
+    final tempSocket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final closedPort = tempSocket.port;
+    await tempSocket.close();
+
+    final replacementDispatched = Completer<void>();
+    int startCalls = 0;
+
+    final ref = _createContainer(
+      recorder: recorder,
+      onStart: () {
+        startCalls++;
+        if (startCalls == 1) {
+          initialController.add(HttpServerStartedEvent());
+          return initialController.stream;
+        }
+        if (!replacementDispatched.isCompleted) {
+          replacementDispatched.complete();
+        }
+        return replacementController.stream;
+      },
+    );
+    addTearDown(ref.disposeContainer);
+
+    await ref.notifier(serverProvider).startServer(alias: 'Initial', port: closedPort, https: true);
+    recorder.actions.clear();
+
+    // Start the probe against generation 1, then immediately replace the server with generation 2.
+    final probeFuture = ref.notifier(serverProvider).ensureRunning();
+    final restartFuture = ref.notifier(serverProvider).restartServer(alias: 'Replacement', port: 53318, https: true);
+
+    await replacementDispatched.future;
+    replacementController.add(HttpServerStartedEvent());
+
+    await restartFuture;
+    await probeFuture;
+
+    expect(startCalls, 2);
+    expect(recorder.actions, ['stop', 'start']);
+    expect(ref.read(serverProvider)?.alias, 'Replacement');
+    expect(ref.read(serverProvider)?.port, 53318);
+    expect(ref.read(parentIsolateProvider).syncState.serverRunning, isTrue);
+  });
+
+  test('Should record error and reset sync state when IsolateHttpServerStartAction throws', () async {
+    final ref = _createContainer(
+      onStart: () => throw StateError('httpServer is not initialized'),
+    );
+    addTearDown(ref.disposeContainer);
+
+    await expectLater(
+      ref.notifier(serverProvider).startServer(alias: 'Test', port: 53317, https: true),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(ref.read(serverProvider), isNull);
+    expect(ref.read(serverStartErrorProvider), contains('httpServer is not initialized'));
+    expect(ref.read(parentIsolateProvider).syncState.serverRunning, isFalse);
   });
 }

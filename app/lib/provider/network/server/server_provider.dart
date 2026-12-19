@@ -78,6 +78,7 @@ class ServerService extends Notifier<ServerState?> {
 
   StreamSubscription<HttpServerEvent>? _subscription;
   Future<void> _lifecycleQueue = Future<void>.value();
+  int _serverGeneration = 0;
 
   ServerService();
 
@@ -172,74 +173,76 @@ class ServerService extends Notifier<ServerState?> {
     // so it must be published before the start task.
     _syncServerState(alias: alias, port: port, https: https, serverRunning: true, download: web is WebShareDownload);
 
-    final settings = ref.read(settingsProvider);
-    // Custom pages provided by the user next to the executable, if any.
-    // A custom error-403.html replaces the built-in 403 page even while no web
-    // share is active; client certificates stay mandatory in that mode.
-    final customWebPages = await loadCustomWebPages();
-    final events = ref
-        .redux(parentIsolateProvider)
-        .dispatchTakeResult(
-          IsolateHttpServerStartAction(
-            pin: switch (web) {
-              WebShareUpload(:final pin) => pin,
-              _ => settings.receivePin,
-            },
-            verifyChecksums: settings.verifyChecksums,
-            web: WebParams(
-              mode: switch (web) {
-                WebShareDownload(:final state, :final pin) => WebMode.download(
-                  files: {
-                    for (final entry in state.files.entries) entry.key: entry.value.file.toRust(),
-                  },
-                  pin: pin,
-                ),
-                WebShareUpload() => const WebMode.upload(),
-                null => const WebMode.disabled(),
-              },
-              i18N: WebI18n(
-                waiting: t.web.waiting,
-                enterPin: t.web.enterPin,
-                invalidPin: t.web.invalidPin,
-                tooManyAttempts: t.web.tooManyAttempts,
-                rejected: t.web.rejected,
-                uploadRejected: t.sendPage.rejected,
-                busy: t.sendPage.busy,
-                files: t.web.files,
-                fileName: t.web.fileName,
-                size: t.web.size,
-                dropHint: t.sendTab.placeItems,
-              ),
-              pages: customWebPages,
-            ),
-            showToken: settings.showToken,
-          ),
-        );
-
-    final started = Completer<void>();
-    final subscription = events.listen(
-      (event) {
-        if (event is HttpServerStartedEvent) {
-          if (!started.isCompleted) {
-            started.complete();
-          }
-          return;
-        }
-        _handleEvent(event);
-      },
-      onError: (Object error) {
-        if (!started.isCompleted) {
-          started.completeError(error);
-        } else {
-          _logger.severe('HTTP server error: $error');
-        }
-      },
-    );
-
+    final generation = ++_serverGeneration;
+    StreamSubscription<HttpServerEvent>? subscription;
     try {
+      final settings = ref.read(settingsProvider);
+      // Custom pages provided by the user next to the executable, if any.
+      // A custom error-403.html replaces the built-in 403 page even while no web
+      // share is active; client certificates stay mandatory in that mode.
+      final customWebPages = await loadCustomWebPages();
+      final events = ref
+          .redux(parentIsolateProvider)
+          .dispatchTakeResult(
+            IsolateHttpServerStartAction(
+              pin: switch (web) {
+                WebShareUpload(:final pin) => pin,
+                _ => settings.receivePin,
+              },
+              verifyChecksums: settings.verifyChecksums,
+              web: WebParams(
+                mode: switch (web) {
+                  WebShareDownload(:final state, :final pin) => WebMode.download(
+                    files: {
+                      for (final entry in state.files.entries) entry.key: entry.value.file.toRust(),
+                    },
+                    pin: pin,
+                  ),
+                  WebShareUpload() => const WebMode.upload(),
+                  null => const WebMode.disabled(),
+                },
+                i18N: WebI18n(
+                  waiting: t.web.waiting,
+                  enterPin: t.web.enterPin,
+                  invalidPin: t.web.invalidPin,
+                  tooManyAttempts: t.web.tooManyAttempts,
+                  rejected: t.web.rejected,
+                  uploadRejected: t.sendPage.rejected,
+                  busy: t.sendPage.busy,
+                  files: t.web.files,
+                  fileName: t.web.fileName,
+                  size: t.web.size,
+                  dropHint: t.sendTab.placeItems,
+                ),
+                pages: customWebPages,
+              ),
+              showToken: settings.showToken,
+            ),
+          );
+
+      final started = Completer<void>();
+      subscription = events.listen(
+        (event) {
+          if (event is HttpServerStartedEvent) {
+            if (!started.isCompleted) {
+              started.complete();
+            }
+            return;
+          }
+          _handleEvent(event, generation);
+        },
+        onError: (Object error) {
+          if (!started.isCompleted) {
+            started.completeError(error);
+          } else {
+            _logger.severe('HTTP server error: $error');
+          }
+        },
+      );
+
       await started.future;
     } catch (e) {
-      await subscription.cancel();
+      await subscription?.cancel();
       _syncServerState(alias: alias, port: port, https: https, serverRunning: false, download: false);
       ref.notifier(serverStartErrorProvider).setState((_) => e.toString());
       _logger.warning('Failed to start server', e);
@@ -385,7 +388,7 @@ class ServerService extends Notifier<ServerState?> {
     _sendController.declineRequest(sessionId);
   }
 
-  void _handleEvent(HttpServerEvent event) {
+  void _handleEvent(HttpServerEvent event, int serverGeneration) {
     switch (event) {
       case HttpServerStartedEvent():
         break;
@@ -417,16 +420,16 @@ class ServerService extends Notifier<ServerState?> {
         _sendController.onFileDownload(event);
       case HttpServerListenerFailedEvent():
         // ignore: discarded_futures
-        _restartAfterListenerFailure(event.error);
+        _restartAfterListenerFailure(event.error, serverGeneration);
     }
   }
 
   /// Restarts the server after its listening socket failed permanently,
   /// e.g. because iOS reclaimed it while the app was suspended.
   /// The Rust server has already stopped itself at this point.
-  Future<void> _restartAfterListenerFailure(String error) async {
+  Future<void> _restartAfterListenerFailure(String error, int failedGeneration) async {
     _logger.warning('The server listener failed: $error. Restarting server.');
-    await _restartDeadServer();
+    await _restartDeadServer(failedGeneration);
   }
 
   bool _probeInFlight = false;
@@ -438,6 +441,7 @@ class ServerService extends Notifier<ServerState?> {
       return;
     }
 
+    final probedGeneration = _serverGeneration;
     _probeInFlight = true;
     try {
       final socket = await Socket.connect(
@@ -448,18 +452,19 @@ class ServerService extends Notifier<ServerState?> {
       socket.destroy();
     } catch (e) {
       _logger.warning('The server did not accept a probe connection: $e. Restarting server.');
-      await _restartDeadServer();
+      await _restartDeadServer(probedGeneration);
     } finally {
       _probeInFlight = false;
     }
   }
 
   /// Restarts the server with its current configuration after its listening socket died.
-  Future<void> _restartDeadServer() async {
+  /// Skips recovery if the failed server instance has already been stopped or replaced.
+  Future<void> _restartDeadServer(int failedGeneration) async {
     try {
       await _runExclusive(() async {
         final current = state;
-        if (current == null) {
+        if (current == null || _serverGeneration != failedGeneration) {
           return;
         }
         await _stopServerInternal();
