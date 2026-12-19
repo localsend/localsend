@@ -135,10 +135,19 @@ Future<void> setupHttpUploadIsolate(
           return;
       }
 
-      // One client for the whole task: pinned to the receiver, so no file
-      // content can be streamed to a different peer, and shared by all files
-      // of the task so the connection is reused.
-      final client = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+      // The clients of the task, each pinned to the receiver, so no file
+      // content can be streamed to a different peer. A client keeps its
+      // connection open, so the next file reuses it.
+      //
+      // Every upload that runs at the same time has a client of its own, so
+      // the task opens as many connections as it uploads files at once. One
+      // client for all of them opens many more: while an upload waits for a
+      // new connection, a connection that another upload has finished on is
+      // handed to it, the new connection is still set up and kept, and the
+      // upload that finished sets up another one for its next file. A
+      // receiver accepts only a few connections from one device.
+      final clients = <RsHttpClient>[];
+      final idleClients = <RsHttpClient>[];
 
       final cancelToken = createCancellationToken();
       ref.read(_cancelTokenProvider).putIfAbsent(task.id, () => cancelToken);
@@ -155,6 +164,14 @@ Future<void> setupHttpUploadIsolate(
               data: HttpUploadFileStartedEvent(fileId: file.fileId),
             ),
           );
+
+          final RsHttpClient client;
+          if (idleClients.isNotEmpty) {
+            client = idleClients.removeLast();
+          } else {
+            client = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+            clients.add(client);
+          }
 
           try {
             final filePath = file.filePath;
@@ -217,6 +234,8 @@ Future<void> setupHttpUploadIsolate(
                 ),
               ),
             );
+          } finally {
+            idleClients.add(client);
           }
         }).drain<void>();
 
@@ -228,9 +247,11 @@ Future<void> setupHttpUploadIsolate(
       } finally {
         ref.read(_cancelTokenProvider).remove(task.id);
         // Closes the connections to the receiver. Without this they stay open
-        // until the garbage collector frees the client, and the receiver
+        // until the garbage collector frees the clients, and the receiver
         // counts them against the connections it accepts from this device.
-        client.dispose();
+        for (final client in clients) {
+          client.dispose();
+        }
       }
     },
   );
