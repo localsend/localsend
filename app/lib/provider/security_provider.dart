@@ -27,11 +27,50 @@ class SecurityService extends ReduxNotifier<StoredSecurityContext> {
 }
 
 /// Generates a new [StoredSecurityContext] and persists it.
+///
+/// This also removes a configured custom TLS certificate, so the device gets a
+/// fresh generated identity.
 class ResetSecurityContextAction extends AsyncReduxAction<SecurityService, StoredSecurityContext> {
   @override
   Future<StoredSecurityContext> reduce() async {
     final securityContext = await generateSecurityContext();
+    await notifier._persistence.clearCustomSecurityContext();
     await notifier._persistence.setSecurityContext(securityContext);
     return securityContext;
+  }
+}
+
+/// Validates and saves a user-provided TLS certificate and private key.
+///
+/// The certificate becomes the device's TLS identity for both HTTPS server and
+/// client connections. Its leaf certificate fingerprint is the device
+/// fingerprint from now on.
+class ApplyCustomTlsCertificateAction extends AsyncReduxAction<SecurityService, StoredSecurityContext> {
+  final String certificate;
+  final String privateKey;
+
+  ApplyCustomTlsCertificateAction({
+    required this.certificate,
+    required this.privateKey,
+  });
+
+  @override
+  Future<StoredSecurityContext> reduce() async {
+    final securityContext = await securityContextFromCertificate(
+      certificate: certificate,
+      privateKey: privateKey,
+    );
+    await notifier._persistence.setCustomSecurityContext(securityContext);
+    return securityContext;
+  }
+}
+
+/// Removes the custom TLS certificate and returns to the generated self-signed
+/// device identity.
+class UseDefaultTlsCertificateAction extends AsyncReduxAction<SecurityService, StoredSecurityContext> {
+  @override
+  Future<StoredSecurityContext> reduce() async {
+    await notifier._persistence.clearCustomSecurityContext();
+    return notifier._persistence.getDefaultSecurityContext();
   }
 }

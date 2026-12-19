@@ -134,6 +134,14 @@ LocalSend uses a secure communication protocol that allows devices to communicat
 
 For more information on the LocalSend Protocol, see the [documentation](https://github.com/localsend/protocol).
 
+### Custom TLS certificate
+
+By default, LocalSend generates a self-signed certificate on each device. Under **Settings → Advanced settings → TLS certificate** you can import your own certificate instead: a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. The certificate replaces the generated one for HTTPS server and client connections.
+
+If the certificate contains DNS subject alternative names, the **Share via link** page uses them as the host names in the displayed URLs so that browsers accept the certificate. When a custom certificate is configured, that page starts with encryption enabled; without DNS names (or without encryption) it falls back to the local IP addresses.
+
+LocalSend identifies a device by the SHA-256 fingerprint of its certificate, not by a certificate authority chain. Using a custom certificate therefore changes this device's fingerprint: other devices may need to discover it again, and favorites that refer to the old fingerprint no longer match. Device-to-device HTTPS also requires the other LocalSend instance to accept CA-issued certificates; browsers only need to trust the certificate and the host name must match it.
+
 ## Dependency Hierarchy
 
 ![Dependency hierarchy](support/docs/dependency-hierarchy.svg)

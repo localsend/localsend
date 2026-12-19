@@ -21,6 +21,24 @@ Future<KeyPair> generateKeyPair() => RustLib.instance.api.crateApiCryptoGenerate
 /// certificate whose SHA-256 fingerprint identifies the device.
 Future<SecurityContext> generateSecurityContext() => RustLib.instance.api.crateApiCryptoGenerateSecurityContext();
 
+/// Builds a device TLS identity from a user-provided TLS certificate and its
+/// private key.
+///
+/// [certificate] is a PEM certificate chain: the leaf certificate first,
+/// optionally followed by intermediate certificates. [private_key] is an
+/// unencrypted PEM private key that matches the leaf certificate. The returned
+/// context uses the certificate's SHA-256 fingerprint as the device identity.
+Future<SecurityContext> securityContextFromCertificate({required String certificate, required String privateKey}) =>
+    RustLib.instance.api.crateApiCryptoSecurityContextFromCertificate(certificate: certificate, privateKey: privateKey);
+
+/// Returns the DNS names from the subject alternative name extension of the
+/// leaf certificate in [certificate] (PEM).
+///
+/// Link sharing can show URLs using these names so that browsers accept the
+/// certificate as matching the host.
+Future<List<String>> certificateDnsNames({required String certificate}) =>
+    RustLib.instance.api.crateApiCryptoCertificateDnsNames(certificate: certificate);
+
 /// Computes the SHA-256 checksum of a file, reported as the final
 /// [RsHashFileEvent::Done] event of the returned stream.
 ///

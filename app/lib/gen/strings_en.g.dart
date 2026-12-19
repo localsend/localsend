@@ -52,6 +52,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
   late final Translations$settingsTab$en settingsTab = Translations$settingsTab$en.internal(_root);
   late final Translations$troubleshootPage$en troubleshootPage = Translations$troubleshootPage$en.internal(_root);
   late final Translations$networkInterfacesPage$en networkInterfacesPage = Translations$networkInterfacesPage$en.internal(_root);
+  late final Translations$tlsCertificatePage$en tlsCertificatePage = Translations$tlsCertificatePage$en.internal(_root);
   late final Translations$receiveHistoryPage$en receiveHistoryPage = Translations$receiveHistoryPage$en.internal(_root);
   late final Translations$apkPickerPage$en apkPickerPage = Translations$apkPickerPage$en.internal(_root);
   late final Translations$selectedFilesPage$en selectedFilesPage = Translations$selectedFilesPage$en.internal(_root);
@@ -329,6 +330,73 @@ class Translations$networkInterfacesPage$en {
 
   /// en: 'Blacklist'
   String get blacklist => 'Blacklist';
+}
+
+// Path: tlsCertificatePage
+class Translations$tlsCertificatePage$en {
+  Translations$tlsCertificatePage$en.internal(this._root);
+
+  final Translations _root; // ignore: unused_field
+
+  // Translations
+
+  /// en: 'TLS certificate'
+  String get title => 'TLS certificate';
+
+  /// en: 'Use your own TLS certificate for HTTPS connections. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. The certificate becomes this device's TLS identity: its SHA-256 fingerprint changes, so other devices may see this device as a new device. When the certificate contains DNS names, link sharing uses them in the URLs.'
+  String get info =>
+      'Use your own TLS certificate for HTTPS connections. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. The certificate becomes this device\'s TLS identity: its SHA-256 fingerprint changes, so other devices may see this device as a new device. When the certificate contains DNS names, link sharing uses them in the URLs.';
+
+  /// en: 'Current certificate'
+  String get current => 'Current certificate';
+
+  /// en: 'LocalSend self-signed certificate'
+  String get defaultCertificate => 'LocalSend self-signed certificate';
+
+  /// en: 'Custom certificate'
+  String get customCertificate => 'Custom certificate';
+
+  /// en: 'SHA-256 fingerprint'
+  String get fingerprint => 'SHA-256 fingerprint';
+
+  /// en: 'Certificate (PEM)'
+  String get certificateFile => 'Certificate (PEM)';
+
+  /// en: 'Private key (PEM, unencrypted)'
+  String get privateKeyFile => 'Private key (PEM, unencrypted)';
+
+  /// en: 'No file selected'
+  String get notSelected => 'No file selected';
+
+  /// en: 'Apply'
+  String get apply => 'Apply';
+
+  /// en: 'Use default self-signed certificate'
+  String get useDefault => 'Use default self-signed certificate';
+
+  /// en: 'Restart server to apply the TLS identity?'
+  String get restartConfirmTitle => 'Restart server to apply the TLS identity?';
+
+  /// en: 'Active transfers will be interrupted. Other devices will see this device by its new fingerprint.'
+  String get restartConfirmContent => 'Active transfers will be interrupted. Other devices will see this device by its new fingerprint.';
+
+  /// en: 'Certificate applied.'
+  String get success => 'Certificate applied.';
+
+  /// en: 'Switched back to the self-signed certificate.'
+  String get resetSuccess => 'Switched back to the self-signed certificate.';
+
+  /// en: 'Could not read the file: {error}'
+  String readError({required Object error}) => 'Could not read the file: ${error}';
+
+  /// en: 'Could not use this certificate: {error}'
+  String invalidError({required Object error}) => 'Could not use this certificate: ${error}';
+
+  /// en: 'Could not change the certificate: {error}'
+  String changeError({required Object error}) => 'Could not change the certificate: ${error}';
+
+  /// en: 'The certificate was applied, but the server could not be restarted: {error}'
+  String restartError({required Object error}) => 'The certificate was applied, but the server could not be restarted: ${error}';
 }
 
 // Path: receiveHistoryPage
@@ -1217,6 +1285,9 @@ class Translations$settingsTab$network$en {
 
   /// en: 'Encryption'
   String get encryption => 'Encryption';
+
+  /// en: 'TLS certificate'
+  String get tlsCertificate => 'TLS certificate';
 
   /// en: 'Multicast address'
   String get multicastGroup => 'Multicast address';

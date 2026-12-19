@@ -6,9 +6,13 @@ import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/server/web_share_state.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
+import 'package:localsend_app/provider/persistence_provider.dart';
+import 'package:localsend_app/provider/security_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/security_helper.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
+import 'package:localsend_app/util/web_share_helper.dart';
 import 'package:localsend_app/widget/custom_checkbox.dart';
 import 'package:localsend_app/widget/dialogs/pin_dialog.dart';
 import 'package:localsend_app/widget/dialogs/qr_dialog.dart';
@@ -42,6 +46,8 @@ class WebSharePage extends StatefulWidget {
 class _WebSharePageState extends State<WebSharePage> with Refena {
   _ServerState _stateEnum = _ServerState.initializing;
   bool _encrypted = false;
+  bool _hasCustomCertificate = false;
+  List<String> _certificateHostnames = const [];
   String? _initializedError;
 
   bool get _sendMode => widget.files != null;
@@ -50,17 +56,37 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _init(encrypted: false);
+      final hasCustomCertificate = ref.read(persistenceProvider).getCustomSecurityContext() != null;
+      // A custom certificate is meant to replace the self-signed warning that
+      // browsers show for HTTPS, so start link sharing with encryption enabled.
+      _init(encrypted: hasCustomCertificate);
     });
   }
 
   void _init({required bool encrypted}) async {
     final settings = ref.read(settingsProvider);
+    final securityContext = ref.read(securityProvider);
+    final hasCustomCertificate = ref.read(persistenceProvider).getCustomSecurityContext() != null;
     setState(() {
       _stateEnum = _ServerState.initializing;
       _encrypted = encrypted;
+      _hasCustomCertificate = hasCustomCertificate;
+      _certificateHostnames = const [];
       _initializedError = null;
     });
+
+    // A certificate is valid for the host names in its subject alternative
+    // names. Use those names for the links so that a browser does not warn
+    // about a name mismatch.
+    var certificateHostnames = const <String>[];
+    if (hasCustomCertificate) {
+      try {
+        certificateHostnames = await certificateDnsNames(securityContext.certificate);
+      } catch (e) {
+        _logger.warning('Could not read DNS names from the TLS certificate', e);
+      }
+    }
+
     await sleepAsync(500);
     try {
       final files = widget.files;
@@ -93,6 +119,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
       }
       setState(() {
         _stateEnum = _ServerState.running;
+        _certificateHostnames = certificateHostnames;
       });
     } catch (e) {
       if (context.mounted) {
@@ -179,11 +206,17 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
             final networkState = context.watch(localIpProvider);
             final settings = context.watch(settingsProvider);
             final pin = serverState.web?.pin;
+            final hostnames = selectWebShareHosts(
+              encrypted: _encrypted,
+              hasCustomCertificate: _hasCustomCertificate,
+              certificateDnsNames: _certificateHostnames,
+              localIps: networkState.localIps,
+            );
 
             return ResponsiveListView(
               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 20),
               children: [
-                Text(t.webSharePage.openLink(n: networkState.localIps.length), style: Theme.of(context).textTheme.titleMedium),
+                Text(t.webSharePage.openLink(n: hostnames.length), style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 10),
                 Card(
                   color: Theme.of(context).colorScheme.secondaryContainer,
@@ -192,8 +225,8 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ...networkState.localIps.map((ip) {
-                          final url = '${_encrypted ? 'https' : 'http'}://$ip:${serverState.port}';
+                        ...hostnames.map((host) {
+                          final url = '${_encrypted ? 'https' : 'http'}://$host:${serverState.port}';
                           final urlWithPin = switch (pin) {
                             String() => '$url/?pin=${Uri.encodeQueryComponent(pin)}',
                             null => url,
@@ -344,7 +377,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                     ),
                   ],
                 ),
-                if (_encrypted)
+                if (_encrypted && !_hasCustomCertificate)
                   Text(
                     t.webSharePage.encryptionHint,
                     style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: Theme.of(context).colorScheme.warning),

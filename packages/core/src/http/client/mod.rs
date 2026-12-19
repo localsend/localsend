@@ -252,8 +252,12 @@ fn build_reqwest_client(
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let mut tls_config = {
-        let certs =
-            vec![CertificateDer::from_pem_slice(cert.as_bytes()).map_err(anyhow::Error::from)?];
+        let certs = CertificateDer::pem_slice_iter(cert.as_bytes())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(anyhow::Error::from)?;
+        if certs.is_empty() {
+            return Err(anyhow::anyhow!("The certificate PEM contains no certificate").into());
+        }
         let key =
             PrivateKeyDer::from_pem_slice(private_key.as_bytes()).map_err(anyhow::Error::from)?;
 
@@ -332,7 +336,7 @@ pub(super) fn verify_cert_from_res(
     let cert = tls_info_ext
         .peer_certificate()
         .ok_or_else(|| anyhow::anyhow!("Certificate not found"))?;
-    crypto::cert::verify_cert_from_der(cert, public_key.as_deref())?;
+    crypto::cert::verify_peer_cert_from_der(cert, public_key.as_deref())?;
     let public_key = match public_key {
         Some(public_key) => public_key,
         None => crypto::cert::public_key_from_cert_der(cert)?,

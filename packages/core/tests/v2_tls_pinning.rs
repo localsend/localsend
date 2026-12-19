@@ -38,6 +38,36 @@ fn generate_identity() -> Identity {
     }
 }
 
+/// A device identity whose leaf certificate is signed by a CA and whose file
+/// contains the leaf certificate followed by the CA certificate.
+fn generate_ca_signed_identity() -> Identity {
+    let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+    ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let ca_key = rcgen::KeyPair::generate().unwrap();
+    let ca_cert = ca_params.self_signed(&ca_key).unwrap();
+    let issuer = rcgen::Issuer::new(ca_params, ca_key);
+
+    let mut leaf_params =
+        rcgen::CertificateParams::new(vec!["localsend.test".to_string()]).unwrap();
+    leaf_params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "localsend.test");
+    let leaf_key = rcgen::KeyPair::generate().unwrap();
+    let leaf_cert = leaf_params.signed_by(&leaf_key, &issuer).unwrap();
+    let chain = format!("{}\n{}", leaf_cert.pem(), ca_cert.pem());
+
+    let cert = localsend::crypto::cert::from_certificate_and_private_key(
+        &chain,
+        &leaf_key.serialize_pem(),
+    )
+    .unwrap();
+    Identity {
+        cert: cert.certificate_pem,
+        private_key: cert.private_key_pem,
+        fingerprint: cert.fingerprint,
+    }
+}
+
 struct TestServer {
     port: u16,
     /// Requests that reached the application layer.
@@ -292,6 +322,36 @@ async fn test_transfer_with_matching_fingerprint() {
     assert_eq!(received[0].1, content);
 
     // The sender is identified by its client certificate.
+    assert_eq!(
+        *server.sender_fingerprints.lock().await,
+        vec![Some(sender.fingerprint.clone())]
+    );
+}
+
+/// Both peers accept CA-issued certificates: no certificate signature chain is
+/// validated, the fingerprint is the identity and TLS proves key possession.
+#[tokio::test]
+async fn test_ca_signed_certificates_are_accepted_in_both_directions() {
+    let server_identity = generate_ca_signed_identity();
+    let sender = generate_ca_signed_identity();
+    let server = start_tls_server(&server_identity).await;
+    let client = client(&sender, Some(&server_identity.fingerprint));
+
+    let files = vec![file_dto("file-1", 10)];
+    let result = client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &files),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .expect("CA-signed peers should complete the TLS handshake");
+
+    assert!(result.response.is_some());
     assert_eq!(
         *server.sender_fingerprints.lock().await,
         vec![Some(sender.fingerprint.clone())]

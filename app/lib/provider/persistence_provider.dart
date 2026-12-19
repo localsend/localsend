@@ -47,6 +47,7 @@ const _version = 'ls_version';
 
 // Security keys (generated on first app start)
 const _securityContext = 'ls_security_context';
+const _customTlsSecurityContext = 'ls_custom_tls_security_context';
 
 // WebRTC
 const _signalingServers = 'ls_signaling_servers';
@@ -220,13 +221,38 @@ class PersistenceService {
     return SharedPreferencesStorePlatform.instance is SharedPreferencesPortable;
   }
 
-  StoredSecurityContext getSecurityContext() {
+  /// The generated self-signed identity. It stays in place while a custom TLS
+  /// certificate is active, so the device can return to it later.
+  StoredSecurityContext getDefaultSecurityContext() {
     final contextRaw = _prefs.getString(_securityContext)!;
     return StoredSecurityContext.fromJson(jsonDecode(contextRaw));
   }
 
+  StoredSecurityContext? getCustomSecurityContext() {
+    final contextRaw = _prefs.getString(_customTlsSecurityContext);
+    if (contextRaw == null) {
+      return null;
+    }
+    return StoredSecurityContext.fromJson(jsonDecode(contextRaw));
+  }
+
+  /// The effective TLS identity: the user-provided certificate if one is
+  /// configured, otherwise the generated self-signed identity.
+  StoredSecurityContext getSecurityContext() {
+    return getCustomSecurityContext() ?? getDefaultSecurityContext();
+  }
+
+  /// Replaces the generated self-signed identity.
   Future<void> setSecurityContext(StoredSecurityContext context) async {
     await _prefs.setString(_securityContext, jsonEncode(context));
+  }
+
+  Future<void> setCustomSecurityContext(StoredSecurityContext context) async {
+    await _prefs.setString(_customTlsSecurityContext, jsonEncode(context));
+  }
+
+  Future<void> clearCustomSecurityContext() async {
+    await _prefs.remove(_customTlsSecurityContext);
   }
 
   List<String>? getSignalingServers() {

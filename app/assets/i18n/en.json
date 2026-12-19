@@ -151,6 +151,7 @@
       "generateRandomAlias": "Generate random alias",
       "portWarning": "You might not be detected by other devices because you are using a custom port. (default: {defaultPort})",
       "encryption": "Encryption",
+      "tlsCertificate": "TLS certificate",
       "multicastGroup": "Multicast address",
       "multicastGroupWarning": "You might not be detected by other devices because you are using a custom multicast address. (default: {defaultMulticast})"
     },
@@ -188,6 +189,27 @@
     "preview": "Preview",
     "whitelist": "Whitelist",
     "blacklist": "Blacklist"
+  },
+  "tlsCertificatePage": {
+    "title": "TLS certificate",
+    "info": "Use your own TLS certificate for HTTPS connections. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. The certificate becomes this device's TLS identity: its SHA-256 fingerprint changes, so other devices may see this device as a new device. When the certificate contains DNS names, link sharing uses them in the URLs.",
+    "current": "Current certificate",
+    "defaultCertificate": "LocalSend self-signed certificate",
+    "customCertificate": "Custom certificate",
+    "fingerprint": "SHA-256 fingerprint",
+    "certificateFile": "Certificate (PEM)",
+    "privateKeyFile": "Private key (PEM, unencrypted)",
+    "notSelected": "No file selected",
+    "apply": "Apply",
+    "useDefault": "Use default self-signed certificate",
+    "restartConfirmTitle": "Restart server to apply the TLS identity?",
+    "restartConfirmContent": "Active transfers will be interrupted. Other devices will see this device by its new fingerprint.",
+    "success": "Certificate applied.",
+    "resetSuccess": "Switched back to the self-signed certificate.",
+    "readError": "Could not read the file: {error}",
+    "invalidError": "Could not use this certificate: {error}",
+    "changeError": "Could not change the certificate: {error}",
+    "restartError": "The certificate was applied, but the server could not be restarted: {error}"
   },
   "receiveHistoryPage": {
     "title": "History",

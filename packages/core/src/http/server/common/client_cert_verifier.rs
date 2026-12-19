@@ -58,7 +58,7 @@ impl ClientCertVerifier for CustomClientCertVerifier {
         _: UnixTime,
     ) -> Result<ClientCertVerified, Error> {
         // We trust any certificate that is valid.
-        crate::crypto::cert::verify_cert_from_der(cert.as_bytes(), None).map_err(|e| {
+        crate::crypto::cert::verify_peer_cert_from_der(cert.as_bytes(), None).map_err(|e| {
             tracing::warn!("Client certificate verification failed: {e:#}");
             Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure)
         })?;
