@@ -21,15 +21,21 @@ class SharedPreferencesPortable extends SharedPreferencesFile {
     }
 
     // Windows ZIPs ship a marker so extracting an update never replaces settings.json.
-    if (defaultTargetPlatform != TargetPlatform.windows || !File(path.join(path.dirname(settingsPath), 'localsend.portable')).existsSync()) {
+    final marker = File(path.join(path.dirname(settingsPath), 'localsend.portable'));
+    if (defaultTargetPlatform != TargetPlatform.windows || !marker.existsSync()) {
       return null;
     }
 
     // Scoop persists settings.json as a directory on a fresh install if the ZIP omits the file.
-    if (Directory(settingsPath).existsSync()) {
-      return SharedPreferencesPortable._(path.join(settingsPath, 'settings.json'));
+    final file = File(Directory(settingsPath).existsSync() ? path.join(settingsPath, 'settings.json') : settingsPath);
+    try {
+      // Create the file before selecting this store so a read-only folder can fall back to AppData.
+      file.createSync();
+    } on FileSystemException catch (e) {
+      _logger.warning('Could not create portable settings, using the default location', e);
+      return null;
     }
-    return SharedPreferencesPortable._(settingsPath);
+    return SharedPreferencesPortable._(file.path);
   }
 }
 

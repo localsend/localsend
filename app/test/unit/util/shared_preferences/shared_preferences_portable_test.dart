@@ -75,6 +75,13 @@ void main() {
       expect(File(path.join(settings.path, 'settings.json')).existsSync(), isTrue);
     });
 
+    test('falls back to regular settings if the portable file cannot be created', () {
+      marker.createSync();
+      // Block file creation even when the test runs with elevated privileges.
+      Directory(path.join(settings.path, 'settings.json')).createSync(recursive: true);
+      expect(openStore(), isNull);
+    });
+
     test('other desktop platforms still require a settings file', () {
       marker.createSync();
       for (final platform in [TargetPlatform.linux, TargetPlatform.macOS]) {
