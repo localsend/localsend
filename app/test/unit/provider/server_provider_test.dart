@@ -445,16 +445,24 @@ void main() {
     expect(ref.read(serverStartErrorProvider), isNull);
   });
 
-  test('Should not restart discovery when starting Web Share over HTTP', () async {
+  test('Should skip discovery restart on Web Share start and refresh when restoring normal receive', () async {
     final recorder = _ActionRecorder();
-    final controller = StreamController<HttpServerEvent>();
-    addTearDown(controller.close);
+    final webController = StreamController<HttpServerEvent>();
+    final restoredController = StreamController<HttpServerEvent>();
+    addTearDown(webController.close);
+    addTearDown(restoredController.close);
 
+    int startCalls = 0;
     final ref = _createContainer(
       recorder: recorder,
       onStart: () {
-        controller.add(HttpServerStartedEvent());
-        return controller.stream;
+        startCalls++;
+        if (startCalls == 1) {
+          webController.add(HttpServerStartedEvent());
+          return webController.stream;
+        }
+        restoredController.add(HttpServerStartedEvent());
+        return restoredController.stream;
       },
     );
     addTearDown(ref.disposeContainer);
@@ -470,6 +478,12 @@ void main() {
 
     expect(recorder.actions, ['start']);
     expect(ref.read(serverProvider)?.https, isFalse);
+
+    recorder.actions.clear();
+    await ref.notifier(serverProvider).restartServerFromSettings();
+
+    expect(recorder.actions, ['stop', 'start', 'discovery_restart']);
+    expect(ref.read(serverProvider)?.https, isTrue);
   });
 
   test('Should report error if server event stream closes before emitting started', () async {

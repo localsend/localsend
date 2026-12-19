@@ -88,17 +88,15 @@ class DiscoveryService {
         );
       } catch (e) {
         _logger.warning('Could not start discovery (group: ${syncState.multicastGroup}, port: ${syncState.port})', e);
+        if (_restartDuringInit) {
+          _restartDuringInit = false;
+          continue;
+        }
         // Wait for the next restart request instead of hot-looping
         final retry = Completer<void>();
         _retryCompleter = retry;
         await retry.future;
         _retryCompleter = null;
-        continue;
-      }
-
-      if (_restartDuringInit) {
-        _restartDuringInit = false;
-        await discovery.stop();
         continue;
       }
 
@@ -109,6 +107,12 @@ class DiscoveryService {
 
       if (!_ref.read(syncProvider).serverRunning) {
         await discovery.setAnswerAnnouncements(answer: false);
+      }
+
+      if (_restartDuringInit) {
+        _restartDuringInit = false;
+        await discovery.stop();
+        continue;
       }
 
       _discovery = discovery;

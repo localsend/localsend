@@ -80,6 +80,7 @@ class ServerService extends Notifier<ServerState?> {
   Future<void> _lifecycleQueue = Future<void>.value();
   int _serverGeneration = 0;
   (String, int, ProtocolType)? _announcedEndpoint;
+  bool _hadWebShare = false;
   final Duration _startTimeout;
 
   ServerService({Duration startTimeout = const Duration(seconds: 10)}) : _startTimeout = startTimeout;
@@ -279,11 +280,17 @@ class ServerService extends Notifier<ServerState?> {
 
     ref.notifier(serverStartErrorProvider).setState((_) => null);
     state = newServerState;
-    // Web Share can temporarily run over HTTP for browser links and must not
-    // re-advertise an unencrypted endpoint via LAN discovery.
-    if (web == null && _announcedEndpoint != nextEndpoint) {
-      _announcedEndpoint = nextEndpoint;
-      ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryRestartAction());
+    if (web != null) {
+      // Web Share can temporarily run over HTTP for browser links and must not
+      // re-advertise an unencrypted endpoint via LAN discovery.
+      _hadWebShare = true;
+    } else {
+      final returningFromWebShare = _hadWebShare;
+      _hadWebShare = false;
+      if (returningFromWebShare || _announcedEndpoint != nextEndpoint) {
+        _announcedEndpoint = nextEndpoint;
+        ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryRestartAction());
+      }
     }
     _logger.info('Server started. (Port: $port, ${https ? 'HTTPS' : 'HTTP'} only)');
     return newServerState;
