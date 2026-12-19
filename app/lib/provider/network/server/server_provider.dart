@@ -62,6 +62,9 @@ final serverProvider = NotifierProvider<ServerService, ServerState?>(
   },
 );
 
+/// Holds the last error when starting the HTTP server failed, or null when running or stopped intentionally.
+final serverStartErrorProvider = StateProvider<String?>((ref) => null, debugLabel: 'serverStartErrorProvider');
+
 class ServerService extends Notifier<ServerState?> {
   late final _serverUtils = ServerUtils(
     refFunc: () => ref,
@@ -74,8 +77,27 @@ class ServerService extends Notifier<ServerState?> {
   late final _sendController = SendController(_serverUtils);
 
   StreamSubscription<HttpServerEvent>? _subscription;
+  Future<void> _lifecycleQueue = Future<void>.value();
+  int _serverGeneration = 0;
+  (String, int, ProtocolType)? _announcedEndpoint;
+  bool _hadWebShare = false;
+  final Duration _startTimeout;
 
-  ServerService();
+  ServerService({Duration startTimeout = const Duration(seconds: 10)}) : _startTimeout = startTimeout;
+
+  /// Serializes server lifecycle operations so concurrent starts, stops, and restarts cannot interleave.
+  Future<T> _runExclusive<T>(Future<T> Function() action) async {
+    final previous = _lifecycleQueue;
+    final completer = Completer<void>();
+    _lifecycleQueue = completer.future;
+
+    await previous;
+    try {
+      return await action();
+    } finally {
+      completer.complete();
+    }
+  }
 
   @override
   ServerState? init() {
@@ -99,7 +121,7 @@ class ServerService extends Notifier<ServerState?> {
   }
 
   /// Starts the server from user settings.
-  Future<ServerState?> startServerFromSettings() async {
+  Future<ServerState?> startServerFromSettings() {
     final settings = ref.read(settingsProvider);
     return startServer(
       alias: settings.alias,
@@ -113,6 +135,22 @@ class ServerService extends Notifier<ServerState?> {
   /// ([WebShareDownload], so web browsers can download the offered files)
   /// or the upload page ([WebShareUpload], so web browsers can upload files).
   Future<ServerState?> startServer({
+    required String alias,
+    required int port,
+    required bool https,
+    WebShareState? web,
+  }) {
+    return _runExclusive(
+      () => _startServerInternal(
+        alias: alias,
+        port: port,
+        https: https,
+        web: web,
+      ),
+    );
+  }
+
+  Future<ServerState?> _startServerInternal({
     required String alias,
     required int port,
     required bool https,
@@ -134,79 +172,98 @@ class ServerService extends Notifier<ServerState?> {
 
     _logger.info('Starting server...');
 
+    final prevSyncState = ref.read(parentIsolateProvider).syncState;
+    _announcedEndpoint ??= (prevSyncState.alias, prevSyncState.port, prevSyncState.protocol);
+    final nextEndpoint = (alias, port, https ? ProtocolType.https : ProtocolType.http);
+
     // The server isolate derives its configuration from the sync state,
     // so it must be published before the start task.
     _syncServerState(alias: alias, port: port, https: https, serverRunning: true, download: web is WebShareDownload);
 
-    final settings = ref.read(settingsProvider);
-    // Custom pages provided by the user next to the executable, if any.
-    // A custom error-403.html replaces the built-in 403 page even while no web
-    // share is active; client certificates stay mandatory in that mode.
-    final customWebPages = await loadCustomWebPages();
-    final events = ref
-        .redux(parentIsolateProvider)
-        .dispatchTakeResult(
-          IsolateHttpServerStartAction(
-            pin: switch (web) {
-              WebShareUpload(:final pin) => pin,
-              _ => settings.receivePin,
-            },
-            verifyChecksums: settings.verifyChecksums,
-            web: WebParams(
-              mode: switch (web) {
-                WebShareDownload(:final state, :final pin) => WebMode.download(
-                  files: {
-                    for (final entry in state.files.entries) entry.key: entry.value.file.toRust(),
-                  },
-                  pin: pin,
-                ),
-                WebShareUpload() => const WebMode.upload(),
-                null => const WebMode.disabled(),
-              },
-              i18N: WebI18n(
-                waiting: t.web.waiting,
-                enterPin: t.web.enterPin,
-                invalidPin: t.web.invalidPin,
-                tooManyAttempts: t.web.tooManyAttempts,
-                rejected: t.web.rejected,
-                uploadRejected: t.sendPage.rejected,
-                busy: t.sendPage.busy,
-                files: t.web.files,
-                fileName: t.web.fileName,
-                size: t.web.size,
-                dropHint: t.sendTab.placeItems,
-              ),
-              pages: customWebPages,
-            ),
-            showToken: settings.showToken,
-          ),
-        );
-
-    final started = Completer<void>();
-    final subscription = events.listen(
-      (event) {
-        if (event is HttpServerStartedEvent) {
-          if (!started.isCompleted) {
-            started.complete();
-          }
-          return;
-        }
-        _handleEvent(event);
-      },
-      onError: (Object error) {
-        if (!started.isCompleted) {
-          started.completeError(error);
-        } else {
-          _logger.severe('HTTP server error: $error');
-        }
-      },
-    );
-
+    final generation = ++_serverGeneration;
+    StreamSubscription<HttpServerEvent>? subscription;
     try {
-      await started.future;
+      final settings = ref.read(settingsProvider);
+      // Custom pages provided by the user next to the executable, if any.
+      // A custom error-403.html replaces the built-in 403 page even while no web
+      // share is active; client certificates stay mandatory in that mode.
+      final customWebPages = await loadCustomWebPages();
+      final events = ref
+          .redux(parentIsolateProvider)
+          .dispatchTakeResult(
+            IsolateHttpServerStartAction(
+              pin: switch (web) {
+                WebShareUpload(:final pin) => pin,
+                _ => settings.receivePin,
+              },
+              verifyChecksums: settings.verifyChecksums,
+              web: WebParams(
+                mode: switch (web) {
+                  WebShareDownload(:final state, :final pin) => WebMode.download(
+                    files: {
+                      for (final entry in state.files.entries) entry.key: entry.value.file.toRust(),
+                    },
+                    pin: pin,
+                  ),
+                  WebShareUpload() => const WebMode.upload(),
+                  null => const WebMode.disabled(),
+                },
+                i18N: WebI18n(
+                  waiting: t.web.waiting,
+                  enterPin: t.web.enterPin,
+                  invalidPin: t.web.invalidPin,
+                  tooManyAttempts: t.web.tooManyAttempts,
+                  rejected: t.web.rejected,
+                  uploadRejected: t.sendPage.rejected,
+                  busy: t.sendPage.busy,
+                  files: t.web.files,
+                  fileName: t.web.fileName,
+                  size: t.web.size,
+                  dropHint: t.sendTab.placeItems,
+                ),
+                pages: customWebPages,
+              ),
+              showToken: settings.showToken,
+            ),
+          );
+
+      final started = Completer<void>();
+      subscription = events.listen(
+        (event) {
+          if (event is HttpServerStartedEvent) {
+            if (!started.isCompleted) {
+              started.complete();
+            }
+            return;
+          }
+          _handleEvent(event, generation);
+        },
+        onError: (Object error) {
+          if (!started.isCompleted) {
+            started.completeError(error);
+          } else {
+            _logger.severe('HTTP server error: $error');
+          }
+        },
+        onDone: () {
+          if (!started.isCompleted) {
+            started.completeError(StateError('Server isolate closed before starting'));
+          }
+        },
+      );
+
+      await started.future.timeout(_startTimeout);
     } catch (e) {
-      await subscription.cancel();
+      await subscription?.cancel();
+      if (e is TimeoutException) {
+        try {
+          await ref.redux(parentIsolateProvider).dispatchAsync(IsolateHttpServerStopAction()).timeout(const Duration(seconds: 2));
+        } catch (stopError) {
+          _logger.warning('Failed to stop server after start timeout', stopError);
+        }
+      }
       _syncServerState(alias: alias, port: port, https: https, serverRunning: false, download: false);
+      ref.notifier(serverStartErrorProvider).setState((_) => e.toString());
       _logger.warning('Failed to start server', e);
       rethrow;
     }
@@ -221,23 +278,48 @@ class ServerService extends Notifier<ServerState?> {
       web: web,
     );
 
+    ref.notifier(serverStartErrorProvider).setState((_) => null);
     state = newServerState;
+    if (web != null) {
+      // Web Share can temporarily run over HTTP for browser links and must not
+      // re-advertise an unencrypted endpoint via LAN discovery.
+      _hadWebShare = true;
+    } else {
+      final returningFromWebShare = _hadWebShare;
+      _hadWebShare = false;
+      if (returningFromWebShare || _announcedEndpoint != nextEndpoint) {
+        _announcedEndpoint = nextEndpoint;
+        ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryRestartAction());
+      }
+    }
     _logger.info('Server started. (Port: $port, ${https ? 'HTTPS' : 'HTTP'} only)');
     return newServerState;
   }
 
-  Future<void> stopServer() async {
+  Future<void> stopServer() {
+    return _runExclusive(_stopServerInternal);
+  }
+
+  Future<void> _stopServerInternal() async {
     _logger.info('Stopping server...');
     await _subscription?.cancel();
     _subscription = null;
     await ref.redux(parentIsolateProvider).dispatchAsync(IsolateHttpServerStopAction());
+    ref.notifier(serverStartErrorProvider).setState((_) => null);
     state = null;
     _logger.info('Server stopped.');
   }
 
-  Future<ServerState?> restartServerFromSettings() async {
-    await stopServer();
-    return await startServerFromSettings();
+  Future<ServerState?> restartServerFromSettings() {
+    return _runExclusive(() async {
+      await _stopServerInternal();
+      final settings = ref.read(settingsProvider);
+      return _startServerInternal(
+        alias: settings.alias,
+        port: settings.port,
+        https: settings.https,
+      );
+    });
   }
 
   Future<ServerState?> restartServer({
@@ -245,9 +327,11 @@ class ServerService extends Notifier<ServerState?> {
     required int port,
     required bool https,
     WebShareState? web,
-  }) async {
-    await stopServer();
-    return await startServer(alias: alias, port: port, https: https, web: web);
+  }) {
+    return _runExclusive(() async {
+      await _stopServerInternal();
+      return _startServerInternal(alias: alias, port: port, https: https, web: web);
+    });
   }
 
   Future<void> acceptFileRequest(Map<String, String> fileNameMap) async {
@@ -335,7 +419,7 @@ class ServerService extends Notifier<ServerState?> {
     _sendController.declineRequest(sessionId);
   }
 
-  void _handleEvent(HttpServerEvent event) {
+  void _handleEvent(HttpServerEvent event, int serverGeneration) {
     switch (event) {
       case HttpServerStartedEvent():
         break;
@@ -367,16 +451,16 @@ class ServerService extends Notifier<ServerState?> {
         _sendController.onFileDownload(event);
       case HttpServerListenerFailedEvent():
         // ignore: discarded_futures
-        _restartAfterListenerFailure(event.error);
+        _restartAfterListenerFailure(event.error, serverGeneration);
     }
   }
 
   /// Restarts the server after its listening socket failed permanently,
   /// e.g. because iOS reclaimed it while the app was suspended.
   /// The Rust server has already stopped itself at this point.
-  Future<void> _restartAfterListenerFailure(String error) async {
+  Future<void> _restartAfterListenerFailure(String error, int failedGeneration) async {
     _logger.warning('The server listener failed: $error. Restarting server.');
-    await _restartDeadServer();
+    await _restartDeadServer(failedGeneration);
   }
 
   bool _probeInFlight = false;
@@ -388,6 +472,7 @@ class ServerService extends Notifier<ServerState?> {
       return;
     }
 
+    final probedGeneration = _serverGeneration;
     _probeInFlight = true;
     try {
       final socket = await Socket.connect(
@@ -398,33 +483,36 @@ class ServerService extends Notifier<ServerState?> {
       socket.destroy();
     } catch (e) {
       _logger.warning('The server did not accept a probe connection: $e. Restarting server.');
-      await _restartDeadServer();
+      await _restartDeadServer(probedGeneration);
     } finally {
       _probeInFlight = false;
     }
   }
 
   /// Restarts the server with its current configuration after its listening socket died.
-  Future<void> _restartDeadServer() async {
-    final current = state;
-    if (current == null) {
-      return;
-    }
-
+  /// Skips recovery if the failed server instance has already been stopped or replaced.
+  Future<void> _restartDeadServer(int failedGeneration) async {
     try {
-      await restartServer(
-        alias: current.alias,
-        port: current.port,
-        https: current.https,
-        web: switch (current.web) {
-          // Sessions do not survive a server restart.
-          WebShareDownload(:final state, :final pin) => WebShareDownload(
-            state: state.copyWith(sessions: {}),
-            pin: pin,
-          ),
-          final other => other,
-        },
-      );
+      await _runExclusive(() async {
+        final current = state;
+        if (current == null || _serverGeneration != failedGeneration) {
+          return;
+        }
+        await _stopServerInternal();
+        await _startServerInternal(
+          alias: current.alias,
+          port: current.port,
+          https: current.https,
+          web: switch (current.web) {
+            // Sessions do not survive a server restart.
+            WebShareDownload(:final state, :final pin) => WebShareDownload(
+              state: state.copyWith(sessions: {}),
+              pin: pin,
+            ),
+            final other => other,
+          },
+        );
+      });
     } catch (e) {
       _logger.severe('Failed to restart the server after its listener failed', e);
     }
