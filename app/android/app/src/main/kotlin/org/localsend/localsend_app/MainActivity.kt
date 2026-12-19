@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
@@ -26,6 +27,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 
 private const val CHANNEL = "org.localsend.localsend_app/localsend"
@@ -34,6 +36,9 @@ private const val REQUEST_CODE_PICK_DIRECTORY_PATH = 2
 private const val REQUEST_CODE_PICK_FILE = 3
 private const val REQUEST_CODE_LOCAL_NETWORK = 4
 private const val REQUEST_CODE_MEDIA_LOCATION = 5
+
+/// Folder in the cache for the copies of shared documents. Dart clears it with the cache (cache_helper.dart).
+private const val SHARED_DOCUMENTS_FOLDER = "shared_documents"
 
 // Not available as a constant in compileSdk 36.
 private const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -73,10 +78,14 @@ class MainActivity : FlutterActivity() {
         val fromHistory = launchIntent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState != null && (launchIntent.action == Intent.ACTION_SEND || launchIntent.action == Intent.ACTION_SEND_MULTIPLE)) {
             intent = Intent(Intent.ACTION_MAIN)
-        } else if (savedInstanceState == null && !fromHistory && needsMediaLocation(launchIntent)) {
-            pendingMediaLocationIntents.add(launchIntent)
-            // Nothing to copy for share_handler, which reads the launch intent when it attaches.
-            intent = Intent(Intent.ACTION_MAIN)
+        } else if (savedInstanceState == null && !fromHistory) {
+            if (needsMediaLocation(launchIntent)) {
+                pendingMediaLocationIntents.add(launchIntent)
+                // Nothing to copy for share_handler, which reads the launch intent when it attaches.
+                intent = Intent(Intent.ACTION_MAIN)
+            } else {
+                copyDocumentsToCache(launchIntent)
+            }
         }
         super.onCreate(savedInstanceState)
         if (pendingMediaLocationIntents.isNotEmpty()) {
@@ -100,6 +109,7 @@ class MainActivity : FlutterActivity() {
             pendingShareIntents.add(intent)
             return
         }
+        copyDocumentsToCache(intent)
         super.onNewIntent(intent)
     }
 
@@ -111,6 +121,58 @@ class MainActivity : FlutterActivity() {
         }
         mediaLocationDialogOpen = true
         requestPermissions(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION), REQUEST_CODE_MEDIA_LOCATION)
+    }
+
+    /// share_handler does not copy a document of the Storage Access Framework (shared from the Files app) like
+    /// other content URIs, but turns it into a path: for a file on the internal storage that is a path inside
+    /// the app's own external files folder, which does not exist, so nothing is selected. So copy such documents
+    /// into the cache here and hand share_handler the copy as a file:// URI, which it uses as it is.
+    @Suppress("DEPRECATION")
+    private fun copyDocumentsToCache(intent: Intent) {
+        try {
+            when (intent.action) {
+                Intent.ACTION_SEND -> {
+                    val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+                    intent.putExtra(Intent.EXTRA_STREAM, copyDocumentToCache(uri))
+                }
+
+                Intent.ACTION_SEND_MULTIPLE -> {
+                    val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+                    intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris.map { copyDocumentToCache(it) }))
+                }
+            }
+        } catch (e: Exception) {
+            // Another app sent something else than file addresses: share_handler deals with it.
+        }
+    }
+
+    /// Returns the copy of the document [uri] in the cache, or [uri] itself when it is no document or the copy fails.
+    private fun copyDocumentToCache(uri: Uri): Uri {
+        if (!DocumentsContract.isDocumentUri(this, uri)) {
+            return uri
+        }
+        var folder: File? = null
+        try {
+            val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+            // share_handler copies a document without extension itself and keeps its name, but would call a file:// copy "file_<time>".
+            if (name.isNullOrEmpty() || File(name).extension.isEmpty()) {
+                return uri
+            }
+            val input = contentResolver.openInputStream(uri) ?: return uri
+            // Every copy gets a folder of its own, so that two documents of the same name do not overwrite each other.
+            val newFolder = File(File(cacheDir, SHARED_DOCUMENTS_FOLDER), UUID.randomUUID().toString())
+            folder = newFolder
+            newFolder.mkdirs()
+            // The name comes from another app: only its last part is used, so the copy stays inside the folder.
+            val file = File(newFolder, File(name).name)
+            input.use { source -> file.outputStream().use { source.copyTo(it) } }
+            return Uri.fromFile(file)
+        } catch (e: Exception) {
+            folder?.deleteRecursively()
+            return uri
+        }
     }
 
     /// Whether [intent] shares a file from the media store while ACCESS_MEDIA_LOCATION is not granted.
@@ -142,6 +204,7 @@ class MainActivity : FlutterActivity() {
         val pending = pendingShareIntents.toList()
         pendingShareIntents.clear()
         for (intent in pending) {
+            copyDocumentsToCache(intent)
             super.onNewIntent(intent)
         }
         return pending.isNotEmpty() || pendingMediaLocationIntents.isNotEmpty()

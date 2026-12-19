@@ -20,6 +20,22 @@ void main() {
     }
     expect(completed, isTrue);
   });
+
+  test('cache cleanup removes files and the copies of shared documents, but no other folder', () async {
+    final cache = Directory.systemTemp.createTempSync('cache_helper_test');
+    addTearDown(() => cache.deleteSync(recursive: true));
+    File('${cache.path}/photo.jpg').writeAsStringSync('a');
+    File('${cache.path}/shared_documents/1/report.pdf')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('b');
+    File('${cache.path}/other/kept.txt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('c');
+
+    await clearTemporaryCacheFiles(cache);
+
+    expect(cache.listSync(recursive: true).map((entry) => entry.path), unorderedEquals(['${cache.path}/other', '${cache.path}/other/kept.txt']));
+  });
 }
 
 class _ControlledDirectory implements Directory {

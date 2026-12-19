@@ -64,11 +64,14 @@ Future<void> _clear(RootIsolateToken token) async {
   }
 }
 
+/// Folder in the Android cache with the copies of shared documents, see `MainActivity.copyDocumentToCache`.
+const _sharedDocumentsFolder = 'shared_documents';
+
 Future<void> clearTemporaryCacheFiles(Directory cacheDir) async {
   await for (final event in cacheDir.list()) {
-    if (event is File) {
+    if (event is File || (event is Directory && event.path.fileName == _sharedDocumentsFolder)) {
       try {
-        await event.delete();
+        await event.delete(recursive: event is Directory);
       } catch (error) {
         _logger.warning('Failed to delete cache file: $error');
       }
