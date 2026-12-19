@@ -53,6 +53,8 @@ class _ActionRecorder extends RefenaObserver {
         actions.add('start');
       } else if (event.action is IsolateHttpServerStopAction) {
         actions.add('stop');
+      } else if (event.action is IsolateDiscoveryRestartAction) {
+        actions.add('discovery_restart');
       }
     }
   }
@@ -87,6 +89,7 @@ SyncState _createSyncState() {
 RefenaContainer _createContainer({
   required Stream<HttpServerEvent> Function() onStart,
   _ActionRecorder? recorder,
+  Duration? startTimeout,
 }) {
   final persistence = MockPersistenceService();
   return RefenaContainer(
@@ -95,6 +98,7 @@ RefenaContainer _createContainer({
     overrides: [
       persistenceProvider.overrideWithValue(persistence),
       settingsProvider.overrideWithNotifier((_) => _TestSettingsService(persistence)),
+      if (startTimeout != null) serverProvider.overrideWithNotifier((_) => ServerService(startTimeout: startTimeout)),
       parentIsolateProvider.overrideWithReducer(
         notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_createSyncState())),
         reducer: {
@@ -102,6 +106,7 @@ RefenaContainer _createContainer({
           // Null override returns immediately without running the real async reducer
           // (Refena 3.5.0 falls through to the original AsyncReduxAction for non-null overrides).
           IsolateHttpServerStopAction: null,
+          IsolateDiscoveryRestartAction: null,
         },
       ),
     ],
@@ -257,7 +262,7 @@ void main() {
     );
     addTearDown(ref.disposeContainer);
 
-    await ref.notifier(serverProvider).startServer(alias: 'Initial', port: 53317, https: true);
+    await ref.notifier(serverProvider).startServer(alias: 'Test Device', port: 53317, https: true);
     expect(recorder.actions, ['start']);
     recorder.actions.clear();
 
@@ -279,7 +284,7 @@ void main() {
     expect(restartedState?.port, 53318);
     expect(restartedState?.https, isFalse);
     expect(concurrentStartState, isNull);
-    expect(recorder.actions, ['stop', 'start']);
+    expect(recorder.actions, ['stop', 'start', 'discovery_restart']);
     expect(ref.read(serverProvider)?.alias, 'Restarted');
     expect(ref.read(serverProvider)?.port, 53318);
     expect(ref.read(serverProvider)?.https, isFalse);
@@ -334,7 +339,7 @@ void main() {
     await probeFuture;
 
     expect(startCalls, 2);
-    expect(recorder.actions, ['stop', 'start']);
+    expect(recorder.actions, ['stop', 'start', 'discovery_restart']);
     expect(ref.read(serverProvider)?.alias, 'Replacement');
     expect(ref.read(serverProvider)?.port, 53318);
     expect(ref.read(parentIsolateProvider).syncState.serverRunning, isTrue);
@@ -353,6 +358,101 @@ void main() {
 
     expect(ref.read(serverProvider), isNull);
     expect(ref.read(serverStartErrorProvider), contains('httpServer is not initialized'));
+    expect(ref.read(parentIsolateProvider).syncState.serverRunning, isFalse);
+  });
+
+  test('Should restart discovery only when retry succeeds with a changed endpoint', () async {
+    final recorder = _ActionRecorder();
+    final controller1 = StreamController<HttpServerEvent>();
+    final controller2 = StreamController<HttpServerEvent>();
+    addTearDown(controller1.close);
+    addTearDown(controller2.close);
+
+    int attempt = 0;
+    final ref = _createContainer(
+      recorder: recorder,
+      onStart: () {
+        attempt++;
+        if (attempt == 1) {
+          return Stream<HttpServerEvent>.error('Address already in use');
+        }
+        if (attempt == 2) {
+          controller1.add(HttpServerStartedEvent());
+          return controller1.stream;
+        }
+        controller2.add(HttpServerStartedEvent());
+        return controller2.stream;
+      },
+    );
+    addTearDown(ref.disposeContainer);
+
+    // Boot failure on default endpoint (Test Device, 53317, https).
+    await expectLater(
+      ref.notifier(serverProvider).startServer(alias: 'Test Device', port: 53317, https: true),
+      throwsA('Address already in use'),
+    );
+    recorder.actions.clear();
+
+    // Retrying on the unchanged endpoint should not restart discovery.
+    await ref.notifier(serverProvider).startServer(alias: 'Test Device', port: 53317, https: true);
+    expect(recorder.actions, ['start']);
+    recorder.actions.clear();
+
+    // Stopping and starting on a new port must restart discovery so peers get the new port.
+    await ref.notifier(serverProvider).stopServer();
+    recorder.actions.clear();
+
+    await ref.notifier(serverProvider).startServer(alias: 'Test Device', port: 53318, https: true);
+    expect(recorder.actions, ['start', 'discovery_restart']);
+    expect(ref.read(serverProvider)?.port, 53318);
+  });
+
+  test('Should time out a hung server start and keep subsequent lifecycle operations unblocked', () async {
+    final hungController = StreamController<HttpServerEvent>();
+    final healthyController = StreamController<HttpServerEvent>();
+    addTearDown(hungController.close);
+    addTearDown(healthyController.close);
+
+    int attempt = 0;
+    final ref = _createContainer(
+      startTimeout: const Duration(milliseconds: 50),
+      onStart: () {
+        attempt++;
+        if (attempt == 1) {
+          return hungController.stream;
+        }
+        healthyController.add(HttpServerStartedEvent());
+        return healthyController.stream;
+      },
+    );
+    addTearDown(ref.disposeContainer);
+
+    await expectLater(
+      ref.notifier(serverProvider).startServer(alias: 'Test Device', port: 53317, https: true),
+      throwsA(isA<TimeoutException>()),
+    );
+    expect(ref.read(serverProvider), isNull);
+    expect(ref.read(serverStartErrorProvider), contains('TimeoutException'));
+    expect(ref.read(parentIsolateProvider).syncState.serverRunning, isFalse);
+
+    // Queue must not stay wedged after the timeout.
+    final recovered = await ref.notifier(serverProvider).startServer(alias: 'Test Device', port: 53317, https: true);
+    expect(recovered, isNotNull);
+    expect(ref.read(serverStartErrorProvider), isNull);
+  });
+
+  test('Should report error if server event stream closes before emitting started', () async {
+    final ref = _createContainer(
+      onStart: () => const Stream<HttpServerEvent>.empty(),
+    );
+    addTearDown(ref.disposeContainer);
+
+    await expectLater(
+      ref.notifier(serverProvider).startServer(alias: 'Test Device', port: 53317, https: true),
+      throwsA(isA<StateError>()),
+    );
+    expect(ref.read(serverProvider), isNull);
+    expect(ref.read(serverStartErrorProvider), contains('closed before starting'));
     expect(ref.read(parentIsolateProvider).syncState.serverRunning, isFalse);
   });
 }

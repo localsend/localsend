@@ -79,8 +79,10 @@ class ServerService extends Notifier<ServerState?> {
   StreamSubscription<HttpServerEvent>? _subscription;
   Future<void> _lifecycleQueue = Future<void>.value();
   int _serverGeneration = 0;
+  (String, int, ProtocolType)? _announcedEndpoint;
+  final Duration _startTimeout;
 
-  ServerService();
+  ServerService({Duration startTimeout = const Duration(seconds: 10)}) : _startTimeout = startTimeout;
 
   /// Serializes server lifecycle operations so concurrent starts, stops, and restarts cannot interleave.
   Future<T> _runExclusive<T>(Future<T> Function() action) async {
@@ -169,6 +171,10 @@ class ServerService extends Notifier<ServerState?> {
 
     _logger.info('Starting server...');
 
+    final prevSyncState = ref.read(parentIsolateProvider).syncState;
+    _announcedEndpoint ??= (prevSyncState.alias, prevSyncState.port, prevSyncState.protocol);
+    final nextEndpoint = (alias, port, https ? ProtocolType.https : ProtocolType.http);
+
     // The server isolate derives its configuration from the sync state,
     // so it must be published before the start task.
     _syncServerState(alias: alias, port: port, https: https, serverRunning: true, download: web is WebShareDownload);
@@ -238,9 +244,14 @@ class ServerService extends Notifier<ServerState?> {
             _logger.severe('HTTP server error: $error');
           }
         },
+        onDone: () {
+          if (!started.isCompleted) {
+            started.completeError(StateError('Server isolate closed before starting'));
+          }
+        },
       );
 
-      await started.future;
+      await started.future.timeout(_startTimeout);
     } catch (e) {
       await subscription?.cancel();
       _syncServerState(alias: alias, port: port, https: https, serverRunning: false, download: false);
@@ -261,6 +272,10 @@ class ServerService extends Notifier<ServerState?> {
 
     ref.notifier(serverStartErrorProvider).setState((_) => null);
     state = newServerState;
+    if (_announcedEndpoint != nextEndpoint) {
+      _announcedEndpoint = nextEndpoint;
+      ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryRestartAction());
+    }
     _logger.info('Server started. (Port: $port, ${https ? 'HTTPS' : 'HTTP'} only)');
     return newServerState;
   }
