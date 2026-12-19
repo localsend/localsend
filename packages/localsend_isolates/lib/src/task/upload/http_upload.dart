@@ -57,21 +57,32 @@ class HttpUploadService {
               throw error;
           }
         });
+    // The upload request can fail while the data is still being added, i.e.
+    // before [uploadFuture] is awaited: its error must not count as uncaught.
+    // It is still thrown where [uploadFuture] is awaited.
+    uploadFuture.ignore();
 
+    var uploadEnded = false;
     try {
       await for (final chunk in stream ?? const Stream<List<int>>.empty()) {
         try {
           await sink!.add(data: chunk);
         } catch (_) {
           // The Rust side dropped the receiver, i.e. the upload request already
-          // ended (e.g. rejected by the receiver or cancelled).
+          // ended (e.g. rejected by the receiver, cancelled or its connection broke).
           // The actual error is thrown here:
+          uploadEnded = true;
           await uploadFuture;
           rethrow;
         }
       }
       sink?.close();
     } catch (e) {
+      if (uploadEnded) {
+        // The upload request failed by itself. The cancel token is shared by
+        // the other uploads of the task and must not be cancelled for it.
+        rethrow;
+      }
       // The source stream failed, so the upload request must be aborted.
       // [e] is the root cause, thus the error of the upload request is swallowed.
       cancelToken.cancel();

@@ -9,9 +9,12 @@ import 'package:localsend_isolates/src/isolate/dto/send_to_isolate_data.dart';
 import 'package:localsend_isolates/src/task/upload/http_upload.dart';
 import 'package:localsend_isolates/util/android_channel.dart';
 import 'package:localsend_isolates/util/rust.dart';
+import 'package:logging/logging.dart';
 import 'package:pool/pool.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:typed_isolates/typed_isolates.dart';
+
+final _logger = Logger('HttpUploadIsolate');
 
 /// How many files of a [HttpUploadFilesTask] are uploaded in parallel.
 const _concurrency = 2;
@@ -21,6 +24,11 @@ const _concurrency = 2;
 /// Must not exceed MAX_UPLOAD_ATTEMPTS of the Rust server which stops
 /// accepting retries at some point.
 const _maxUploadAttempts = 3;
+
+/// How often the connection of a single file may break before the receiver
+/// answers until the file counts as failed. The receiver does not count
+/// these attempts: it has not seen the file.
+const _maxBrokenConnections = 3;
 
 sealed class BaseHttpUploadTask {}
 
@@ -149,6 +157,12 @@ Future<void> setupHttpUploadIsolate(
       final clients = <RsHttpClient>[];
       final idleClients = <RsHttpClient>[];
 
+      // Whether a file is sent again after its connection broke. Not while
+      // the receiver cannot be reached at all (from a file that used up its
+      // attempts until the receiver answers again): every attempt then waits
+      // for the connection timeout, for each of the remaining files.
+      var resendAfterBrokenConnection = true;
+
       final cancelToken = createCancellationToken();
       ref.read(_cancelTokenProvider).putIfAbsent(task.id, () => cancelToken);
       try {
@@ -177,6 +191,8 @@ Future<void> setupHttpUploadIsolate(
             final filePath = file.filePath;
             final isContentUri = filePath?.startsWith('content://') ?? false;
 
+            RsHttpClientError_Unreachable? brokenConnection;
+            var brokenConnections = 0;
             for (var attempt = 1; ; attempt++) {
               // The file descriptor is consumed by the upload, so a fresh one
               // is needed for every attempt.
@@ -208,13 +224,39 @@ Future<void> setupHttpUploadIsolate(
                       },
                       cancelToken: cancelToken,
                     );
+                resendAfterBrokenConnection = true;
                 break;
               } on RsHttpClientError_StatusCode catch (e) {
-                if (e.status != 422 || attempt >= _maxUploadAttempts) {
+                resendAfterBrokenConnection = true;
+                if (e.status == 403 && brokenConnection != null) {
+                  // The receiver had started the file when the connection
+                  // broke, so it does not take it again.
+                  throw brokenConnection;
+                }
+                if (e.status != 422 || attempt - brokenConnections >= _maxUploadAttempts) {
                   rethrow;
                 }
                 // The receiver discarded the file because its checksum did not
                 // match (e.g. the file changed while being read). Send it again.
+              } on RsHttpClientError_Unreachable catch (e) {
+                brokenConnections++;
+                if (!resendAfterBrokenConnection || brokenConnections >= _maxBrokenConnections) {
+                  resendAfterBrokenConnection = false;
+                  rethrow;
+                }
+                // The connection broke before the receiver answered. A receiver
+                // closes a connection that waits for its next request when the
+                // sender has too many, which can hit a connection this upload
+                // has just started on: the receiver has not seen the file then
+                // and takes it when it is sent again.
+                _logger.info('Sending file ${file.fileId} again: its connection broke before the receiver answered');
+                brokenConnection = e;
+                // Gives the receiver a moment, e.g. to free a connection.
+                await Future<void>.delayed(Duration(milliseconds: 200 * brokenConnections));
+                if (!ref.read(_cancelTokenProvider).containsKey(task.id)) {
+                  // The task was canceled meanwhile.
+                  rethrow;
+                }
               }
             }
 
