@@ -1,25 +1,36 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:localsend_app/util/shared_preferences/shared_preferences_file.dart';
 import 'package:logging/logging.dart';
-import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 
 final _logger = Logger('SharedPreferencesPortable');
 
-/// Custom implementation of SharedPreferencesStorePlatform
-/// that uses a file named settings.json located next to the executable.
-/// This is used to for portable mode.
+/// Stores portable settings next to the executable.
 class SharedPreferencesPortable extends SharedPreferencesFile {
-  SharedPreferencesPortable() : super(filePath: _getSettingsPathFromExecutable(), beautify: true);
-}
+  SharedPreferencesPortable._(String filePath) : super(filePath: filePath, beautify: true);
 
-/// Returns the absolute path to the settings.json file next to the executable.
-String _getSettingsPathFromExecutable() {
-  return buildSettingsPath(
-    executablePath: _resolveExecutable(),
-    fallbackDirectory: () => Directory.current.path,
-  );
+  static SharedPreferencesPortable? tryCreate({String? executablePath}) {
+    final settingsPath = buildSettingsPath(
+      executablePath: executablePath ?? _resolveExecutable(),
+      fallbackDirectory: () => Directory.current.path,
+    );
+    if (File(settingsPath).existsSync()) {
+      return SharedPreferencesPortable._(settingsPath);
+    }
+
+    // Windows ZIPs ship a marker so extracting an update never replaces settings.json.
+    if (defaultTargetPlatform != TargetPlatform.windows || !File(path.join(path.dirname(settingsPath), 'localsend.portable')).existsSync()) {
+      return null;
+    }
+
+    // Scoop persists settings.json as a directory on a fresh install if the ZIP omits the file.
+    if (Directory(settingsPath).existsSync()) {
+      return SharedPreferencesPortable._(path.join(settingsPath, 'settings.json'));
+    }
+    return SharedPreferencesPortable._(settingsPath);
+  }
 }
 
 /// Returns [Platform.resolvedExecutable], or null when the VM cannot resolve it.

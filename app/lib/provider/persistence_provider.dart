@@ -113,9 +113,9 @@ class PersistenceService {
   }) async {
     SharedPreferences prefs;
 
-    final portableStore = SharedPreferencesPortable();
+    final portableStore = checkPlatformIsDesktop() ? SharedPreferencesPortable.tryCreate() : null;
     bool usingLegacyStore = false;
-    if (checkPlatform(const [TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS]) && portableStore.exists()) {
+    if (portableStore != null) {
       _logger.info('Using portable settings.');
       SharedPreferencesStorePlatform.instance = portableStore;
     } else if (defaultTargetPlatform == TargetPlatform.windows) {
