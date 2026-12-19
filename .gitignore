@@ -14,9 +14,6 @@
 
 /secrets
 
-# Local TLS certificate and private key
-/(0A_crt/
-
 # FVM Version Cache
 .fvm/
 
