@@ -68,7 +68,9 @@ pub fn generate_self_signed() -> anyhow::Result<SelfSignedCert> {
 ///
 /// LocalSend identifies a device by the SHA-256 fingerprint of its leaf
 /// certificate, not by a CA chain, so the certificate does not have to be
-/// self-signed. It must currently be valid and match the private key.
+/// self-signed. It must match the private key. Time validity is reported by
+/// [`certificate_validity_from_pem`] and is not enforced here, so a caller can
+/// ask the user before using an expired certificate.
 pub fn from_certificate_and_private_key(
     certificate_pem: &str,
     private_key_pem: &str,
@@ -82,10 +84,6 @@ pub fn from_certificate_and_private_key(
 
     let (_, parsed) = X509Certificate::from_der(leaf.as_ref())
         .map_err(|e| anyhow::anyhow!("Could not parse the certificate: {e}"))?;
-    if !parsed.validity.is_valid() {
-        anyhow::bail!("The certificate is expired or not yet valid");
-    }
-
     let key = PrivateKeyDer::from_pem_slice(private_key_pem.as_bytes())
         .context("Could not parse the private key PEM")?;
 
@@ -104,6 +102,33 @@ pub fn from_certificate_and_private_key(
         public_key_pem,
         certificate_pem: certificate_pem.to_string(),
         fingerprint: fingerprint_from_cert_der(leaf.as_ref()),
+    })
+}
+
+/// Time validity of the leaf certificate in `certificate_pem`.
+#[derive(Debug, Clone)]
+pub struct CertificateValidity {
+    /// Start of the validity period, as a Unix timestamp in seconds.
+    pub not_before: i64,
+    /// End of the validity period, as a Unix timestamp in seconds.
+    pub not_after: i64,
+    /// Whether the certificate is currently within its validity period.
+    pub valid_now: bool,
+}
+
+/// Returns the validity period of the leaf certificate in `certificate_pem`.
+pub fn certificate_validity_from_pem(
+    certificate_pem: &str,
+) -> anyhow::Result<CertificateValidity> {
+    let leaf = CertificateDer::pem_slice_iter(certificate_pem.as_bytes())
+        .next()
+        .context("The certificate file contains no certificate")??;
+    let (_, parsed) = X509Certificate::from_der(leaf.as_ref())
+        .map_err(|e| anyhow::anyhow!("Could not parse the certificate: {e}"))?;
+    Ok(CertificateValidity {
+        not_before: parsed.validity.not_before.timestamp(),
+        not_after: parsed.validity.not_after.timestamp(),
+        valid_now: parsed.validity.is_valid(),
     })
 }
 
@@ -415,15 +440,28 @@ nidU/qXQvBJ7NPUkXXgbcgqxK735iijOqQHmKts=
     }
 
     #[test]
-    fn test_identity_from_expired_certificate_is_rejected() {
+    fn test_certificate_validity_reports_expired() {
         let mut params = rcgen::CertificateParams::new(vec!["expired.test".to_string()]).unwrap();
         params.not_before = rcgen::date_time_ymd(2000, 1, 1);
         params.not_after = rcgen::date_time_ymd(2001, 1, 1);
         let key = rcgen::KeyPair::generate().unwrap();
         let cert = params.self_signed(&key).unwrap();
 
-        let err = from_certificate_and_private_key(&cert.pem(), &key.serialize_pem()).unwrap_err();
-        assert!(err.to_string().contains("expired"), "{err}");
+        let validity = certificate_validity_from_pem(&cert.pem()).unwrap();
+        assert!(!validity.valid_now);
+        assert!(validity.not_before < validity.not_after);
+
+        // An expired certificate can still be loaded after explicit confirmation.
+        let loaded =
+            from_certificate_and_private_key(&cert.pem(), &key.serialize_pem()).unwrap();
+        assert_eq!(
+            loaded.fingerprint,
+            fingerprint_from_cert_der(cert.der())
+        );
+
+        let generated = generate_self_signed().unwrap();
+        let validity = certificate_validity_from_pem(&generated.certificate_pem).unwrap();
+        assert!(validity.valid_now);
     }
 
     #[test]

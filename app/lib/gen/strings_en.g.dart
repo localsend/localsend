@@ -361,6 +361,16 @@ class Translations$tlsCertificatePage$en {
   String get useCertificateHostnamesInfo =>
       'Off: only use the TLS certificate; share links keep using local IP addresses and stay on the LAN. On: links only use host names from the certificate\'s subject alternative names (local IP addresses are used when the certificate has none).';
 
+  /// en: 'Certificate is expired or not yet valid'
+  String get expiredConfirmTitle => 'Certificate is expired or not yet valid';
+
+  /// en: 'This certificate is expired or not yet valid (valid until {validUntil}). Browsers will warn about it or reject it. Apply it anyway?'
+  String expiredConfirmContent({required Object validUntil}) =>
+      'This certificate is expired or not yet valid (valid until ${validUntil}). Browsers will warn about it or reject it. Apply it anyway?';
+
+  /// en: 'Apply anyway'
+  String get applyAnyway => 'Apply anyway';
+
   /// en: 'Current certificate'
   String get current => 'Current certificate';
 

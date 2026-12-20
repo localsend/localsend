@@ -39,6 +39,13 @@ Future<SecurityContext> securityContextFromCertificate({required String certific
 Future<List<String>> certificateDnsNames({required String certificate}) =>
     RustLib.instance.api.crateApiCryptoCertificateDnsNames(certificate: certificate);
 
+/// Returns the validity period of the leaf certificate in [certificate] (PEM).
+///
+/// Applying a certificate whose validity period has passed or has not started
+/// requires explicit confirmation in the UI.
+Future<CertificateValidity> certificateValidity({required String certificate}) =>
+    RustLib.instance.api.crateApiCryptoCertificateValidity(certificate: certificate);
+
 /// Computes the SHA-256 checksum of a file, reported as the final
 /// [RsHashFileEvent::Done] event of the returned stream.
 ///
@@ -56,6 +63,36 @@ Future<List<String>> certificateDnsNames({required String certificate}) =>
 /// for a file that only lives in memory.
 Stream<RsHashFileEvent> hashFile({String? path, int? fileDescriptor, Uint8List? bytes, required RsCancellationToken cancelToken}) =>
     RustLib.instance.api.crateApiCryptoHashFile(path: path, fileDescriptor: fileDescriptor, bytes: bytes, cancelToken: cancelToken);
+
+/// Time validity of the leaf certificate in [certificate] (PEM).
+class CertificateValidity {
+  /// Start of the validity period, as a Unix timestamp in seconds.
+  final PlatformInt64 notBefore;
+
+  /// End of the validity period, as a Unix timestamp in seconds.
+  final PlatformInt64 notAfter;
+
+  /// Whether the certificate is currently within its validity period.
+  final bool validNow;
+
+  const CertificateValidity({
+    required this.notBefore,
+    required this.notAfter,
+    required this.validNow,
+  });
+
+  @override
+  int get hashCode => notBefore.hashCode ^ notAfter.hashCode ^ validNow.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CertificateValidity &&
+          runtimeType == other.runtimeType &&
+          notBefore == other.notBefore &&
+          notAfter == other.notAfter &&
+          validNow == other.validNow;
+}
 
 class KeyPair {
   final String privateKey;

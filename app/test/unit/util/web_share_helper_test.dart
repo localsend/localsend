@@ -43,6 +43,50 @@ void main() {
     );
   });
 
+  test('ignores invalid host names and duplicates', () {
+    expect(
+      selectWebShareHosts(
+        encrypted: true,
+        hasCustomCertificate: true,
+        useCertificateHostnames: true,
+        certificateDnsNames: const [
+          'good.example',
+          'bad host.example',
+          'bad/example.test',
+          '-bad.example',
+          'bad-.example',
+          'bad..example',
+          'bad_example.test',
+          'good.example',
+          'GOOD.example',
+        ],
+        localIps: localIps,
+      ),
+      const ['good.example'],
+    );
+  });
+
+  test('validates host names that can be used in a URL', () {
+    expect(isValidCertificateHostname('share.example.test'), isTrue);
+    expect(isValidCertificateHostname('sub-1.example.test'), isTrue);
+    expect(isValidCertificateHostname('localhost'), isTrue);
+    expect(isValidCertificateHostname(''), isFalse);
+    expect(isValidCertificateHostname('*.example.test'), isFalse);
+    expect(isValidCertificateHostname(' example.test'), isFalse);
+    expect(isValidCertificateHostname('example.test/path'), isFalse);
+    expect(isValidCertificateHostname('-bad.example.test'), isFalse);
+    expect(isValidCertificateHostname('bad-.example.test'), isFalse);
+    expect(isValidCertificateHostname('bad..example.test'), isFalse);
+    expect(isValidCertificateHostname('bad_example.test'), isFalse);
+    expect(isValidCertificateHostname('${'a' * 64}.example.test'), isFalse);
+    expect(
+      isValidCertificateHostname(
+        '${'a' * 60}.${'a' * 60}.${'a' * 60}.${'a' * 60}.${'a' * 60}.test',
+      ),
+      isFalse,
+    );
+  });
+
   test('falls back to local IPs when there are no certificate DNS names', () {
     expect(
       selectWebShareHosts(

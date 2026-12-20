@@ -16,9 +16,3 @@ Future<StoredSecurityContext> readCustomTlsIdentity({
   final privateKey = await File(privateKeyPath).readAsString();
   return securityContextFromCertificate(certificate: certificate, privateKey: privateKey);
 }
-
-/// Reads the DNS names covered by the configured certificate file.
-Future<List<String>> readCertificateDnsNames(String certificatePath) async {
-  final certificate = await File(certificatePath).readAsString();
-  return certificateDnsNames(certificate);
-}

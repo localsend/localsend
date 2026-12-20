@@ -8,7 +8,6 @@ import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
-import 'package:localsend_app/util/custom_tls_loader.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/util/web_share_helper.dart';
@@ -77,21 +76,6 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
       _initializedError = null;
     });
 
-    // A certificate is valid for the host names in its subject alternative
-    // names. Use those names for the links so that a browser does not warn
-    // about a name mismatch.
-    var certificateHostnames = const <String>[];
-    if (hasCustomCertificate && useCertificateHostnames) {
-      try {
-        final certificatePath = persistence.getCustomTlsCertificatePath();
-        if (certificatePath != null) {
-          certificateHostnames = await readCertificateDnsNames(certificatePath);
-        }
-      } catch (e) {
-        _logger.warning('Could not read DNS names from the TLS certificate', e);
-      }
-    }
-
     await sleepAsync(500);
     try {
       final files = widget.files;
@@ -124,7 +108,9 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
       }
       setState(() {
         _stateEnum = _ServerState.running;
-        _certificateHostnames = certificateHostnames;
+        // The DNS names come from the same certificate that the server just
+        // loaded, so the displayed links always match the served certificate.
+        _certificateHostnames = ref.notifier(serverProvider).customTlsHostnames;
       });
     } catch (e) {
       if (context.mounted) {

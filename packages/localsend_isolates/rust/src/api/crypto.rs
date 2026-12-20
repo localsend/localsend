@@ -71,6 +71,29 @@ pub fn certificate_dns_names(certificate: String) -> anyhow::Result<Vec<String>>
     localsend::crypto::cert::dns_names_from_certificate_pem(&certificate)
 }
 
+/// Time validity of the leaf certificate in [certificate] (PEM).
+pub struct CertificateValidity {
+    /// Start of the validity period, as a Unix timestamp in seconds.
+    pub not_before: i64,
+    /// End of the validity period, as a Unix timestamp in seconds.
+    pub not_after: i64,
+    /// Whether the certificate is currently within its validity period.
+    pub valid_now: bool,
+}
+
+/// Returns the validity period of the leaf certificate in [certificate] (PEM).
+///
+/// Applying a certificate whose validity period has passed or has not started
+/// requires explicit confirmation in the UI.
+pub fn certificate_validity(certificate: String) -> anyhow::Result<CertificateValidity> {
+    let validity = localsend::crypto::cert::certificate_validity_from_pem(&certificate)?;
+    Ok(CertificateValidity {
+        not_before: validity.not_before,
+        not_after: validity.not_after,
+        valid_now: validity.valid_now,
+    })
+}
+
 /// An event emitted while a file is being hashed by [hash_file].
 #[derive(Clone)]
 pub enum RsHashFileEvent {

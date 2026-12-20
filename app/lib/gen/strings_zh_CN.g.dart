@@ -322,6 +322,12 @@ class Translations$tlsCertificatePage$zh_CN extends Translations$tlsCertificateP
   @override
   String get useCertificateHostnamesInfo => '关闭：仅使用 TLS 证书，链接仍使用局域网 IP 地址，不影响局域网访问。开启：链接只使用证书 SAN 中指定的主机名（没有可用主机名时回退到局域网 IP）。';
   @override
+  String get expiredConfirmTitle => '证书已过期或尚未生效';
+  @override
+  String expiredConfirmContent({required Object validUntil}) => '该证书已过期或尚未生效（有效期至 ${validUntil}）。浏览器会因此显示警告或拒绝连接。仍要应用吗？';
+  @override
+  String get applyAnyway => '仍然应用';
+  @override
   String get current => '当前证书';
   @override
   String get defaultCertificate => 'LocalSend 自签名证书';

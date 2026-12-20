@@ -13,6 +13,7 @@ import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
 import 'package:localsend_app/util/custom_tls_loader.dart';
 import 'package:localsend_app/util/native/web_pages_loader.dart';
+import 'package:localsend_app/util/security_helper.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/dto/multicast_dto.dart';
@@ -76,6 +77,12 @@ class ServerService extends Notifier<ServerState?> {
   late final _sendController = SendController(_serverUtils);
 
   StreamSubscription<HttpServerEvent>? _subscription;
+
+  /// DNS names of the custom certificate loaded for the current web-share
+  /// server. Filled from the same in-memory certificate that the server uses.
+  List<String> _customTlsHostnames = const [];
+
+  List<String> get customTlsHostnames => _customTlsHostnames;
 
   ServerService();
 
@@ -142,6 +149,7 @@ class ServerService extends Notifier<ServerState?> {
     // Load it before publishing the server state so a broken certificate does
     // not leave discovery believing that the server is running.
     TlsConfig? tlsOverride;
+    var customTlsHostnames = const <String>[];
     if (web != null && https) {
       final persistence = ref.read(persistenceProvider);
       final certificatePath = persistence.getCustomTlsCertificatePath();
@@ -152,6 +160,11 @@ class ServerService extends Notifier<ServerState?> {
             certificatePath: certificatePath,
             privateKeyPath: privateKeyPath,
           );
+          try {
+            customTlsHostnames = await certificateDnsNames(customIdentity.certificate);
+          } catch (e) {
+            _logger.warning('Could not read DNS names from the custom TLS certificate', e);
+          }
           tlsOverride = TlsConfig(
             cert: customIdentity.certificate,
             privateKey: customIdentity.privateKey,
@@ -161,6 +174,7 @@ class ServerService extends Notifier<ServerState?> {
         }
       }
     }
+    _customTlsHostnames = customTlsHostnames;
 
     // The server isolate derives its configuration from the sync state,
     // so it must be published before the start task.
@@ -237,6 +251,7 @@ class ServerService extends Notifier<ServerState?> {
     } catch (e) {
       await subscription.cancel();
       _syncServerState(alias: alias, port: port, https: https, serverRunning: false, download: false);
+      _customTlsHostnames = const [];
       _logger.warning('Failed to start server', e);
       rethrow;
     }
@@ -262,6 +277,7 @@ class ServerService extends Notifier<ServerState?> {
     _subscription = null;
     await ref.redux(parentIsolateProvider).dispatchAsync(IsolateHttpServerStopAction());
     state = null;
+    _customTlsHostnames = const [];
     _logger.info('Server stopped.');
   }
 

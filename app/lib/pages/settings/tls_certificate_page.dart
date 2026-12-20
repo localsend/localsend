@@ -7,6 +7,7 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/security_provider.dart';
 import 'package:localsend_app/util/custom_tls_loader.dart';
+import 'package:localsend_app/util/security_helper.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_isolates/util/rust.dart';
@@ -120,6 +121,16 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
         certificatePath: certificatePath,
         privateKeyPath: privateKeyPath,
       );
+      final validity = await certificateValidity(identity.certificate);
+      if (!validity.validNow) {
+        if (!mounted) {
+          return;
+        }
+        final confirmed = await _showExpiredConfirm(validity.notAfter.toInt());
+        if (confirmed != true) {
+          return;
+        }
+      }
       await persistence.setCustomTlsCertificatePaths(
         certificatePath: certificatePath,
         privateKeyPath: privateKeyPath,
@@ -138,6 +149,29 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
         setState(() => _busy = false);
       }
     }
+  }
+
+  Future<bool?> _showExpiredConfirm(int validUntilSeconds) {
+    final date = DateTime.fromMillisecondsSinceEpoch(validUntilSeconds * 1000).toLocal();
+    String twoDigits(int value) => value.toString().padLeft(2, '0');
+    final validUntil = '${date.year}-${twoDigits(date.month)}-${twoDigits(date.day)} ${twoDigits(date.hour)}:${twoDigits(date.minute)}';
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(t.tlsCertificatePage.expiredConfirmTitle),
+        content: Text(t.tlsCertificatePage.expiredConfirmContent(validUntil: validUntil)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(t.general.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(t.tlsCertificatePage.applyAnyway),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _reset() async {

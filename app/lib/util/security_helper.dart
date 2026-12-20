@@ -38,6 +38,11 @@ Future<List<String>> certificateDnsNames(String certificate) async {
   return rust.certificateDnsNames(certificate: certificate);
 }
 
+/// Returns the validity period of the leaf certificate.
+Future<rust.CertificateValidity> certificateValidity(String certificate) async {
+  return rust.certificateValidity(certificate: certificate);
+}
+
 /// Verifies a certificate with a public key.
 /// Throws an exception if the certificate is invalid.
 Future<void> verifyCertificate({
