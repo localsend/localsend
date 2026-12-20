@@ -125,7 +125,7 @@ class _Translations$general$uk extends Translations$general$en {
   @override
   String get decline => 'Відхилити';
   @override
-  String get done => 'Готово';
+  String get done => 'Виконано';
   @override
   String get delete => 'Видалити';
   @override
