@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/security_provider.dart';
@@ -28,6 +29,7 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
   String? _privateKeyPath;
   String? _customFingerprint;
   String? _error;
+  bool _useCertificateHostnames = false;
   bool _busy = false;
 
   @override
@@ -41,6 +43,7 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
       setState(() {
         _certificatePath = persistence.getCustomTlsCertificatePath();
         _privateKeyPath = persistence.getCustomTlsPrivateKeyPath();
+        _useCertificateHostnames = persistence.getCustomTlsUseCertificateHostnames();
       });
       // Show the fingerprint of the saved certificate if it can be read.
       unawaited(_refreshFingerprint());
@@ -155,7 +158,8 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
   @override
   Widget build(BuildContext context) {
     final securityContext = context.watch(securityProvider);
-    final isCustom = context.read(persistenceProvider).hasCustomTlsCertificate();
+    final persistence = context.read(persistenceProvider);
+    final isCustom = persistence.hasCustomTlsCertificate();
     final theme = Theme.of(context);
     final fingerprint = isCustom ? _customFingerprint : securityContext.certificateHash;
 
@@ -165,6 +169,27 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 20),
         children: [
           Text(t.tlsCertificatePage.info),
+          const SizedBox(height: 15),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.warning_amber_rounded, color: theme.colorScheme.warning),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t.tlsCertificatePage.fingerprintWarningTitle,
+                      style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.warning),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(t.tlsCertificatePage.fingerprintWarning),
+                  ],
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 20),
           Card(
             child: Padding(
@@ -201,6 +226,22 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
               title: Text(t.tlsCertificatePage.privateKeyFile),
               subtitle: Text(_privateKeyPath ?? t.tlsCertificatePage.notSelected),
               onTap: _busy ? null : () => _pickFile(isCertificate: false),
+            ),
+          ),
+          Card(
+            child: SwitchListTile(
+              title: Text(t.tlsCertificatePage.useCertificateHostnames),
+              subtitle: Text(t.tlsCertificatePage.useCertificateHostnamesInfo),
+              value: _useCertificateHostnames,
+              onChanged: _busy
+                  ? null
+                  : (value) async {
+                      await persistence.setCustomTlsUseCertificateHostnames(value);
+                      if (!mounted) {
+                        return;
+                      }
+                      setState(() => _useCertificateHostnames = value);
+                    },
             ),
           ),
           if (_error != null)

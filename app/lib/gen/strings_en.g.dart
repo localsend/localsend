@@ -343,9 +343,23 @@ class Translations$tlsCertificatePage$en {
   /// en: 'TLS certificate'
   String get title => 'TLS certificate';
 
-  /// en: 'Use your own TLS certificate only for HTTPS "Share via link" and "Receive via link" sessions. All other connections keep using LocalSend's self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths. When the certificate contains DNS names, link sharing uses them in its URLs.'
+  /// en: 'Use your own TLS certificate only for HTTPS "Share via link" and "Receive via link" sessions. All other connections keep using LocalSend's self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths.'
   String get info =>
-      'Use your own TLS certificate only for HTTPS "Share via link" and "Receive via link" sessions. All other connections keep using LocalSend\'s self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths. When the certificate contains DNS names, link sharing uses them in its URLs.';
+      'Use your own TLS certificate only for HTTPS "Share via link" and "Receive via link" sessions. All other connections keep using LocalSend\'s self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths.';
+
+  /// en: 'The certificate fingerprint is the device identity'
+  String get fingerprintWarningTitle => 'The certificate fingerprint is the device identity';
+
+  /// en: 'LocalSend identifies a TLS peer by the SHA-256 fingerprint of its certificate. Using the same certificate and private key on multiple devices makes them appear as the same device. Renewing or replacing the certificate changes the fingerprint; existing favorites or paired devices may need to be rediscovered.'
+  String get fingerprintWarning =>
+      'LocalSend identifies a TLS peer by the SHA-256 fingerprint of its certificate. Using the same certificate and private key on multiple devices makes them appear as the same device. Renewing or replacing the certificate changes the fingerprint; existing favorites or paired devices may need to be rediscovered.';
+
+  /// en: 'Use only host names from the certificate'
+  String get useCertificateHostnames => 'Use only host names from the certificate';
+
+  /// en: 'Off: only use the TLS certificate; share links keep using local IP addresses and stay on the LAN. On: links only use host names from the certificate's subject alternative names (local IP addresses are used when the certificate has none).'
+  String get useCertificateHostnamesInfo =>
+      'Off: only use the TLS certificate; share links keep using local IP addresses and stay on the LAN. On: links only use host names from the certificate\'s subject alternative names (local IP addresses are used when the certificate has none).';
 
   /// en: 'Current certificate'
   String get current => 'Current certificate';

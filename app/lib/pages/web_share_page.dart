@@ -46,6 +46,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
   _ServerState _stateEnum = _ServerState.initializing;
   bool _encrypted = false;
   bool _hasCustomCertificate = false;
+  bool _useCertificateHostnames = false;
   List<String> _certificateHostnames = const [];
   String? _initializedError;
 
@@ -66,10 +67,12 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
     final settings = ref.read(settingsProvider);
     final persistence = ref.read(persistenceProvider);
     final hasCustomCertificate = persistence.hasCustomTlsCertificate();
+    final useCertificateHostnames = persistence.getCustomTlsUseCertificateHostnames();
     setState(() {
       _stateEnum = _ServerState.initializing;
       _encrypted = encrypted;
       _hasCustomCertificate = hasCustomCertificate;
+      _useCertificateHostnames = useCertificateHostnames;
       _certificateHostnames = const [];
       _initializedError = null;
     });
@@ -78,7 +81,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
     // names. Use those names for the links so that a browser does not warn
     // about a name mismatch.
     var certificateHostnames = const <String>[];
-    if (hasCustomCertificate) {
+    if (hasCustomCertificate && useCertificateHostnames) {
       try {
         final certificatePath = persistence.getCustomTlsCertificatePath();
         if (certificatePath != null) {
@@ -211,6 +214,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
             final hostnames = selectWebShareHosts(
               encrypted: _encrypted,
               hasCustomCertificate: _hasCustomCertificate,
+              useCertificateHostnames: _useCertificateHostnames,
               certificateDnsNames: _certificateHostnames,
               localIps: networkState.localIps,
             );
@@ -382,6 +386,11 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                 if (_encrypted && !_hasCustomCertificate)
                   Text(
                     t.webSharePage.encryptionHint,
+                    style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: Theme.of(context).colorScheme.warning),
+                  ),
+                if (_encrypted && _hasCustomCertificate)
+                  Text(
+                    '${t.tlsCertificatePage.fingerprintWarningTitle}: ${t.tlsCertificatePage.fingerprintWarning}',
                     style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: Theme.of(context).colorScheme.warning),
                   ),
                 Row(

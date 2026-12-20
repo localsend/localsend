@@ -49,6 +49,7 @@ const _version = 'ls_version';
 const _securityContext = 'ls_security_context';
 const _customTlsCertificatePath = 'ls_custom_tls_certificate_path';
 const _customTlsPrivateKeyPath = 'ls_custom_tls_private_key_path';
+const _customTlsUseCertificateHostnames = 'ls_custom_tls_use_certificate_hostnames';
 
 // Stored the custom TLS private key in plaintext in an older build. Removed on
 // startup; only the file paths above are persisted now.
@@ -261,6 +262,19 @@ class PersistenceService {
   Future<void> clearCustomTlsCertificatePaths() async {
     await _prefs.remove(_customTlsCertificatePath);
     await _prefs.remove(_customTlsPrivateKeyPath);
+  }
+
+  /// Whether link-share URLs use the DNS names in the custom certificate
+  /// instead of the local IP addresses.
+  ///
+  /// `false` (the default) only replaces the TLS certificate and keeps the
+  /// links on the local network.
+  bool getCustomTlsUseCertificateHostnames() {
+    return _prefs.getBool(_customTlsUseCertificateHostnames) ?? false;
+  }
+
+  Future<void> setCustomTlsUseCertificateHostnames(bool value) async {
+    await _prefs.setBool(_customTlsUseCertificateHostnames, value);
   }
 
   List<String>? getSignalingServers() {
