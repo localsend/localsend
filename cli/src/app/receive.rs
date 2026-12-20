@@ -12,6 +12,7 @@ use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2, Sessio
 use localsend::model::discovery::ProtocolType;
 use localsend::model::transfer::FileDto;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -120,6 +121,37 @@ pub(super) enum Answer {
     Accept,
     Decline,
     AcceptAndPair,
+}
+
+/// Lets the server write an upload into the file created for it at `path`, and
+/// returns the outcome. The file is removed again unless it arrived in full.
+async fn receive_into(
+    path: PathBuf,
+    progress: Arc<AtomicU64>,
+    target_tx: oneshot::Sender<FileUploadTarget>,
+) -> Result<(), String> {
+    let (progress_tx, mut progress_rx) = mpsc::channel::<u64>(16);
+    let (result_tx, result_rx) = oneshot::channel::<Result<(), String>>();
+    let _ = target_tx.send(FileUploadTarget::Path {
+        path: path.clone(),
+        result_tx,
+        progress_tx: Some(progress_tx),
+    });
+
+    // A request that was dropped halfway leaves its writer running for a
+    // moment, and that could create the file again after it was removed. The
+    // writer keeps the progress channel open until it is done.
+    let (result, ()) = tokio::join!(result_rx, async {
+        while let Some(written) = progress_rx.recv().await {
+            progress.store(written, Ordering::Relaxed);
+        }
+    });
+
+    let result = result.unwrap_or_else(|_| Err("Upload aborted".to_string()));
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&path).await;
+    }
+    result
 }
 
 impl App {
@@ -293,42 +325,33 @@ impl App {
             return;
         };
 
-        let path = util::unique_path(&self.storage.destination, &file.file_name);
+        let destination = &self.storage.destination;
+        let path = match util::create_unique(destination, &file.file_name) {
+            Ok(path) => path,
+            Err(err) => {
+                // Dropping the responder fails the request.
+                let destination = destination.display();
+                let result = Err(format!("Failed to create a file in {destination}: {err}"));
+                self.receive_file_result(session_id, file_id, result);
+                return;
+            }
+        };
 
         let progress = Arc::new(AtomicU64::new(0));
         session
             .in_progress
             .insert(file_id.clone(), progress.clone());
 
-        let (progress_tx, mut progress_rx) = mpsc::channel::<u64>(16);
-        tokio::spawn(async move {
-            while let Some(written) = progress_rx.recv().await {
-                progress.store(written, Ordering::Relaxed);
-            }
-        });
-
-        let (result_tx, result_rx) = oneshot::channel::<Result<(), String>>();
-        tokio::spawn({
-            let events_tx = self.events_tx.clone();
-            async move {
-                let result = match result_rx.await {
-                    Ok(result) => result,
-                    Err(_) => Err("Upload aborted".to_string()),
-                };
-                let _ = events_tx
-                    .send(super::AppEvent::ReceiveFileResult {
-                        session_id,
-                        file_id,
-                        result,
-                    })
-                    .await;
-            }
-        });
-
-        let _ = target_tx.send(FileUploadTarget::Path {
-            path,
-            result_tx,
-            progress_tx: Some(progress_tx),
+        let events_tx = self.events_tx.clone();
+        self.uploads.spawn(async move {
+            let result = receive_into(path, progress, target_tx).await;
+            let _ = events_tx
+                .send(super::AppEvent::ReceiveFileResult {
+                    session_id,
+                    file_id,
+                    result,
+                })
+                .await;
         });
     }
 
@@ -532,9 +555,16 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_MESSAGE_BYTES, message_of};
+    use super::{MAX_MESSAGE_BYTES, message_of, receive_into};
+    use localsend::http::server::common::save::FileUploadTarget;
     use localsend::model::transfer::FileDto;
     use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicU64;
+    use std::time::Duration;
+    use tokio::sync::{mpsc, oneshot};
+    use tokio::task::JoinHandle;
 
     fn text_request(preview: &str, size: u64) -> HashMap<String, FileDto> {
         let file = FileDto {
@@ -567,5 +597,90 @@ mod tests {
         assert_eq!(message_of(&text_request(&text, 1)), None);
         // Nor send a short preview of a large file.
         assert_eq!(message_of(&text_request("preview", 42_000_000)), None);
+    }
+
+    /// An upload that is being received, with the ends of it the server has.
+    struct Upload {
+        path: PathBuf,
+        outcome: JoinHandle<Result<(), String>>,
+        result_tx: oneshot::Sender<Result<(), String>>,
+        progress_tx: mpsc::Sender<u64>,
+    }
+
+    fn temp_file() -> PathBuf {
+        let path = std::env::temp_dir().join(format!("localsend-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&path, "first bytes").unwrap();
+        path
+    }
+
+    async fn start_upload() -> Upload {
+        let path = temp_file();
+        let (target_tx, target_rx) = oneshot::channel();
+        let progress = Arc::new(AtomicU64::new(0));
+        let outcome = tokio::spawn(receive_into(path.clone(), progress, target_tx));
+        match target_rx.await.unwrap() {
+            FileUploadTarget::Path {
+                result_tx,
+                progress_tx,
+                ..
+            } => Upload {
+                path,
+                outcome,
+                result_tx,
+                progress_tx: progress_tx.unwrap(),
+            },
+            _ => panic!("expected a path"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_complete_file_is_kept() {
+        let upload = start_upload().await;
+
+        drop(upload.progress_tx);
+        upload.result_tx.send(Ok(())).unwrap();
+
+        assert_eq!(upload.outcome.await.unwrap(), Ok(()));
+        assert_eq!(std::fs::read(&upload.path).unwrap(), b"first bytes");
+        std::fs::remove_file(upload.path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failed_file_is_removed() {
+        let upload = start_upload().await;
+
+        drop(upload.progress_tx);
+        let error = Err("Checksum mismatch".to_string());
+        upload.result_tx.send(error.clone()).unwrap();
+
+        assert_eq!(upload.outcome.await.unwrap(), error);
+        assert!(!upload.path.exists());
+    }
+
+    #[tokio::test]
+    async fn an_aborted_file_is_removed_once_its_writer_is_done() {
+        let upload = start_upload().await;
+
+        // The request is gone, but its writer has yet to open the file.
+        drop(upload.result_tx);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        std::fs::write(&upload.path, "more bytes").unwrap();
+        drop(upload.progress_tx);
+
+        let error = Err("Upload aborted".to_string());
+        assert_eq!(upload.outcome.await.unwrap(), error);
+        assert!(!upload.path.exists());
+    }
+
+    #[tokio::test]
+    async fn the_file_of_a_request_that_is_already_gone_is_removed() {
+        let path = temp_file();
+        let (target_tx, target_rx) = oneshot::channel();
+        drop(target_rx);
+
+        let result = receive_into(path.clone(), Arc::new(AtomicU64::new(0)), target_tx).await;
+
+        assert_eq!(result, Err("Upload aborted".to_string()));
+        assert!(!path.exists());
     }
 }

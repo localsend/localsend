@@ -1590,7 +1590,7 @@ class _Translations$progressPage$total$title$it extends Translations$progressPag
 
   // Translations
   @override
-  String sending({required Object time}) => 'Progresso complessivo (${time})';
+  String sending({required Object time}) => 'Avanzamento complessivo (${time})';
   @override
   String get finishedError => 'Terminato con errore';
   @override

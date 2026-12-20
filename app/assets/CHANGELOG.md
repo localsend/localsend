@@ -1,3 +1,25 @@
+## 1.19.2 (2026-12-14)
+
+macOS only update.
+
+- fix(macos): items shared through the share extension sometimes never arrived in the app (@Tienisto)
+- fix(macos): keep files, links and text received while the app is starting (@Tienisto)
+- refactor(macos): remove the app group; the share extension now hands items over through a file (@Tienisto)
+
+## 1.19.1 (2026-12-11)
+
+- feat: show a banner in the receive tab instead of a popup for what's new after an update (@Tienisto)
+- feat(android): draw a focus ring around the focused control on TV (@Tienisto)
+- security: verify the saved fingerprint when sending to a favorite device (@Tienisto)
+- security: limit the size of JSON request bodies to prevent memory exhaustion (@Tienisto)
+- perf: stop the rotating logo animation when idle, covered or in background (@juanjomurillo12)
+- fix: show loading indicator while importing a large file selection from "Send to" or launch arguments (@zhangkom)
+- fix: keep multicast discovery working on old kernels without `SO_REUSEPORT` (@k6G52m4Dz75W)
+- fix: remove dead Ko-fi donate button (@Bittu-the-coder)
+- fix(cli): remove the file of an upload that did not complete (@imeerkhurram)
+- fix(android): navigation fixes for TV (@Tienisto)
+- fix(linux): drag and drop from Dolphin and other portal-based file managers adds no files (@mehmetbahadirgungor)
+
 ## 1.19.0 (2026-11-24)
 
 - feat: add hashtag codes again for connecting to devices (@Tienisto)

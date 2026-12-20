@@ -273,7 +273,7 @@
     "savedToGallery": "Salvato in Galleria",
     "total": {
       "title": {
-        "sending": "Progresso complessivo ({time})",
+        "sending": "Avanzamento complessivo ({time})",
         "finishedError": "Terminato con errore",
         "canceledSender": "Annullato dal mittente",
         "canceledReceiver": "Annullato dal destinatario"

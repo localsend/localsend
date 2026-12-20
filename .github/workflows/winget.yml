@@ -12,6 +12,7 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: packaging
     steps:
       - name: Publish LocalSend
         uses: vedantmgoyal9/winget-releaser@main

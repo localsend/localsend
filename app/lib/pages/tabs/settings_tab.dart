@@ -10,6 +10,7 @@ import 'package:localsend_app/pages/settings/network_interfaces_page.dart';
 import 'package:localsend_app/pages/tabs/settings_tab_controller.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
@@ -28,6 +29,7 @@ import 'package:localsend_app/widget/dialogs/text_field_with_actions.dart';
 import 'package:localsend_app/widget/labeled_checkbox.dart';
 import 'package:localsend_app/widget/local_send_logo.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
+import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -604,7 +606,7 @@ class SettingsTab extends StatelessWidget {
                   orElse: () => Container(),
                 ),
             Text(
-              '© ${DateTime.now().year} Tien Do Nam',
+              '© ${DateTime.now().year} Tien Nam Do',
               textAlign: TextAlign.center,
             ),
             Center(
@@ -681,32 +683,58 @@ class _BooleanEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final borderRadius = theme.inputDecorationTheme.borderRadius;
+    final toggle = Switch(
+      value: value,
+      onChanged: onChanged,
+      activeTrackColor: theme.colorScheme.primary,
+      activeThumbColor: theme.colorScheme.onPrimary,
+      inactiveThumbColor: theme.colorScheme.outline,
+      inactiveTrackColor: theme.colorScheme.surface,
+    );
+
+    if (!context.watch(tvProvider)) {
+      return _SettingsEntry(
+        label: label,
+        description: description,
+        child: Stack(
+          children: [
+            Container(
+              width: double.infinity,
+              height: 50,
+              decoration: BoxDecoration(
+                color: theme.inputDecorationTheme.fillColor,
+                borderRadius: borderRadius,
+              ),
+            ),
+            Positioned.fill(
+              child: Center(child: toggle),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // On TV the whole box takes focus and OK toggles it, not the narrow switch:
+    // directional focus measures from the focused control, and from the switch, buttons beside the box
+    // (such as the Server row's Stop) counted as being to its right or closer than the side menu.
     return _SettingsEntry(
       label: label,
       description: description,
-      child: Stack(
-        children: [
-          Container(
-            width: double.infinity,
+      child: InkWell(
+        onTap: onChanged == null ? null : () => onChanged!(!value),
+        borderRadius: borderRadius,
+        child: TvFocusRing(
+          shape: RoundedRectangleBorder(borderRadius: borderRadius),
+          child: Ink(
             height: 50,
             decoration: BoxDecoration(
               color: theme.inputDecorationTheme.fillColor,
-              borderRadius: theme.inputDecorationTheme.borderRadius,
+              borderRadius: borderRadius,
             ),
+            child: Center(child: ExcludeFocus(child: toggle)),
           ),
-          Positioned.fill(
-            child: Center(
-              child: Switch(
-                value: value,
-                onChanged: onChanged,
-                activeTrackColor: theme.colorScheme.primary,
-                activeThumbColor: theme.colorScheme.onPrimary,
-                inactiveThumbColor: theme.colorScheme.outline,
-                inactiveTrackColor: theme.colorScheme.surface,
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

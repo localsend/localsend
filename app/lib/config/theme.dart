@@ -10,11 +10,12 @@ import 'package:yaru/yaru.dart' as yaru;
 
 final _borderRadius = BorderRadius.circular(5);
 
-ThemeData getTheme(ColorMode colorMode, Color customColor, Brightness brightness, DynamicColors? dynamicColors) {
-  if (colorMode == ColorMode.yaru) {
-    return _getYaruTheme(brightness);
-  }
+ThemeData getTheme(ColorMode colorMode, Color customColor, Brightness brightness, DynamicColors? dynamicColors, {required bool isTv}) {
+  final theme = colorMode == ColorMode.yaru ? _getYaruTheme(brightness) : _getLocalSendTheme(colorMode, customColor, brightness, dynamicColors);
+  return isTv ? _withFocusRing(theme) : theme;
+}
 
+ThemeData _getLocalSendTheme(ColorMode colorMode, Color customColor, Brightness brightness, DynamicColors? dynamicColors) {
   final colorScheme = _determineColorScheme(colorMode, customColor, brightness, dynamicColors);
 
   final lightInputBorder = OutlineInputBorder(
@@ -138,6 +139,31 @@ extension ColorSchemeExt on ColorScheme {
 
 extension InputDecorationThemeExt on InputDecorationThemeData {
   BorderRadius get borderRadius => _borderRadius;
+}
+
+/// A remote has no pointer, so the subtle default focus highlight is the only hint of where the user is.
+/// The ring is drawn outside the focused element, so one color contrasts with the page behind every element.
+BorderSide tvFocusRing(ColorScheme colorScheme) {
+  return BorderSide(color: colorScheme.onSurface, width: 2, strokeAlign: BorderSide.strokeAlignOutside);
+}
+
+ThemeData _withFocusRing(ThemeData theme) {
+  final ring = tvFocusRing(theme.colorScheme);
+
+  ButtonStyle withRing(ButtonStyle? style) {
+    final side = style?.side;
+    return (style ?? const ButtonStyle()).copyWith(
+      side: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.focused) ? ring : side?.resolve(states)),
+    );
+  }
+
+  return theme.copyWith(
+    elevatedButtonTheme: ElevatedButtonThemeData(style: withRing(theme.elevatedButtonTheme.style)),
+    filledButtonTheme: FilledButtonThemeData(style: withRing(theme.filledButtonTheme.style)),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: withRing(theme.outlinedButtonTheme.style)),
+    textButtonTheme: TextButtonThemeData(style: withRing(theme.textButtonTheme.style)),
+    iconButtonTheme: IconButtonThemeData(style: withRing(theme.iconButtonTheme.style)),
+  );
 }
 
 ColorScheme _determineColorScheme(ColorMode mode, Color customColor, Brightness brightness, DynamicColors? dynamicColors) {

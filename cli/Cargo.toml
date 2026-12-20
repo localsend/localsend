@@ -1,6 +1,6 @@
 [package]
 name = "localsend-cli"
-version = "1.19.0"
+version = "1.19.2"
 edition = "2024"
 
 [[bin]]

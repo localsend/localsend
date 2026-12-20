@@ -298,12 +298,13 @@ packages:
     source: hosted
     version: "0.7.13"
   desktop_drop:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: desktop_drop
-      sha256: "47ded09c85909edfed644fd4cbb5051b040d0aed5c79e7e062ea4b3b7156dbe4"
-      url: "https://pub.dev"
-    source: hosted
+      path: "packages/desktop_drop"
+      ref: "5f33a92bf8d6da7ee3a26f9a7d675f984ace66f9"
+      resolved-ref: "5f33a92bf8d6da7ee3a26f9a7d675f984ace66f9"
+      url: "https://github.com/MixinNetwork/flutter-plugins.git"
+    source: git
     version: "0.8.4"
   device_apps:
     dependency: "direct overridden"

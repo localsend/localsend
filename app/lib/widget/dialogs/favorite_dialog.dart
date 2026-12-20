@@ -42,9 +42,10 @@ class _FavoritesDialogState extends State<FavoritesDialog> with Refena {
 
     try {
       final payload = ref.read(deviceFullInfoProvider).toRegisterDto();
+      // Pinned to the saved fingerprint: whoever else answers on the address of the favorite must not become the target.
       final response = await ref
           .read(httpProvider)
-          .discovery
+          .pinnedTo(favorite.fingerprint)
           .register(
             protocol: https ? ProtocolType.https : ProtocolType.http,
             ip: favorite.ip,
@@ -52,12 +53,21 @@ class _FavoritesDialogState extends State<FavoritesDialog> with Refena {
             payload: payload,
           );
 
-      final device = response.body.toDevice(favorite.ip, favorite.port, https);
+      // Without encryption there is no certificate to pin, so the claimed fingerprint is all there is to compare.
+      if (response.fingerprint != favorite.fingerprint) {
+        throw StateError('The device at ${favorite.ip}:${favorite.port} is not the saved favorite.');
+      }
+
+      final device = response.toDevice(favorite.ip, favorite.port, https);
 
       if (mounted) {
         context.pop(device);
       }
     } catch (e) {
+      if (!mounted) {
+        // The dialog was closed while the request was running.
+        return;
+      }
       setState(() {
         _fetching = false;
         _error = e.toString();

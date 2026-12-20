@@ -1007,7 +1007,7 @@ class Translations$settingsTab$send$pt_BR extends Translations$settingsTab$send$
   @override
   String get title => 'Envio';
   @override
-  String get shareViaLinkAutoAccept => 'Aceitar solicitações por link automaticamente';
+  String get shareViaLinkAutoAccept => 'Aceitar automaticamente solicitações de download ao compartilhar via link';
   @override
   String get createChecksums => 'Criar checksums ao enviar arquivos';
 }
@@ -1288,7 +1288,7 @@ class Translations$dialogs$addressInput$pt_BR extends Translations$dialogs$addre
   @override
   String get title => 'Digite o endereço';
   @override
-  String get hashtag => 'Jogo da velha';
+  String get hashtag => 'Número do dispositivo';
   @override
   String get ip => 'Endereço de IP';
   @override

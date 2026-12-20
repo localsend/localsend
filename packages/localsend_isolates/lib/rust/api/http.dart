@@ -103,20 +103,30 @@ class PrepareUploadResult {
 
 class ResultWithPublicKeyRegisterResponseDto {
   final String? publicKey;
+
+  /// The SHA-256 fingerprint (uppercase hex) of the peer certificate.
+  /// Only available in HTTPS mode, where it is the peer's identity and
+  /// overrules the fingerprint claimed in the body.
+  final String? certFingerprint;
   final RegisterResponseDto body;
 
   const ResultWithPublicKeyRegisterResponseDto({
     this.publicKey,
+    this.certFingerprint,
     required this.body,
   });
 
   @override
-  int get hashCode => publicKey.hashCode ^ body.hashCode;
+  int get hashCode => publicKey.hashCode ^ certFingerprint.hashCode ^ body.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is ResultWithPublicKeyRegisterResponseDto && runtimeType == other.runtimeType && publicKey == other.publicKey && body == other.body;
+      other is ResultWithPublicKeyRegisterResponseDto &&
+          runtimeType == other.runtimeType &&
+          publicKey == other.publicKey &&
+          certFingerprint == other.certFingerprint &&
+          body == other.body;
 }
 
 @freezed

@@ -2,7 +2,9 @@ use crate::http::dto_v2::{
     InfoResponseDtoV2, PrepareUploadRequestDtoV2, PrepareUploadResponseDtoV2, RegisterDtoV2,
     RegisterResponseDtoV2,
 };
-use crate::http::server::common::collect_to_json::CollectToJson;
+use crate::http::server::common::collect_to_json::{
+    CollectToJson, PREPARE_UPLOAD_BODY_LIMIT, SMALL_JSON_BODY_LIMIT,
+};
 use crate::http::server::common::error::AppError;
 use crate::http::server::common::pin::check_pin;
 use crate::http::server::common::query::parse_query;
@@ -168,7 +170,9 @@ pub(crate) async fn register(
     state: AppState,
     client_info: RequestClientInfo,
 ) -> Result<JsonResponse<RegisterResponseDtoV2>, AppError> {
-    let payload = body.collect_to_json::<RegisterDtoV2>().await?;
+    let payload = body
+        .collect_to_json::<RegisterDtoV2>(SMALL_JSON_BODY_LIMIT)
+        .await?;
 
     // On TLS, only trust registrations whose claimed fingerprint is proven
     // by the client certificate of the mTLS handshake.
@@ -253,7 +257,7 @@ pub(crate) async fn prepare_upload(
 
     let mut payload = req
         .into_body()
-        .collect_to_json::<PrepareUploadRequestDtoV2>()
+        .collect_to_json::<PrepareUploadRequestDtoV2>(PREPARE_UPLOAD_BODY_LIMIT)
         .await?;
 
     if payload.files.is_empty() {
