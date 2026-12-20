@@ -6,6 +6,8 @@ import LaunchAtLogin
 
 extension Defaults.Keys {
     static let destinationFolderBookmark = Key<FileBookmarkData?>("destinationFolderBookmark", default: nil, suite: .standard)
+    static let tlsCertificateBookmark = Key<FileBookmarkData?>("tlsCertificateBookmark", default: nil, suite: .standard)
+    static let tlsPrivateKeyBookmark = Key<FileBookmarkData?>("tlsPrivateKeyBookmark", default: nil, suite: .standard)
 }
 
 enum DockIcon: CaseIterable {
@@ -52,6 +54,7 @@ class AppDelegate: FlutterAppDelegate {
         pendingLoginItemResults.removeAll()
         
         restoreDestinationFolderAccess()
+        restoreCustomTlsCertificateAccess()
     }
     
     override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -198,6 +201,22 @@ class AppDelegate: FlutterAppDelegate {
             } catch {
                 result(FlutterError(code: "REQUEST_FOLDER_ACCESS_FAILED", message: "An error occurred while requesting folder access", details: nil))
             }
+        case "persistCustomTlsCertificateAccess":
+            guard let arguments = call.arguments as? [String: Any],
+                  let certificatePath = arguments["certificatePath"] as? String,
+                  let privateKeyPath = arguments["privateKeyPath"] as? String else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "Expected certificatePath and privateKeyPath", details: nil))
+                return
+            }
+            do {
+                try saveCustomTlsCertificateAccess(certificatePath: certificatePath, privateKeyPath: privateKeyPath)
+                result(nil)
+            } catch {
+                result(FlutterError(code: "REQUEST_CERTIFICATE_ACCESS_FAILED", message: "An error occurred while requesting access to the certificate files", details: nil))
+            }
+        case "removeCustomTlsCertificateAccess":
+            removeCustomTlsCertificateAccess()
+            result(nil)
         case "updateDockProgress":
             let progress = call.arguments as! Double
             DockProgress.progress = progress
@@ -270,6 +289,68 @@ class AppDelegate: FlutterAppDelegate {
             }
         } catch {
             print("Failed to restore folder access: \(error)")
+        }
+    }
+
+    private func saveCustomTlsCertificateAccess(certificatePath: String, privateKeyPath: String) throws {
+        // Create both bookmarks before replacing the previous ones, so a failure
+        // leaves the previously working access untouched.
+        let certificateBookmark = try createSecurityScopedFileBookmark(certificatePath)
+        let privateKeyBookmark = try createSecurityScopedFileBookmark(privateKeyPath)
+        removeCustomTlsCertificateAccess()
+        Defaults[.tlsCertificateBookmark] = certificateBookmark
+        Defaults[.tlsPrivateKeyBookmark] = privateKeyBookmark
+    }
+
+    private func createSecurityScopedFileBookmark(_ filePath: String) throws -> FileBookmarkData {
+        let fileURL = URL(fileURLWithPath: filePath)
+        return try fileURL.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+    }
+
+    private func removeCustomTlsCertificateAccess() {
+        stopAccessingSecurityScopedBookmark(Defaults[.tlsCertificateBookmark])
+        stopAccessingSecurityScopedBookmark(Defaults[.tlsPrivateKeyBookmark])
+        Defaults[.tlsCertificateBookmark] = nil
+        Defaults[.tlsPrivateKeyBookmark] = nil
+    }
+
+    private func restoreCustomTlsCertificateAccess() {
+        restoreSecurityScopedFileBookmark(Defaults[.tlsCertificateBookmark], name: "TLS certificate") { Defaults[.tlsCertificateBookmark] = $0 }
+        restoreSecurityScopedFileBookmark(Defaults[.tlsPrivateKeyBookmark], name: "TLS private key") { Defaults[.tlsPrivateKeyBookmark] = $0 }
+    }
+
+    private func restoreSecurityScopedFileBookmark(
+        _ bookmark: FileBookmarkData?,
+        name: String,
+        refresh: (FileBookmarkData) -> Void
+    ) {
+        guard let bookmark = bookmark else { return }
+        do {
+            var isStale = false
+            let url = try URL(resolvingBookmarkData: bookmark, options: .withSecurityScope, bookmarkDataIsStale: &isStale)
+            let didStartAccessing = url.startAccessingSecurityScopedResource()
+            if !didStartAccessing {
+                print("Failed to start accessing the \(name) security-scoped resource")
+            }
+            if isStale && didStartAccessing {
+                if let refreshedBookmark = try? createSecurityScopedFileBookmark(url.path) {
+                    refresh(refreshedBookmark)
+                }
+            }
+        } catch {
+            print("Failed to restore access to \(name): \(error)")
+        }
+    }
+
+    private func stopAccessingSecurityScopedBookmark(_ bookmark: FileBookmarkData?) {
+        guard let bookmark = bookmark else { return }
+        var isStale = false
+        if let url = try? URL(resolvingBookmarkData: bookmark, options: .withSecurityScope, bookmarkDataIsStale: &isStale) {
+            url.stopAccessingSecurityScopedResource()
         }
     }
     

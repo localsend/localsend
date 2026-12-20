@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
@@ -83,6 +84,10 @@ class ServerService extends Notifier<ServerState?> {
   List<String> _customTlsHostnames = const [];
 
   List<String> get customTlsHostnames => _customTlsHostnames;
+
+  /// Failure of the latest restart of a running server (for example after a
+  /// PIN change or listener failure). `null` after a successful start.
+  final ValueNotifier<Object?> restartError = ValueNotifier<Object?>(null);
 
   ServerService();
 
@@ -267,6 +272,7 @@ class ServerService extends Notifier<ServerState?> {
     );
 
     state = newServerState;
+    restartError.value = null;
     _logger.info('Server started. (Port: $port, ${https ? 'HTTPS' : 'HTTP'} only)');
     return newServerState;
   }
@@ -278,6 +284,7 @@ class ServerService extends Notifier<ServerState?> {
     await ref.redux(parentIsolateProvider).dispatchAsync(IsolateHttpServerStopAction());
     state = null;
     _customTlsHostnames = const [];
+    restartError.value = null;
     _logger.info('Server stopped.');
   }
 
@@ -351,19 +358,24 @@ class ServerService extends Notifier<ServerState?> {
       return;
     }
 
-    await restartServer(
-      alias: current.alias,
-      port: current.port,
-      https: current.https,
-      web: switch (web) {
-        // Sessions do not survive a server restart.
-        WebShareDownload(:final state) => WebShareDownload(
-          state: state.copyWith(sessions: {}),
-          pin: pin,
-        ),
-        WebShareUpload() => WebShareUpload(pin: pin),
-      },
-    );
+    try {
+      await restartServer(
+        alias: current.alias,
+        port: current.port,
+        https: current.https,
+        web: switch (web) {
+          // Sessions do not survive a server restart.
+          WebShareDownload(:final state) => WebShareDownload(
+            state: state.copyWith(sessions: {}),
+            pin: pin,
+          ),
+          WebShareUpload() => WebShareUpload(pin: pin),
+        },
+      );
+    } catch (e) {
+      restartError.value = e;
+      _logger.warning('Failed to restart server after changing the PIN', e);
+    }
   }
 
   /// Updates the auto accept setting for web download.
@@ -472,6 +484,7 @@ class ServerService extends Notifier<ServerState?> {
         },
       );
     } catch (e) {
+      restartError.value = e;
       _logger.severe('Failed to restart the server after its listener failed', e);
     }
   }

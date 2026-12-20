@@ -314,9 +314,10 @@ class Translations$tlsCertificatePage$zh_CN extends Translations$tlsCertificateP
   String get info =>
       '仅在进行“通过链接分享”和“通过链接接收”的 HTTPS 会话时使用自己的 TLS 证书；其他连接仍使用 LocalSend 的自签名设备身份。请选择 PEM 证书（叶子证书在前，可包含中间证书）及其匹配的未加密 PEM 私钥。应用只保存文件路径，每次开始链接分享/接收时都会重新读取文件，因此请保持文件位于所选路径。';
   @override
-  String get fingerprintWarningTitle => '证书指纹即设备身份';
+  String get fingerprintWarningTitle => '链接分享证书与设备身份';
   @override
-  String get fingerprintWarning => 'LocalSend 使用证书的 SHA-256 指纹识别 TLS 对端设备。同一张证书和私钥用于多台设备时，它们会被视为同一设备；证书续期或更换会改变指纹，已有的收藏或配对设备可能需要重新发现。';
+  String get fingerprintWarning =>
+      '自定义证书仅用于 HTTPS 链接分享服务器。设备发现、收藏和设备间传输仍使用 LocalSend 生成的自签名身份，因此重复使用或续期此证书不会改变它们。使用自定义证书进行链接分享期间，同一端口上的设备间连接会暂时不可用：对端仍期望默认的自签名证书，设备发现可能会报告签名校验错误。';
   @override
   String get useCertificateHostnames => '仅使用证书中的主机名';
   @override

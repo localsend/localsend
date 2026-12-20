@@ -46,7 +46,6 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
   bool _encrypted = false;
   bool _hasCustomCertificate = false;
   bool _useCertificateHostnames = false;
-  List<String> _certificateHostnames = const [];
   String? _initializedError;
 
   bool get _sendMode => widget.files != null;
@@ -72,7 +71,6 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
       _encrypted = encrypted;
       _hasCustomCertificate = hasCustomCertificate;
       _useCertificateHostnames = useCertificateHostnames;
-      _certificateHostnames = const [];
       _initializedError = null;
     });
 
@@ -108,9 +106,6 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
       }
       setState(() {
         _stateEnum = _ServerState.running;
-        // The DNS names come from the same certificate that the server just
-        // loaded, so the displayed links always match the served certificate.
-        _certificateHostnames = ref.notifier(serverProvider).customTlsHostnames;
       });
     } catch (e) {
       if (context.mounted) {
@@ -156,8 +151,9 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
         appBar: AppBar(
           title: Text(_sendMode ? t.webSharePage.title : t.webReceivePage.title),
         ),
-        body: Builder(
-          builder: (context) {
+        body: ValueListenableBuilder<Object?>(
+          valueListenable: ref.notifier(serverProvider).restartError,
+          builder: (context, restartError, _) {
             if (_stateEnum != _ServerState.running) {
               return Column(
                 mainAxisSize: MainAxisSize.max,
@@ -188,6 +184,25 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
               );
             }
 
+            if (restartError != null) {
+              return Column(
+                mainAxisSize: MainAxisSize.max,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const Icon(Icons.error_outline, size: 48, color: Colors.red),
+                  const SizedBox(height: 10),
+                  Center(
+                    child: Text(t.webSharePage.error, style: Theme.of(context).textTheme.titleLarge),
+                  ),
+                  const SizedBox(height: 10),
+                  Center(
+                    child: SelectableText(restartError.toString(), style: Theme.of(context).textTheme.bodyMedium),
+                  ),
+                ],
+              );
+            }
+
             final serverState = context.watch(serverProvider);
             final webDownloadState = serverState?.webDownloadState;
             if (serverState == null || (_sendMode && webDownloadState == null)) {
@@ -201,7 +216,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
               encrypted: _encrypted,
               hasCustomCertificate: _hasCustomCertificate,
               useCertificateHostnames: _useCertificateHostnames,
-              certificateDnsNames: _certificateHostnames,
+              certificateDnsNames: ref.notifier(serverProvider).customTlsHostnames,
               localIps: networkState.localIps,
             );
 
@@ -227,9 +242,11 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                             padding: const EdgeInsets.all(5),
                             child: Row(
                               children: [
-                                SelectableText(
-                                  url,
-                                  style: Theme.of(context).textTheme.bodyMedium,
+                                Expanded(
+                                  child: SelectableText(
+                                    url,
+                                    style: Theme.of(context).textTheme.bodyMedium,
+                                  ),
                                 ),
                                 const SizedBox(width: 5),
                                 InkWell(

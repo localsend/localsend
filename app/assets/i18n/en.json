@@ -193,8 +193,8 @@
   "tlsCertificatePage": {
     "title": "Custom TLS certificate",
     "info": "Use your own TLS certificate only for HTTPS \"Share via link\" and \"Receive via link\" sessions. All other connections keep using LocalSend's self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths.",
-    "fingerprintWarningTitle": "The certificate fingerprint is the device identity",
-    "fingerprintWarning": "LocalSend identifies a TLS peer by the SHA-256 fingerprint of its certificate. Using the same certificate and private key on multiple devices makes them appear as the same device. Renewing or replacing the certificate changes the fingerprint; existing favorites or paired devices may need to be rediscovered.",
+    "fingerprintWarningTitle": "Link-sharing certificate vs. device identity",
+    "fingerprintWarning": "The custom certificate is used only for the HTTPS link-share server. Discovery, favorites and device-to-device transfers keep using LocalSend's generated self-signed identity, so reusing or renewing this certificate does not change them. While custom-certificate link sharing is active, device-to-device connections on the same port are temporarily unavailable: peers still expect the default self-signed certificate, and discovery may report a signature verification error.",
     "useCertificateHostnames": "Use only host names from the certificate",
     "useCertificateHostnamesInfo": "Off: only use the TLS certificate; share links keep using local IP addresses and stay on the LAN. On: links only use host names from the certificate's subject alternative names (local IP addresses are used when the certificate has none).",
     "expiredConfirmTitle": "Certificate is expired or not yet valid",

@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/security_provider.dart';
 import 'package:localsend_app/util/custom_tls_loader.dart';
+import 'package:localsend_app/util/native/macos_channel.dart';
 import 'package:localsend_app/util/security_helper.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
@@ -32,6 +34,7 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
   String? _error;
   bool _useCertificateHostnames = false;
   bool _busy = false;
+  int _configGeneration = 0;
 
   @override
   void initState() {
@@ -57,17 +60,18 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
     if (certificatePath == null || privateKeyPath == null) {
       return;
     }
+    final generation = _configGeneration;
     try {
       final identity = await readCustomTlsIdentity(
         certificatePath: certificatePath,
         privateKeyPath: privateKeyPath,
       );
-      if (!mounted) {
+      if (!mounted || generation != _configGeneration) {
         return;
       }
       setState(() => _customFingerprint = identity.certificateHash);
     } catch (e) {
-      if (mounted) {
+      if (mounted && generation == _configGeneration) {
         setState(() => _error = t.tlsCertificatePage.invalidError(error: e.humanErrorMessage));
       }
     }
@@ -88,6 +92,7 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
         throw Exception('The selected file has no filesystem path');
       }
       setState(() {
+        _configGeneration++;
         _error = null;
         if (isCertificate) {
           _certificatePath = path;
@@ -131,10 +136,17 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
           return;
         }
       }
+      if (defaultTargetPlatform == TargetPlatform.macOS) {
+        await persistCustomTlsCertificateAccess(
+          certificatePath: certificatePath,
+          privateKeyPath: privateKeyPath,
+        );
+      }
       await persistence.setCustomTlsCertificatePaths(
         certificatePath: certificatePath,
         privateKeyPath: privateKeyPath,
       );
+      _configGeneration++;
       if (!mounted) {
         return;
       }
@@ -176,7 +188,11 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
 
   Future<void> _reset() async {
     final persistence = context.read(persistenceProvider);
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      await removeCustomTlsCertificateAccess();
+    }
     await persistence.clearCustomTlsCertificatePaths();
+    _configGeneration++;
     if (!mounted) {
       return;
     }

@@ -347,12 +347,12 @@ class Translations$tlsCertificatePage$en {
   String get info =>
       'Use your own TLS certificate only for HTTPS "Share via link" and "Receive via link" sessions. All other connections keep using LocalSend\'s self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths.';
 
-  /// en: 'The certificate fingerprint is the device identity'
-  String get fingerprintWarningTitle => 'The certificate fingerprint is the device identity';
+  /// en: 'Link-sharing certificate vs. device identity'
+  String get fingerprintWarningTitle => 'Link-sharing certificate vs. device identity';
 
-  /// en: 'LocalSend identifies a TLS peer by the SHA-256 fingerprint of its certificate. Using the same certificate and private key on multiple devices makes them appear as the same device. Renewing or replacing the certificate changes the fingerprint; existing favorites or paired devices may need to be rediscovered.'
+  /// en: 'The custom certificate is used only for the HTTPS link-share server. Discovery, favorites and device-to-device transfers keep using LocalSend's generated self-signed identity, so reusing or renewing this certificate does not change them. While custom-certificate link sharing is active, device-to-device connections on the same port are temporarily unavailable: peers still expect the default self-signed certificate, and discovery may report a signature verification error.'
   String get fingerprintWarning =>
-      'LocalSend identifies a TLS peer by the SHA-256 fingerprint of its certificate. Using the same certificate and private key on multiple devices makes them appear as the same device. Renewing or replacing the certificate changes the fingerprint; existing favorites or paired devices may need to be rediscovered.';
+      'The custom certificate is used only for the HTTPS link-share server. Discovery, favorites and device-to-device transfers keep using LocalSend\'s generated self-signed identity, so reusing or renewing this certificate does not change them. While custom-certificate link sharing is active, device-to-device connections on the same port are temporarily unavailable: peers still expect the default self-signed certificate, and discovery may report a signature verification error.';
 
   /// en: 'Use only host names from the certificate'
   String get useCertificateHostnames => 'Use only host names from the certificate';
