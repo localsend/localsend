@@ -464,10 +464,7 @@ impl App {
             ) else {
                 return;
             };
-            let protocol = match sender.protocol {
-                ProtocolType::Http => ProtocolType::Http,
-                ProtocolType::Https => ProtocolType::Https,
-            };
+            let protocol = sender.protocol;
             let _ = client
                 .cancel(protocol, &sender.host, sender.port, &session_id)
                 .await;

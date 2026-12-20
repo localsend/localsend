@@ -117,13 +117,11 @@ impl RsHttpClient {
             let progress = move |sent| {
                 let now = std::time::Instant::now();
                 let is_final = sent >= content_length;
-                if !is_final {
-                    if let Some(last) = last_emit.get() {
-                        if now.duration_since(last) < std::time::Duration::from_millis(20) {
+                if !is_final
+                    && let Some(last) = last_emit.get()
+                        && now.duration_since(last) < std::time::Duration::from_millis(20) {
                             return;
                         }
-                    }
-                }
                 last_emit.set(Some(now));
                 let progress = if content_length == 0 {
                     1.0

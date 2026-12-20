@@ -30,7 +30,7 @@ impl ProposingClientInfo {
             version: self.version.clone(),
             device_model: self.device_model.clone(),
             device_type: self.device_type.clone(),
-            token: localsend::crypto::token::generate_token_timestamp(&signing_key)?,
+            token: localsend::crypto::token::generate_token_timestamp(signing_key)?,
         })
     }
 }
@@ -67,7 +67,7 @@ pub async fn connect(
     .await;
 
     while let Some(message) = rx.recv().await {
-        let _ = sink.add(message.into());
+        let _ = sink.add(message);
     }
 }
 

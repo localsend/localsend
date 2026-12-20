@@ -560,8 +560,8 @@ fn create_tls_config(
     mandatory_client_auth: bool,
 ) -> anyhow::Result<tokio_rustls::TlsAcceptor> {
     let config = {
-        let certs = vec![CertificateDer::from_pem_slice(&tls_config.cert.as_bytes())?];
-        let key = PrivateKeyDer::from_pem_slice(&tls_config.private_key.as_bytes())?;
+        let certs = vec![CertificateDer::from_pem_slice(tls_config.cert.as_bytes())?];
+        let key = PrivateKeyDer::from_pem_slice(tls_config.private_key.as_bytes())?;
 
         rustls::ServerConfig::builder()
             .with_client_cert_verifier(Arc::new(CustomClientCertVerifier::try_new(
@@ -705,5 +705,33 @@ async fn handle_request_inner(mut req: Request<Incoming>) -> Result<Response<Box
             *res.status_mut() = StatusCode::NOT_FOUND;
             Ok(res)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crypto::cert::generate_self_signed;
+
+    #[test]
+    fn create_tls_config_accepts_valid_pem_with_and_without_mandatory_client_auth() {
+        let cert = generate_self_signed().expect("generate self-signed cert");
+        let tls_config = TlsConfig {
+            cert: cert.certificate_pem,
+            private_key: cert.private_key_pem,
+        };
+
+        assert!(create_tls_config(&tls_config, true).is_ok());
+        assert!(create_tls_config(&tls_config, false).is_ok());
+    }
+
+    #[test]
+    fn create_tls_config_rejects_invalid_pem() {
+        let invalid = TlsConfig {
+            cert: "not a valid pem".to_string(),
+            private_key: "not a valid key".to_string(),
+        };
+
+        assert!(create_tls_config(&invalid, true).is_err());
     }
 }

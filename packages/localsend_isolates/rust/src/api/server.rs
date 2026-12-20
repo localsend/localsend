@@ -544,13 +544,11 @@ impl RsHttpServer {
                 while let Some(written) = progress_rx.recv().await {
                     let now = std::time::Instant::now();
                     let is_final = written >= file_size;
-                    if !is_final {
-                        if let Some(last) = last_emit {
-                            if now.duration_since(last) < std::time::Duration::from_millis(20) {
+                    if !is_final
+                        && let Some(last) = last_emit
+                            && now.duration_since(last) < std::time::Duration::from_millis(20) {
                                 continue;
                             }
-                        }
-                    }
                     last_emit = Some(now);
                     let progress = if file_size == 0 {
                         1.0

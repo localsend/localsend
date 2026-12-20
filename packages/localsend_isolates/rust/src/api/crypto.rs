@@ -103,11 +103,10 @@ pub async fn hash_file(
             let sink = sink.clone();
             move |hashed| {
                 let now = std::time::Instant::now();
-                if let Some(last) = last_emit.get() {
-                    if now.duration_since(last) < std::time::Duration::from_millis(20) {
+                if let Some(last) = last_emit.get()
+                    && now.duration_since(last) < std::time::Duration::from_millis(20) {
                         return;
                     }
-                }
                 last_emit.set(Some(now));
                 let _ = sink.add(RsHashFileEvent::Progress { bytes: hashed });
             }

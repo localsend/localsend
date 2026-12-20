@@ -104,6 +104,10 @@ async fn register_keeps_answering_when_events_are_not_consumed() {
 /// A scan that confirms more devices than the event channel holds must still
 /// finish and return them, even though the application reads no event.
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "requires 127.0.0.0/8 loopback routing (Linux)"
+)]
 async fn subnet_scan_finishes_when_events_are_not_consumed() {
     // Every 127.0.0.x address reaches this server, so the scan confirms the
     // whole subnet at once.
