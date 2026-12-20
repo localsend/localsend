@@ -41,10 +41,17 @@ class AddressInputDialog extends StatefulWidget {
 
 class _AddressInputDialogState extends State<AddressInputDialog> with Refena {
   final _selected = List.generate(_InputMode.values.length, (index) => index == 0);
+  final _modeScrollController = ScrollController();
   _InputMode _mode = _InputMode.hashtag;
   String _input = '';
   bool _fetching = false;
   String? _error;
+
+  @override
+  void dispose() {
+    _modeScrollController.dispose();
+    super.dispose();
+  }
 
   Future<void> _submit(List<String> localIps, int port, [String? candidate]) async {
     final List<String> candidates;
@@ -129,25 +136,43 @@ class _AddressInputDialogState extends State<AddressInputDialog> with Refena {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ToggleButtons(
-            isSelected: _selected,
-            onPressed: (int index) {
-              setState(() {
-                for (int i = 0; i < _selected.length; i++) {
-                  _selected[i] = i == index;
-                }
-                _mode = _InputMode.values[index];
-              });
-            },
-            borderRadius: BorderRadius.circular(10),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            constraints: const BoxConstraints(minWidth: 0, minHeight: 0),
-            children: _InputMode.values.map((mode) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                child: Text(mode.label),
-              );
-            }).toList(),
+          ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(
+              dragDevices: {
+                ...ScrollConfiguration.of(context).dragDevices,
+                PointerDeviceKind.mouse,
+                PointerDeviceKind.trackpad,
+              },
+            ),
+            child: Scrollbar(
+              controller: _modeScrollController,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _modeScrollController,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ToggleButtons(
+                  isSelected: _selected,
+                  onPressed: (int index) {
+                    setState(() {
+                      for (int i = 0; i < _selected.length; i++) {
+                        _selected[i] = i == index;
+                      }
+                      _mode = _InputMode.values[index];
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(10),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  constraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+                  children: _InputMode.values.map((mode) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      child: Text(mode.label),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 15),
           TextFormField(
