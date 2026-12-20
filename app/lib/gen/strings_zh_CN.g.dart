@@ -309,7 +309,7 @@ class Translations$tlsCertificatePage$zh_CN extends Translations$tlsCertificateP
 
   // Translations
   @override
-  String get title => 'TLS 证书';
+  String get title => '自定义 TLS 证书';
   @override
   String get info =>
       '仅在进行“通过链接分享”和“通过链接接收”的 HTTPS 会话时使用自己的 TLS 证书；其他连接仍使用 LocalSend 的自签名设备身份。请选择 PEM 证书（叶子证书在前，可包含中间证书）及其匹配的未加密 PEM 私钥。应用只保存文件路径，每次开始链接分享/接收时都会重新读取文件，因此请保持文件位于所选路径。';
@@ -330,9 +330,9 @@ class Translations$tlsCertificatePage$zh_CN extends Translations$tlsCertificateP
   @override
   String get fingerprint => 'SHA-256 指纹';
   @override
-  String get certificateFile => '证书（PEM）';
+  String get certificateFile => '证书（PEM/CRT）';
   @override
-  String get privateKeyFile => '私钥（未加密 PEM）';
+  String get privateKeyFile => '私钥（PEM/KEY，未加密）';
   @override
   String get notSelected => '未选择文件';
   @override
@@ -1103,7 +1103,7 @@ class Translations$settingsTab$network$zh_CN extends Translations$settingsTab$ne
   @override
   String get encryption => '加密';
   @override
-  String get tlsCertificate => 'TLS 证书';
+  String get tlsCertificate => '自定义 TLS 证书';
   @override
   String get multicastGroup => '多播';
   @override

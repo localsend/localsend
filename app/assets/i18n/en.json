@@ -151,7 +151,7 @@
       "generateRandomAlias": "Generate random alias",
       "portWarning": "You might not be detected by other devices because you are using a custom port. (default: {defaultPort})",
       "encryption": "Encryption",
-      "tlsCertificate": "TLS certificate",
+      "tlsCertificate": "Custom TLS certificate",
       "multicastGroup": "Multicast address",
       "multicastGroupWarning": "You might not be detected by other devices because you are using a custom multicast address. (default: {defaultMulticast})"
     },
@@ -191,7 +191,7 @@
     "blacklist": "Blacklist"
   },
   "tlsCertificatePage": {
-    "title": "TLS certificate",
+    "title": "Custom TLS certificate",
     "info": "Use your own TLS certificate only for HTTPS \"Share via link\" and \"Receive via link\" sessions. All other connections keep using LocalSend's self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths.",
     "fingerprintWarningTitle": "The certificate fingerprint is the device identity",
     "fingerprintWarning": "LocalSend identifies a TLS peer by the SHA-256 fingerprint of its certificate. Using the same certificate and private key on multiple devices makes them appear as the same device. Renewing or replacing the certificate changes the fingerprint; existing favorites or paired devices may need to be rediscovered.",
@@ -201,8 +201,8 @@
     "defaultCertificate": "LocalSend self-signed certificate",
     "customCertificate": "Custom certificate",
     "fingerprint": "SHA-256 fingerprint",
-    "certificateFile": "Certificate (PEM)",
-    "privateKeyFile": "Private key (PEM, unencrypted)",
+    "certificateFile": "Certificate (PEM/CRT)",
+    "privateKeyFile": "Private key (PEM/KEY, unencrypted)",
     "notSelected": "No file selected",
     "apply": "Apply",
     "useDefault": "Use default self-signed certificate",

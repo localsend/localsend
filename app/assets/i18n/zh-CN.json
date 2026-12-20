@@ -151,7 +151,7 @@
       "generateRandomAlias": "生成随机昵称",
       "portWarning": "由于正在使用自定义端口，你可能不会被其他设备检测到。（默认端口：{defaultPort}）",
       "encryption": "加密",
-      "tlsCertificate": "TLS 证书",
+      "tlsCertificate": "自定义 TLS 证书",
       "multicastGroup": "多播",
       "multicastGroupWarning": "由于正在使用自定义多播地址，你可能不会被其他设备检测到。（默认地址：{defaultMulticast}）"
     },
@@ -191,7 +191,7 @@
     "blacklist": "黑名单"
   },
   "tlsCertificatePage": {
-    "title": "TLS 证书",
+    "title": "自定义 TLS 证书",
     "info": "仅在进行“通过链接分享”和“通过链接接收”的 HTTPS 会话时使用自己的 TLS 证书；其他连接仍使用 LocalSend 的自签名设备身份。请选择 PEM 证书（叶子证书在前，可包含中间证书）及其匹配的未加密 PEM 私钥。应用只保存文件路径，每次开始链接分享/接收时都会重新读取文件，因此请保持文件位于所选路径。",
     "fingerprintWarningTitle": "证书指纹即设备身份",
     "fingerprintWarning": "LocalSend 使用证书的 SHA-256 指纹识别 TLS 对端设备。同一张证书和私钥用于多台设备时，它们会被视为同一设备；证书续期或更换会改变指纹，已有的收藏或配对设备可能需要重新发现。",
@@ -201,8 +201,8 @@
     "defaultCertificate": "LocalSend 自签名证书",
     "customCertificate": "自定义证书",
     "fingerprint": "SHA-256 指纹",
-    "certificateFile": "证书（PEM）",
-    "privateKeyFile": "私钥（未加密 PEM）",
+    "certificateFile": "证书（PEM/CRT）",
+    "privateKeyFile": "私钥（PEM/KEY，未加密）",
     "notSelected": "未选择文件",
     "apply": "应用",
     "useDefault": "使用默认自签名证书",

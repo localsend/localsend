@@ -340,8 +340,8 @@ class Translations$tlsCertificatePage$en {
 
   // Translations
 
-  /// en: 'TLS certificate'
-  String get title => 'TLS certificate';
+  /// en: 'Custom TLS certificate'
+  String get title => 'Custom TLS certificate';
 
   /// en: 'Use your own TLS certificate only for HTTPS "Share via link" and "Receive via link" sessions. All other connections keep using LocalSend's self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths.'
   String get info =>
@@ -373,11 +373,11 @@ class Translations$tlsCertificatePage$en {
   /// en: 'SHA-256 fingerprint'
   String get fingerprint => 'SHA-256 fingerprint';
 
-  /// en: 'Certificate (PEM)'
-  String get certificateFile => 'Certificate (PEM)';
+  /// en: 'Certificate (PEM/CRT)'
+  String get certificateFile => 'Certificate (PEM/CRT)';
 
-  /// en: 'Private key (PEM, unencrypted)'
-  String get privateKeyFile => 'Private key (PEM, unencrypted)';
+  /// en: 'Private key (PEM/KEY, unencrypted)'
+  String get privateKeyFile => 'Private key (PEM/KEY, unencrypted)';
 
   /// en: 'No file selected'
   String get notSelected => 'No file selected';
@@ -1288,8 +1288,8 @@ class Translations$settingsTab$network$en {
   /// en: 'Encryption'
   String get encryption => 'Encryption';
 
-  /// en: 'TLS certificate'
-  String get tlsCertificate => 'TLS certificate';
+  /// en: 'Custom TLS certificate'
+  String get tlsCertificate => 'Custom TLS certificate';
 
   /// en: 'Multicast address'
   String get multicastGroup => 'Multicast address';
