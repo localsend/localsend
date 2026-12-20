@@ -2,7 +2,8 @@
 //! active receive session.
 
 use super::App;
-use super::web_link::WebMode;
+use super::sending::MAX_MESSAGE_BYTES;
+use crate::sanitize;
 use crate::ui::Category;
 use crate::util::{self, SpeedMeter};
 use localsend::http::client::v2::LsHttpClientV2;
@@ -11,6 +12,7 @@ use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2, Sessio
 use localsend::model::discovery::ProtocolType;
 use localsend::model::transfer::FileDto;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -31,6 +33,9 @@ pub(super) struct PendingReceive {
     pub(super) session_id: String,
     pub(super) alias: String,
     pub(super) sender: SenderTarget,
+    /// Whether `sender.fingerprint` is proven by a client certificate.
+    /// Only verified senders can be paired.
+    pub(super) verified: bool,
     pub(super) files: HashMap<String, FileDto>,
     pub(super) decision_tx: oneshot::Sender<PrepareUploadDecisionV2>,
 }
@@ -90,6 +95,7 @@ impl ReceiveSession {
 
 /// Returns the text of a "message request": a single text file whose content
 /// is already included as a preview, so there is nothing left to transfer.
+/// Text larger than [`MAX_MESSAGE_BYTES`] is received as a file instead.
 fn message_of(files: &HashMap<String, FileDto>) -> Option<&str> {
     if files.len() != 1 {
         return None;
@@ -98,17 +104,54 @@ fn message_of(files: &HashMap<String, FileDto>) -> Option<&str> {
     if file.file_type != "text" && !file.file_type.starts_with("text/") {
         return None;
     }
-    file.preview.as_deref()
+    if file.size > MAX_MESSAGE_BYTES as u64 {
+        return None;
+    }
+    file.preview
+        .as_deref()
+        .filter(|preview| preview.len() <= MAX_MESSAGE_BYTES)
 }
 
 /// Maximum number of files listed in an incoming request prompt.
 const MAX_LISTED_FILES: usize = 20;
 
 /// The user's decision on a [`PendingReceive`].
+#[derive(Debug, PartialEq)]
 pub(super) enum Answer {
     Accept,
     Decline,
     AcceptAndPair,
+}
+
+/// Lets the server write an upload into the file created for it at `path`, and
+/// returns the outcome. The file is removed again unless it arrived in full.
+async fn receive_into(
+    path: PathBuf,
+    progress: Arc<AtomicU64>,
+    target_tx: oneshot::Sender<FileUploadTarget>,
+) -> Result<(), String> {
+    let (progress_tx, mut progress_rx) = mpsc::channel::<u64>(16);
+    let (result_tx, result_rx) = oneshot::channel::<Result<(), String>>();
+    let _ = target_tx.send(FileUploadTarget::Path {
+        path: path.clone(),
+        result_tx,
+        progress_tx: Some(progress_tx),
+    });
+
+    // A request that was dropped halfway leaves its writer running for a
+    // moment, and that could create the file again after it was removed. The
+    // writer keeps the progress channel open until it is done.
+    let (result, ()) = tokio::join!(result_rx, async {
+        while let Some(written) = progress_rx.recv().await {
+            progress.store(written, Ordering::Relaxed);
+        }
+    });
+
+    let result = result.unwrap_or_else(|_| Err("Upload aborted".to_string()));
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&path).await;
+    }
+    result
 }
 
 impl App {
@@ -121,20 +164,42 @@ impl App {
                 session_id,
                 ip,
                 info,
-                cert_fingerprint,
+                sender_fingerprint,
                 files,
                 decision_tx,
             } => {
-                // The sender is clearly reachable; make sure it has a slot.
-                self.device_confirmed(ip.to_string(), info.clone());
+                // Queued by a server that has since been stopped (e.g. a web
+                // mode toggle): the sender is gone, and `verified` below would
+                // be judged against the new mode.
+                if decision_tx.is_closed() {
+                    return;
+                }
 
+                // While a web page is served, the server runs without TLS (see
+                // `restart_server`), so the fingerprint is only self-reported
+                // and any sender could claim to be a paired device. Otherwise
+                // it is proven by the client certificate, and core rejects a
+                // request whose `info` claims another one.
+                let verified = self.web.is_none() && sender_fingerprint.is_some();
+
+                // The sender is clearly reachable; make sure it has a slot.
+                // Only a proven `info` may enter the store: a claim could
+                // rename a known device or attach a channel to it.
+                if verified {
+                    self.device_confirmed(ip.to_string(), info.clone());
+                }
+
+                let alias = sanitize::single_line(&info.alias);
                 if let Some(message) = message_of(&files) {
                     // Nothing to transfer: the text is the request. Accepting
                     // no file ends the session right away.
                     let _ = decision_tx.send(PrepareUploadDecisionV2::Accept(HashSet::new()));
                     self.ui.log(
                         Category::Receive,
-                        &format!("{}: Message received\n{}", info.alias, message),
+                        &format!(
+                            "{alias}: Message received\n{}",
+                            sanitize::multi_line(message)
+                        ),
                     );
                     return;
                 }
@@ -143,10 +208,10 @@ impl App {
                     host: ip.to_string(),
                     port: info.port,
                     protocol: info.protocol,
-                    fingerprint: cert_fingerprint.unwrap_or_else(|| info.fingerprint.clone()),
+                    fingerprint: sender_fingerprint.unwrap_or_else(|| info.fingerprint.clone()),
                 };
 
-                if self.storage.paired.contains(&sender.fingerprint) {
+                if verified && self.storage.paired.contains(&sender.fingerprint) {
                     let ids: HashSet<String> = files.keys().cloned().collect();
                     if decision_tx
                         .send(PrepareUploadDecisionV2::Accept(ids))
@@ -154,13 +219,12 @@ impl App {
                     {
                         // Nothing to confirm: the progress bar and the summary
                         // are the whole story for an auto-accepted request.
-                        self.receive =
-                            Some(ReceiveSession::new(session_id, info.alias, sender, files));
+                        self.receive = Some(ReceiveSession::new(session_id, alias, sender, files));
                     }
                 } else {
                     let total: u64 = files.values().map(|file| file.size).sum();
                     let mut lines = vec![
-                        info.alias.clone(),
+                        alias.clone(),
                         format!("\nFiles ({}, {}):", files.len(), util::format_bytes(total)),
                     ];
                     let mut sorted: Vec<&FileDto> = files.values().collect();
@@ -168,7 +232,7 @@ impl App {
                     for file in sorted.iter().take(MAX_LISTED_FILES) {
                         lines.push(format!(
                             "  {} ({})",
-                            file.file_name,
+                            sanitize::single_line(&file.file_name),
                             util::format_bytes(file.size)
                         ));
                     }
@@ -178,18 +242,19 @@ impl App {
                             sorted.len() - MAX_LISTED_FILES
                         ));
                     }
-                    // Web senders have no stable identity worth pairing: the
-                    // fingerprint is an unverified payload value.
-                    let prompt = match self.web {
-                        Some(WebMode::Receive) => "\nAccept? Y/N",
-                        _ => "\nAccept? Y/N/P (P = accept and pair)",
+                    // Unverified senders have no stable identity worth pairing:
+                    // the fingerprint is a self-reported payload value.
+                    let prompt = match verified {
+                        false => "\nAccept? Y/N",
+                        true => "\nAccept? Y/N/P (P = accept and pair)",
                     };
                     lines.push(prompt.to_string());
                     self.ui.log(Category::Receive, &lines.join("\n"));
                     self.pending = Some(PendingReceive {
                         session_id,
-                        alias: info.alias,
+                        alias,
                         sender,
+                        verified,
                         files,
                         decision_tx,
                     });
@@ -260,42 +325,33 @@ impl App {
             return;
         };
 
-        let path = util::unique_path(&self.storage.destination, &file.file_name);
+        let destination = &self.storage.destination;
+        let path = match util::create_unique(destination, &file.file_name) {
+            Ok(path) => path,
+            Err(err) => {
+                // Dropping the responder fails the request.
+                let destination = destination.display();
+                let result = Err(format!("Failed to create a file in {destination}: {err}"));
+                self.receive_file_result(session_id, file_id, result);
+                return;
+            }
+        };
 
         let progress = Arc::new(AtomicU64::new(0));
         session
             .in_progress
             .insert(file_id.clone(), progress.clone());
 
-        let (progress_tx, mut progress_rx) = mpsc::channel::<u64>(16);
-        tokio::spawn(async move {
-            while let Some(written) = progress_rx.recv().await {
-                progress.store(written, Ordering::Relaxed);
-            }
-        });
-
-        let (result_tx, result_rx) = oneshot::channel::<Result<(), String>>();
-        tokio::spawn({
-            let events_tx = self.events_tx.clone();
-            async move {
-                let result = match result_rx.await {
-                    Ok(result) => result,
-                    Err(_) => Err("Upload aborted".to_string()),
-                };
-                let _ = events_tx
-                    .send(super::AppEvent::ReceiveFileResult {
-                        session_id,
-                        file_id,
-                        result,
-                    })
-                    .await;
-            }
-        });
-
-        let _ = target_tx.send(FileUploadTarget::Path {
-            path,
-            result_tx,
-            progress_tx: Some(progress_tx),
+        let events_tx = self.events_tx.clone();
+        self.uploads.spawn(async move {
+            let result = receive_into(path, progress, target_tx).await;
+            let _ = events_tx
+                .send(super::AppEvent::ReceiveFileResult {
+                    session_id,
+                    file_id,
+                    result,
+                })
+                .await;
         });
     }
 
@@ -327,8 +383,8 @@ impl App {
                 let name = session
                     .files
                     .get(&file_id)
-                    .map(|file| file.file_name.clone())
-                    .unwrap_or(file_id);
+                    .map(|file| sanitize::single_line(&file.file_name))
+                    .unwrap_or_else(|| sanitize::single_line(&file_id));
                 let alias = session.alias.clone();
                 self.ui.log(
                     Category::Receive,
@@ -445,11 +501,9 @@ impl App {
                     Category::Receive,
                     &format!("{}: You accepted", pending.alias),
                 );
-                // While "receive via link" is on, P was not offered; a stray
-                // press still accepts, but never pairs.
-                if matches!(answer, Answer::AcceptAndPair)
-                    && !matches!(self.web, Some(WebMode::Receive))
-                {
+                // P was not offered for an unverified sender; a stray press
+                // still accepts, but never pairs.
+                if matches!(answer, Answer::AcceptAndPair) && pending.verified {
                     let channels = self
                         .discovery
                         .device_by_fingerprint(&pending.sender.fingerprint)
@@ -496,5 +550,137 @@ impl App {
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_MESSAGE_BYTES, message_of, receive_into};
+    use localsend::http::server::common::save::FileUploadTarget;
+    use localsend::model::transfer::FileDto;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicU64;
+    use std::time::Duration;
+    use tokio::sync::{mpsc, oneshot};
+    use tokio::task::JoinHandle;
+
+    fn text_request(preview: &str, size: u64) -> HashMap<String, FileDto> {
+        let file = FileDto {
+            id: "id".to_string(),
+            file_name: "id.txt".to_string(),
+            size,
+            file_type: "text/plain".to_string(),
+            sha256: None,
+            preview: Some(preview.to_string()),
+            metadata: None,
+        };
+        HashMap::from([(file.id.clone(), file)])
+    }
+
+    #[test]
+    fn short_text_is_a_message() {
+        assert_eq!(message_of(&text_request("hello", 5)), Some("hello"));
+        let limit = "a".repeat(MAX_MESSAGE_BYTES);
+        assert_eq!(
+            message_of(&text_request(&limit, MAX_MESSAGE_BYTES as u64)),
+            Some(limit.as_str())
+        );
+    }
+
+    #[test]
+    fn oversized_text_is_received_as_a_file() {
+        let text = "a".repeat(MAX_MESSAGE_BYTES + 1);
+        assert_eq!(message_of(&text_request(&text, text.len() as u64)), None);
+        // A peer cannot bypass the limit by claiming a small size.
+        assert_eq!(message_of(&text_request(&text, 1)), None);
+        // Nor send a short preview of a large file.
+        assert_eq!(message_of(&text_request("preview", 42_000_000)), None);
+    }
+
+    /// An upload that is being received, with the ends of it the server has.
+    struct Upload {
+        path: PathBuf,
+        outcome: JoinHandle<Result<(), String>>,
+        result_tx: oneshot::Sender<Result<(), String>>,
+        progress_tx: mpsc::Sender<u64>,
+    }
+
+    fn temp_file() -> PathBuf {
+        let path = std::env::temp_dir().join(format!("localsend-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&path, "first bytes").unwrap();
+        path
+    }
+
+    async fn start_upload() -> Upload {
+        let path = temp_file();
+        let (target_tx, target_rx) = oneshot::channel();
+        let progress = Arc::new(AtomicU64::new(0));
+        let outcome = tokio::spawn(receive_into(path.clone(), progress, target_tx));
+        match target_rx.await.unwrap() {
+            FileUploadTarget::Path {
+                result_tx,
+                progress_tx,
+                ..
+            } => Upload {
+                path,
+                outcome,
+                result_tx,
+                progress_tx: progress_tx.unwrap(),
+            },
+            _ => panic!("expected a path"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_complete_file_is_kept() {
+        let upload = start_upload().await;
+
+        drop(upload.progress_tx);
+        upload.result_tx.send(Ok(())).unwrap();
+
+        assert_eq!(upload.outcome.await.unwrap(), Ok(()));
+        assert_eq!(std::fs::read(&upload.path).unwrap(), b"first bytes");
+        std::fs::remove_file(upload.path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failed_file_is_removed() {
+        let upload = start_upload().await;
+
+        drop(upload.progress_tx);
+        let error = Err("Checksum mismatch".to_string());
+        upload.result_tx.send(error.clone()).unwrap();
+
+        assert_eq!(upload.outcome.await.unwrap(), error);
+        assert!(!upload.path.exists());
+    }
+
+    #[tokio::test]
+    async fn an_aborted_file_is_removed_once_its_writer_is_done() {
+        let upload = start_upload().await;
+
+        // The request is gone, but its writer has yet to open the file.
+        drop(upload.result_tx);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        std::fs::write(&upload.path, "more bytes").unwrap();
+        drop(upload.progress_tx);
+
+        let error = Err("Upload aborted".to_string());
+        assert_eq!(upload.outcome.await.unwrap(), error);
+        assert!(!upload.path.exists());
+    }
+
+    #[tokio::test]
+    async fn the_file_of_a_request_that_is_already_gone_is_removed() {
+        let path = temp_file();
+        let (target_tx, target_rx) = oneshot::channel();
+        drop(target_rx);
+
+        let result = receive_into(path.clone(), Arc::new(AtomicU64::new(0)), target_tx).await;
+
+        assert_eq!(result, Err("Upload aborted".to_string()));
+        assert!(!path.exists());
     }
 }

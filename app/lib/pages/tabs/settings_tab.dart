@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
@@ -12,10 +10,12 @@ import 'package:localsend_app/pages/settings/network_interfaces_page.dart';
 import 'package:localsend_app/pages/tabs/settings_tab_controller.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_app/util/i18n.dart';
+import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
@@ -30,6 +30,7 @@ import 'package:localsend_app/widget/labeled_checkbox.dart';
 import 'package:localsend_app/widget/local_send_logo.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_app/widget/settings_entry.dart';
+import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -45,13 +46,16 @@ class SettingsTab extends StatelessWidget {
       provider: (ref) => settingsTabControllerProvider,
       builder: (context, vm) {
         final ref = context.ref;
+        final fieldSemantics = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS && !context.watch(tvProvider)
+            ? SettingsSemantics.nativeField
+            : SettingsSemantics.merged;
         return ResponsiveListView(
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 40),
           children: [
-            Semantics(
-              header: true,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Semantics(
+                header: true,
                 child: Text(t.settingsTab.title, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
               ),
             ),
@@ -93,6 +97,17 @@ class SettingsTab extends StatelessWidget {
                   onTap: () => vm.onTapLanguage(context),
                 ),
                 if (checkPlatformIsDesktop()) ...[
+                  _BooleanEntry(
+                    label: t.settingsTab.general.alwaysOnTop,
+                    value: checkPlatformIsNotWaylandDesktop() && vm.settings.alwaysOnTop,
+                    description: checkPlatformIsNotWaylandDesktop() ? null : t.settingsTab.general.alwaysOnTopUnavailable,
+                    onChanged: checkPlatformIsNotWaylandDesktop()
+                        ? (b) async {
+                            await ref.notifier(settingsProvider).setAlwaysOnTop(b);
+                          }
+                        : null,
+                  ),
+
                   /// Wayland does window position handling, so there's no need for it. See [https://github.com/localsend/localsend/issues/544]
                   if (vm.advanced && checkPlatformIsNotWaylandDesktop())
                     _BooleanEntry(
@@ -139,6 +154,14 @@ class SettingsTab extends StatelessWidget {
                       label: t.settingsTab.general.showInContextMenu,
                       value: vm.showInContextMenu,
                       onChanged: (_) => vm.onToggleShowInContextMenu(context),
+                    ),
+                  ],
+                  if (vm.advanced && checkPlatform([TargetPlatform.linux])) ...[
+                    _BooleanEntry(
+                      label: t.settingsTab.general.softwareRendering,
+                      description: t.settingsTab.general.softwareRenderingDescription,
+                      value: vm.softwareRendering,
+                      onChanged: (_) => vm.onToggleSoftwareRendering(context),
                     ),
                   ],
                 ],
@@ -319,42 +342,16 @@ class SettingsTab extends StatelessWidget {
                 ),
                 SettingsEntry(
                   label: '${t.settingsTab.network.server}${vm.serverState == null ? ' (${t.general.offline})' : ''}',
-                  mergeSemantics: false,
+                  semantics: SettingsSemantics.group,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: Theme.of(context).inputDecorationTheme.fillColor,
                       borderRadius: Theme.of(context).inputDecorationTheme.borderRadius,
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        if (vm.serverState == null)
-                          Tooltip(
-                            message: t.general.start,
-                            child: TextButton(
-                              style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface, iconSize: 24),
-                              onPressed: () => vm.onTapStartServer(context),
-                              child: Icon(Icons.play_arrow, semanticLabel: t.general.start),
-                            ),
-                          )
-                        else
-                          Tooltip(
-                            message: t.general.restart,
-                            child: TextButton(
-                              style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface, iconSize: 24),
-                              onPressed: () => vm.onTapRestartServer(context),
-                              child: Icon(Icons.refresh, semanticLabel: t.general.restart),
-                            ),
-                          ),
-                        Tooltip(
-                          message: t.general.stop,
-                          child: TextButton(
-                            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface, iconSize: 24),
-                            onPressed: vm.serverState == null ? null : vm.onTapStopServer,
-                            child: Icon(Icons.stop, semanticLabel: t.general.stop),
-                          ),
-                        ),
-                      ],
+                    child: ServerActions(
+                      onStart: () => vm.onTapStartServer(context),
+                      onRestart: () => vm.onTapRestartServer(context),
+                      onStop: vm.serverState == null ? null : vm.onTapStopServer,
                     ),
                   ),
                 ),
@@ -363,42 +360,42 @@ class SettingsTab extends StatelessWidget {
                   child: TextFieldWithActions(
                     name: t.settingsTab.network.alias,
                     controller: vm.aliasController,
-                    onChanged: (s) async {
-                      await ref.notifier(settingsProvider).setAlias(s);
+                    allowEmpty: false,
+                    onSubmitted: (confirmedAlias) async {
+                      final alias = confirmedAlias.trim();
+                      vm.aliasController.text = alias;
+                      await ref.notifier(settingsProvider).setAlias(alias);
                     },
                     actions: [
                       Tooltip(
                         message: t.settingsTab.network.generateRandomAlias,
                         child: IconButton(
-                          onPressed: () async {
-                            // Generates random alias
-                            final newAlias = generateRandomAlias();
-
-                            // Update the TextField with the new alias
-                            vm.aliasController.text = newAlias;
-
-                            // Persist the new alias using the settingsProvider
-                            await ref.notifier(settingsProvider).setAlias(newAlias);
+                          onPressed: () {
+                            final randomAlias = generateRandomAlias();
+                            vm.aliasController.text = randomAlias;
                           },
                           icon: const Icon(Icons.casino),
                         ),
                       ),
-                      Tooltip(
-                        message: t.settingsTab.network.useSystemName,
-                        child: IconButton(
-                          onPressed: () async {
-                            final String newAlias;
-                            if (Platform.isMacOS) {
-                              final result = await Process.run('scutil', ['--get', 'ComputerName']);
-                              newAlias = result.stdout.toString().trim();
-                            } else {
-                              newAlias = Platform.localHostname;
-                            }
+                      Builder(
+                        builder: (dialogContext) => Tooltip(
+                          message: t.settingsTab.network.useSystemName,
+                          child: IconButton(
+                            onPressed: () async {
+                              final systemName = await getDeviceName();
+                              if (systemName == null || !dialogContext.mounted) {
+                                return;
+                              }
 
-                            vm.aliasController.text = newAlias;
-                            await ref.notifier(settingsProvider).setAlias(newAlias);
-                          },
-                          icon: const Icon(Icons.desktop_windows_rounded),
+                              final isDialogOpen = ModalRoute.of(dialogContext)?.isCurrent ?? false;
+                              if (!isDialogOpen) {
+                                return;
+                              }
+
+                              vm.aliasController.text = systemName;
+                            },
+                            icon: const Icon(Icons.desktop_windows_rounded),
+                          ),
                         ),
                       ),
                     ],
@@ -413,7 +410,7 @@ class SettingsTab extends StatelessWidget {
                         return DropdownMenuItem(
                           value: type,
                           alignment: Alignment.center,
-                          child: Icon(type.icon, semanticLabel: type.name),
+                          child: Icon(type.icon, semanticLabel: type.accessibleName),
                         );
                       }).toList(),
                       onChanged: (type) async {
@@ -424,8 +421,10 @@ class SettingsTab extends StatelessWidget {
                 if (vm.advanced)
                   SettingsEntry(
                     label: t.settingsTab.network.deviceModel,
+                    semantics: fieldSemantics,
                     child: TextFieldTv(
                       name: t.settingsTab.network.deviceModel,
+                      macosFieldId: 'deviceModel',
                       controller: vm.deviceModelController,
                       onChanged: (s) async {
                         await ref.notifier(settingsProvider).setDeviceModel(s);
@@ -435,8 +434,10 @@ class SettingsTab extends StatelessWidget {
                 if (vm.advanced)
                   SettingsEntry(
                     label: t.settingsTab.network.port,
+                    semantics: fieldSemantics,
                     child: TextFieldTv(
                       name: t.settingsTab.network.port,
+                      macosFieldId: 'port',
                       controller: vm.portController,
                       onChanged: (s) async {
                         final port = int.tryParse(s);
@@ -460,8 +461,10 @@ class SettingsTab extends StatelessWidget {
                 if (vm.advanced)
                   SettingsEntry(
                     label: t.settingsTab.network.discoveryTimeout,
+                    semantics: fieldSemantics,
                     child: TextFieldTv(
                       name: t.settingsTab.network.discoveryTimeout,
+                      macosFieldId: 'discoveryTimeout',
                       controller: vm.timeoutController,
                       onChanged: (s) async {
                         final timeout = int.tryParse(s);
@@ -486,8 +489,10 @@ class SettingsTab extends StatelessWidget {
                 if (vm.advanced)
                   SettingsEntry(
                     label: t.settingsTab.network.multicastGroup,
+                    semantics: fieldSemantics,
                     child: TextFieldTv(
                       name: t.settingsTab.network.multicastGroup,
+                      macosFieldId: 'multicastGroup',
                       controller: vm.multicastController,
                       onChanged: (s) async {
                         await ref.notifier(settingsProvider).setMulticastGroup(s);
@@ -591,7 +596,7 @@ class SettingsTab extends StatelessWidget {
                   orElse: () => Container(),
                 ),
             Text(
-              '© ${DateTime.now().year} Tien Do Nam',
+              '© ${DateTime.now().year} Tien Nam Do',
               textAlign: TextAlign.center,
             ),
             Center(
@@ -618,42 +623,71 @@ class SettingsTab extends StatelessWidget {
 class _BooleanEntry extends StatelessWidget {
   final String label;
   final bool value;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
+  final String? description;
 
   const _BooleanEntry({
     required this.label,
     required this.value,
     required this.onChanged,
+    this.description,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final borderRadius = theme.inputDecorationTheme.borderRadius;
+    final toggle = Switch(
+      value: value,
+      onChanged: onChanged,
+      activeTrackColor: theme.colorScheme.primary,
+      activeThumbColor: theme.colorScheme.onPrimary,
+      inactiveThumbColor: theme.colorScheme.outline,
+      inactiveTrackColor: theme.colorScheme.surface,
+    );
+
+    if (!context.watch(tvProvider)) {
+      return SettingsEntry(
+        label: label,
+        description: description,
+        child: Stack(
+          children: [
+            Container(
+              width: double.infinity,
+              height: 50,
+              decoration: BoxDecoration(
+                color: theme.inputDecorationTheme.fillColor,
+                borderRadius: borderRadius,
+              ),
+            ),
+            Positioned.fill(
+              child: Center(child: toggle),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // On TV the whole box takes focus and OK toggles it, not the narrow switch:
+    // directional focus measures from the focused control, and from the switch, buttons beside the box
+    // (such as the Server row's Stop) counted as being to its right or closer than the side menu.
     return SettingsEntry(
       label: label,
-      child: Stack(
-        children: [
-          Container(
-            width: double.infinity,
+      description: description,
+      child: InkWell(
+        onTap: onChanged == null ? null : () => onChanged!(!value),
+        borderRadius: borderRadius,
+        child: TvFocusRing(
+          shape: RoundedRectangleBorder(borderRadius: borderRadius),
+          child: Ink(
             height: 50,
             decoration: BoxDecoration(
               color: theme.inputDecorationTheme.fillColor,
-              borderRadius: theme.inputDecorationTheme.borderRadius,
+              borderRadius: borderRadius,
             ),
+            child: Center(child: ExcludeFocus(child: toggle)),
           ),
-          Positioned.fill(
-            child: Center(
-              child: Switch(
-                value: value,
-                onChanged: onChanged,
-                activeTrackColor: theme.colorScheme.primary,
-                activeThumbColor: theme.colorScheme.onPrimary,
-                inactiveThumbColor: theme.colorScheme.outline,
-                inactiveTrackColor: theme.colorScheme.surface,
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

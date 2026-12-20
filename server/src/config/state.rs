@@ -1,3 +1,4 @@
+use crate::util::proxy::TrustedProxies;
 use localsend::webrtc::signaling::{ClientInfoWithoutId, WsServerMessage};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,13 +22,17 @@ pub struct AppState {
 
     /// Map of IP addresses to the number of requests.
     pub request_count_map: IpRequestCountMap,
+
+    /// Reverse proxies whose `X-Forwarded-For` header is believed.
+    pub trusted_proxies: Arc<TrustedProxies>,
 }
 
 impl AppState {
-    pub fn new() -> Self {
+    pub fn new(trusted_proxies: TrustedProxies) -> Self {
         Self {
             tx_map: Arc::new(Mutex::new(HashMap::new())),
             request_count_map: Arc::new(Mutex::new(HashMap::new())),
+            trusted_proxies: Arc::new(trusted_proxies),
         }
     }
 }

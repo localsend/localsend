@@ -20,13 +20,13 @@ const _translators = <AppLocale, List<String>>{
     '@Limfjorden',
   ],
   AppLocale.de: [
-    'Tien Do Nam (@Tienisto)',
+    'Tien Nam Do (@Tienisto)',
   ],
   AppLocale.el: [
     'Petros Kyladitis (@multipetros)',
   ],
   AppLocale.en: [
-    'Tien Do Nam (@Tienisto)',
+    'Tien Nam Do (@Tienisto)',
     '@Coopydood',
   ],
   AppLocale.esEs: [

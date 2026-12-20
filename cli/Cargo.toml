@@ -1,6 +1,6 @@
 [package]
 name = "localsend-cli"
-version = "1.18.2"
+version = "1.19.2"
 edition = "2024"
 
 [[bin]]
@@ -25,11 +25,11 @@ rcgen = "0.14"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1", features = ["full"] }
-tokio-stream = "0.1"
 tokio-util = { version = "0.7", features = ["rt"] }
 toml = "1.1"
 unicode-width = "0.2"
 uuid = { version = "1", features = ["v4"] }
+walkdir = "2.5"
 
 [build-dependencies]
 winresource = "0.1"

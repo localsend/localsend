@@ -4,7 +4,7 @@ homepage: https://localsend.org/
 publish_to: "none"
 resolution: workspace
 
-version: 1.18.2+63
+version: 1.19.2+67
 
 environment:
   flutter: ^3.41.0
@@ -15,7 +15,7 @@ dependencies:
   connectivity_plus: 7.3.1
   crypto: 3.0.7
   dart_mappable: 4.8.0
-  desktop_drop: 0.7.1
+  desktop_drop: 0.8.4
   device_apps: 2.2.0
   device_info_plus: 12.4.0
   dynamic_color: 1.8.1
@@ -27,7 +27,6 @@ dependencies:
   flutter_displaymode: 0.7.0
   flutter_localizations:
     sdk: flutter
-  flutter_markdown: 0.7.7+1
   freezed_annotation: 3.1.0
   glob: 2.1.3
   image: 4.9.1
@@ -38,12 +37,13 @@ dependencies:
   localsend_isolates:
     path: ../packages/localsend_isolates
   logging: 1.3.0
+  marionette_flutter: 0.7.0
+  meta: ^1.17.0 # allow newer versions, so it can compile with newer Flutter versions
   mime: 2.0.0
   moform: 0.2.11
   nanoid2: 2.0.1
   network_info_plus: 7.0.0
-  open_dir: 0.0.2+1
-  open_filex: 4.7.0
+  open_file: 4.0.0
   package_info_plus: 9.0.1
   pasteboard: 0.3.0
   path: 1.9.1
@@ -60,6 +60,7 @@ dependencies:
   shared_preferences_platform_interface: any
   slang: 4.19.0
   slang_flutter: 4.19.0
+  system_date_time_format: ^1.4.0
   system_settings_2: 3.0.2
   tray_manager: 0.5.3
   uri_content: 3.1.1
@@ -86,6 +87,13 @@ dev_dependencies:
   test: ^1.30.0
 
 dependency_overrides:
+  desktop_drop:
+    # Includes upstream Linux portal drag-and-drop lifecycle fix (MixinNetwork/flutter-plugins#505)
+    # without the breaking 0.9.0 API and Flutter >= 3.47.7 requirement.
+    git:
+      url: https://github.com/MixinNetwork/flutter-plugins.git
+      ref: 5f33a92bf8d6da7ee3a26f9a7d675f984ace66f9
+      path: packages/desktop_drop
   device_apps:
     # Migrate to another maintained package to fetch installed apps on Android
     git:

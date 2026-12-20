@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:localsend_app/widget/custom_checkbox.dart';
 
 class LabeledCheckbox extends StatelessWidget {
   final String label;
@@ -15,25 +16,15 @@ class LabeledCheckbox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final checkbox = CustomCheckbox(value: value, onChanged: onChanged);
+    final text = Text(label);
     return MergeSemantics(
       child: Row(
-        children: labelFirst
-            ? [
-                Text(label),
-                const SizedBox(width: 5),
-                Checkbox(
-                  value: value,
-                  onChanged: onChanged,
-                ),
-              ]
-            : [
-                Checkbox(
-                  value: value,
-                  onChanged: onChanged,
-                ),
-                const SizedBox(width: 5),
-                Text(label),
-              ],
+        children: [
+          labelFirst ? text : checkbox,
+          const SizedBox(width: 5),
+          labelFirst ? checkbox : text,
+        ],
       ),
     );
   }

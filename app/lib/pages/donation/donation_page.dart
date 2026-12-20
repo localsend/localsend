@@ -111,13 +111,6 @@ class _LinkDonation extends StatelessWidget {
           icon: const Icon(Icons.open_in_new),
           label: const Text('Github'),
         ),
-        TextButton.icon(
-          onPressed: () async {
-            await launchUrl(Uri.parse('https://ko-fi.com/tienisto'), mode: LaunchMode.externalApplication);
-          },
-          icon: const Icon(Icons.open_in_new),
-          label: const Text('Ko-fi'),
-        ),
       ],
     );
   }

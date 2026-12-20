@@ -103,20 +103,30 @@ class PrepareUploadResult {
 
 class ResultWithPublicKeyRegisterResponseDto {
   final String? publicKey;
+
+  /// The SHA-256 fingerprint (uppercase hex) of the peer certificate.
+  /// Only available in HTTPS mode, where it is the peer's identity and
+  /// overrules the fingerprint claimed in the body.
+  final String? certFingerprint;
   final RegisterResponseDto body;
 
   const ResultWithPublicKeyRegisterResponseDto({
     this.publicKey,
+    this.certFingerprint,
     required this.body,
   });
 
   @override
-  int get hashCode => publicKey.hashCode ^ body.hashCode;
+  int get hashCode => publicKey.hashCode ^ certFingerprint.hashCode ^ body.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is ResultWithPublicKeyRegisterResponseDto && runtimeType == other.runtimeType && publicKey == other.publicKey && body == other.body;
+      other is ResultWithPublicKeyRegisterResponseDto &&
+          runtimeType == other.runtimeType &&
+          publicKey == other.publicKey &&
+          certFingerprint == other.certFingerprint &&
+          body == other.body;
 }
 
 @freezed
@@ -127,6 +137,16 @@ sealed class RsHttpClientError with _$RsHttpClientError implements FrbException 
     required int status,
     String? message,
   }) = RsHttpClientError_StatusCode;
+
+  /// The request got no response: the connection could not be established
+  /// (refused, timed out, failed TLS handshake) or broke before the peer
+  /// answered. Carries the reason, for display.
+  const factory RsHttpClientError.unreachable(
+    String field0,
+  ) = RsHttpClientError_Unreachable;
+
+  /// Another error of the transport: the peer answered, but its response
+  /// could not be read.
   const factory RsHttpClientError.reqwest(
     String field0,
   ) = RsHttpClientError_Reqwest;

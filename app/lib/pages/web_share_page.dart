@@ -3,11 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/model/state/server/web_share_state.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
+import 'package:localsend_app/widget/custom_checkbox.dart';
 import 'package:localsend_app/widget/dialogs/pin_dialog.dart';
 import 'package:localsend_app/widget/dialogs/qr_dialog.dart';
 import 'package:localsend_app/widget/dialogs/zoom_dialog.dart';
@@ -65,20 +67,19 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
 
       // The pin of a previous web share session is kept;
       // receive mode initially uses the receive pin from settings.
-      final previousState = ref.read(serverProvider);
-      final wasWebActive = previousState?.webSendState != null || previousState?.webUpload == true;
-      final webPin = wasWebActive ? previousState?.webPin : (files == null ? settings.receivePin : null);
+      final previousWeb = ref.read(serverProvider)?.web;
+      final webPin = previousWeb != null ? previousWeb.pin : (files == null ? settings.receivePin : null);
 
       if (files != null) {
-        // The auto accept setting of a previous web send state is kept.
+        // The auto accept setting of a previous web download state is kept.
         await ref
             .notifier(serverProvider)
-            .restartServerWithWebSend(
+            .restartServerWithWebDownload(
               alias: settings.alias,
               port: settings.port,
               https: _encrypted,
               files: files,
-              webPin: webPin,
+              pin: webPin,
             );
       } else {
         await ref
@@ -87,8 +88,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
               alias: settings.alias,
               port: settings.port,
               https: _encrypted,
-              webUpload: true,
-              webPin: webPin,
+              web: WebShareUpload(pin: webPin),
             );
       }
       setState(() {
@@ -171,14 +171,14 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
             }
 
             final serverState = context.watch(serverProvider);
-            final webSendState = serverState?.webSendState;
-            if (serverState == null || (_sendMode && webSendState == null)) {
+            final webDownloadState = serverState?.webDownloadState;
+            if (serverState == null || (_sendMode && webDownloadState == null)) {
               // the server is restarting (e.g. because the pin changed)
               return const Center(child: CircularProgressIndicator());
             }
             final networkState = context.watch(localIpProvider);
             final settings = context.watch(settingsProvider);
-            final pin = serverState.webPin;
+            final pin = serverState.web?.pin;
 
             return ResponsiveListView(
               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 20),
@@ -226,7 +226,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                                       builder: (_) => QrDialog(
                                         data: urlWithPin,
                                         label: url,
-                                        listenIncomingWebSendRequests: _sendMode,
+                                        listenIncomingWebDownloadRequests: _sendMode,
                                         pin: pin,
                                       ),
                                     );
@@ -242,7 +242,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                                       context: context,
                                       builder: (_) => ZoomDialog(
                                         label: url,
-                                        listenIncomingWebSendRequests: _sendMode,
+                                        listenIncomingWebDownloadRequests: _sendMode,
                                         pin: pin,
                                       ),
                                     );
@@ -261,15 +261,15 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                   ),
                 ),
                 const SizedBox(height: 20),
-                if (webSendState != null) ...[
+                if (webDownloadState != null) ...[
                   Text(t.webSharePage.requests, style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 10),
-                  if (webSendState.sessions.isEmpty)
+                  if (webDownloadState.sessions.isEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 30),
                       child: Text(t.webSharePage.noRequests),
                     ),
-                  ...webSendState.sessions.entries.map((entry) {
+                  ...webDownloadState.sessions.entries.map((entry) {
                     final session = entry.value;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 10),
@@ -296,7 +296,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                               if (session.pending) ...[
                                 TextButton(
                                   onPressed: () {
-                                    ref.notifier(serverProvider).declineWebSendRequest(session.sessionId);
+                                    ref.notifier(serverProvider).declineWebDownloadRequest(session.sessionId);
                                   },
                                   style: TextButton.styleFrom(
                                     foregroundColor: Theme.of(context).colorScheme.onSurface,
@@ -306,7 +306,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                                 ),
                                 TextButton(
                                   onPressed: () {
-                                    ref.notifier(serverProvider).acceptWebSendRequest(session.sessionId);
+                                    ref.notifier(serverProvider).acceptWebDownloadRequest(session.sessionId);
                                   },
                                   style: TextButton.styleFrom(
                                     foregroundColor: Theme.of(context).colorScheme.onSurface,
@@ -336,7 +336,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                   children: [
                     Text(t.webSharePage.encryption, style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(width: 10),
-                    Checkbox(
+                    CustomCheckbox(
                       value: _encrypted,
                       onChanged: (value) {
                         _init(encrypted: value == true);
@@ -354,11 +354,11 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                   children: [
                     Text(t.webSharePage.autoAccept, style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(width: 10),
-                    Checkbox(
-                      value: webSendState != null ? webSendState.autoAccept : settings.receiveViaLinkAutoAccept,
+                    CustomCheckbox(
+                      value: webDownloadState != null ? webDownloadState.autoAccept : settings.receiveViaLinkAutoAccept,
                       onChanged: (value) async {
-                        if (webSendState != null) {
-                          ref.notifier(serverProvider).setWebSendAutoAccept(value == true);
+                        if (webDownloadState != null) {
+                          ref.notifier(serverProvider).setWebDownloadAutoAccept(value == true);
                         } else {
                           await ref.notifier(settingsProvider).setReceiveViaLinkAutoAccept(value == true);
                         }
@@ -371,7 +371,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                   children: [
                     Text(t.webSharePage.requirePin, style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(width: 10),
-                    Checkbox(
+                    CustomCheckbox(
                       value: pin != null,
                       onChanged: (value) async {
                         if (pin != null) {

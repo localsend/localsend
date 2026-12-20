@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:localsend_app/provider/tv_provider.dart';
+import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_app/widget/custom_dropdown_button.dart';
 import 'package:localsend_app/widget/labeled_checkbox.dart';
 import 'package:localsend_app/widget/settings_entry.dart';
+import 'package:localsend_isolates/model/device.dart';
+import 'package:refena_flutter/refena_flutter.dart';
 
 void main() {
   group('SettingsEntry semantics', () {
@@ -125,12 +129,12 @@ void main() {
         _testApp(
           SettingsEntry(
             label: 'Device type',
-            child: CustomDropdownButton<String>(
-              value: 'mobile',
-              items: const [
+            child: CustomDropdownButton<DeviceType>(
+              value: DeviceType.mobile,
+              items: [
                 DropdownMenuItem(
-                  value: 'mobile',
-                  child: Icon(Icons.smartphone, semanticLabel: 'mobile'),
+                  value: DeviceType.mobile,
+                  child: Icon(DeviceType.mobile.icon, semanticLabel: DeviceType.mobile.accessibleName),
                 ),
               ],
               onChanged: (_) {},
@@ -140,9 +144,9 @@ void main() {
       );
 
       expect(
-        _semanticsNode('Device type\nmobile'),
+        _semanticsNode('Device type\nMobile device'),
         isSemantics(
-          label: 'Device type\nmobile',
+          label: 'Device type\nMobile device',
           isButton: true,
           isFocusable: true,
           hasExpandedState: true,
@@ -154,50 +158,60 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('preserves every action in a setting with multiple controls', (tester) async {
+    testWidgets('keeps the disabled setting name, reason and switch state without a tap action', (tester) async {
       final handle = tester.ensureSemantics();
-      var starts = 0;
-      var stops = 0;
-
       await tester.pumpWidget(
         _testApp(
-          SettingsEntry(
-            label: 'Server (offline)',
-            mergeSemantics: false,
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Start',
-                  onPressed: () => starts++,
-                  icon: const Icon(Icons.play_arrow, semanticLabel: 'Start'),
-                ),
-                IconButton(
-                  tooltip: 'Stop',
-                  onPressed: () => stops++,
-                  icon: const Icon(Icons.stop, semanticLabel: 'Stop'),
-                ),
-              ],
-            ),
+          const SettingsEntry(
+            label: 'Always on top',
+            description: 'Unavailable on Wayland',
+            child: Switch(value: false, onChanged: null),
           ),
         ),
       );
 
-      final groupNode = _semanticsNode('Server (offline)');
-      expect(groupNode, isSemantics(label: 'Server (offline)', hasTapAction: false));
-
-      final startNode = _semanticsNode('Start');
-      final stopNode = _semanticsNode('Stop');
-      expect(startNode, isSemantics(label: 'Start', isButton: true, hasTapAction: true));
-      expect(stopNode, isSemantics(label: 'Stop', isButton: true, hasTapAction: true));
-
-      tester.semantics.tap(find.semantics.byLabel('Start'));
-      tester.semantics.tap(find.semantics.byLabel('Stop'));
-      await tester.pump();
-
-      expect(starts, 1);
-      expect(stops, 1);
+      expect(
+        _semanticsNode('Always on top\nUnavailable on Wayland'),
+        isSemantics(hasToggledState: true, isToggled: false, hasEnabledState: true, isEnabled: false, hasTapAction: false),
+      );
       handle.dispose();
     });
+
+    for (final online in [true, false]) {
+      testWidgets('server actions are independent when online is $online', (tester) async {
+        final handle = tester.ensureSemantics();
+        final actions = <String>[];
+        final label = online ? 'Server' : 'Server (offline)';
+        final primary = online ? 'Restart' : 'Start';
+        await tester.pumpWidget(
+          _testApp(
+            SettingsEntry(
+              label: label,
+              semantics: SettingsSemantics.group,
+              child: ServerActions(
+                onStart: () => actions.add('Start'),
+                onRestart: () => actions.add('Restart'),
+                onStop: online ? () => actions.add('Stop') : null,
+              ),
+            ),
+          ),
+        );
+
+        expect(_semanticsNode(label), isSemantics(label: label, hasTapAction: false));
+        expect(_semanticsNode(primary), isSemantics(label: primary, isButton: true, hasTapAction: true));
+        expect(
+          _semanticsNode('Stop'),
+          isSemantics(label: 'Stop', isButton: true, hasEnabledState: true, isEnabled: online, hasTapAction: online),
+        );
+        tester.semantics.tap(find.semantics.byLabel(primary));
+        if (online) {
+          tester.semantics.tap(find.semantics.byLabel('Stop'));
+        }
+        await tester.pump();
+        expect(actions, [primary, if (online) 'Stop']);
+        handle.dispose();
+      });
+    }
   });
 
   group('LabeledCheckbox semantics', () {
@@ -247,12 +261,15 @@ SemanticsNode _semanticsNode(Pattern label) {
 }
 
 Widget _testApp(Widget child) {
-  return MaterialApp(
-    home: Scaffold(
-      body: Center(
-        child: SizedBox(
-          width: 400,
-          child: child,
+  return RefenaScope(
+    overrides: [tvProvider.overrideWithValue(false)],
+    child: MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 400,
+            child: child,
+          ),
         ),
       ),
     ),

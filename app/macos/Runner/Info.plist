@@ -4,8 +4,6 @@
 <dict>
     <key>LSUIElement</key>
 	<true/>
-    <key>AppIdentifierPrefix</key>
-	<string>$(AppIdentifierPrefix)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -45,6 +43,7 @@
     <array>
         <string>ar</string>
         <string>az</string>
+        <string>be</string>
         <string>bg</string>
         <string>bn</string>
         <string>ca</string>
@@ -61,16 +60,19 @@
         <string>fi</string>
         <string>fil-PH</string>
         <string>fr</string>
+        <string>ga</string>
         <string>gl</string>
         <string>gu</string>
         <string>he</string>
         <string>hi</string>
         <string>hu</string>
+        <string>hy</string>
         <string>id</string>
         <string>it</string>
         <string>ja</string>
         <string>km</string>
         <string>ko</string>
+        <string>ky</string>
         <string>lo</string>
         <string>ml</string>
         <string>mn</string>

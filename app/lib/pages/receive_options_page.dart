@@ -6,6 +6,7 @@ import 'package:localsend_app/provider/selection/selected_receiving_files_provid
 import 'package:localsend_app/util/file_type_ext.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/widget/custom_checkbox.dart';
 import 'package:localsend_app/widget/custom_dropdown_button.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
 import 'package:localsend_app/widget/dialogs/file_name_input_dialog.dart';
@@ -179,7 +180,7 @@ class ReceiveOptionsPage extends StatelessWidget {
                             },
                       child: const Icon(Icons.edit),
                     ),
-                    Checkbox(
+                    CustomCheckbox(
                       value: selectState.containsKey(file.id),
                       activeColor: Theme.of(context).colorScheme.onSurface,
                       checkColor: Theme.of(context).colorScheme.surface,

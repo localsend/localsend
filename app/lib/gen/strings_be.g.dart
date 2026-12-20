@@ -211,7 +211,7 @@ class _Translations$sendTab$be extends Translations$sendTab$en {
   @override
   late final _Translations$sendTab$picker$be picker = _Translations$sendTab$picker$be._(_root);
   @override
-  String get shareIntentInfo => 'Вы таксама можаце выкарыстоўваць функцыю «Абагуліць» вашай мабільнай прылады, каб зручней выбіраць файлы.';
+  String get shareIntentInfo => 'Вы таксама можаце выбіраць файлы праз функцыю «Абагуліць» на мабільнай прыладзе.';
   @override
   String get nearbyDevices => 'Прылады побач';
   @override
@@ -361,6 +361,8 @@ class _Translations$deviceDetailsPage$be extends Translations$deviceDetailsPage$
   @override
   late final _Translations$deviceDetailsPage$info$be info = _Translations$deviceDetailsPage$info$be._(_root);
   @override
+  late final _Translations$deviceDetailsPage$channels$be channels = _Translations$deviceDetailsPage$channels$be._(_root);
+  @override
   late final _Translations$deviceDetailsPage$logs$be logs = _Translations$deviceDetailsPage$logs$be._(_root);
 }
 
@@ -431,7 +433,7 @@ class _Translations$sendPage$be extends Translations$sendPage$en {
   @override
   String calculatingChecksum({required Object curr, required Object n}) => 'Ідзе разлік кантрольнай сумы (${curr} / ${n})';
   @override
-  String get waiting => 'Чакаецца адказ…';
+  String get waiting => 'Чаканне адказу…';
   @override
   String get rejected => 'Атрымальнік адхіліў запыт.';
   @override
@@ -469,9 +471,9 @@ class _Translations$webSharePage$be extends Translations$webSharePage$en {
   @override
   String get title => 'Абагуліць праз спасылку';
   @override
-  String get loading => 'Ідзе запуск сервера…';
+  String get loading => 'Запуск сервера…';
   @override
-  String get stopping => 'Ідзе спыненне сервера…';
+  String get stopping => 'Спыненне сервера…';
   @override
   String get error => 'Узнікла памылка падчас запуску сервера.';
   @override
@@ -520,7 +522,7 @@ class _Translations$aboutPage$be extends Translations$aboutPage$en {
   String get title => 'Пра LocalSend';
   @override
   List<String> get description => [
-    'LocalSend — гэта бясплатная праграма з адкрытым зыходным кодам, якая дазваляе бяспечна абменьвацца файламі і паведамленнямі з прыладамі побач праз лакальную сетку без інтэрнэт-злучэння.',
+    'LocalSend — гэта бясплатная праграма з адкрытым зыходным кодам, якая дазваляе бяспечна абменьвацца файламі і паведамленнямі з прыладамі побач праз лакальную сетку без інтэрнэт-падключэння.',
     'Гэта праграма даступная на Android, iOS, macOS, Windows і Linux. Усе варыянты спампоўвання можна знайсці на афіцыйным сайце.',
   ];
   @override
@@ -865,6 +867,10 @@ class _Translations$settingsTab$general$be extends Translations$settingsTab$gene
   @override
   String get saveWindowPlacementWindows => 'Запамінаць пазіцыю акна пасля выхаду';
   @override
+  String get alwaysOnTop => 'Па-над усімі вокнамі';
+  @override
+  String get alwaysOnTopUnavailable => 'Не падтрымліваецца ў Wayland';
+  @override
   String get minimizeToTray => 'Згортваць у вобласць апавяшчэнняў/панэль меню пры закрыцці';
   @override
   String get launchAtStartup => 'Аўтазапуск пасля ўваходу';
@@ -872,6 +878,11 @@ class _Translations$settingsTab$general$be extends Translations$settingsTab$gene
   String get launchMinimized => 'Аўтазапуск: запускаць схаванай';
   @override
   String get showInContextMenu => 'Паказваць LocalSend у кантэкстным меню';
+  @override
+  String get softwareRendering => 'Праграмная візуалізацыя';
+  @override
+  String get softwareRenderingDescription =>
+      'Выкарыстоўвайце, калі акно застаецца пустым, працуе са збоямі або закрываецца пры запуску. Уступіць у сілу пасля перазапуску.';
   @override
   String get animations => 'Анімацыі';
 }
@@ -993,7 +1004,7 @@ class _Translations$troubleshootPage$firewall$be extends Translations$troublesho
   String get symptom => 'Гэта прылада можа адпраўляць файлы на іншыя прылады, але іншыя прылады не могуць адпраўляць файлы на гэту прыладу.';
   @override
   String solution({required Object port}) =>
-      'Хутчэй за ўсё, гэта праблема з міжсеткавым экранам. Вы можаце вырашыць яе, дазволіўшы ўваходныя злучэнні (UDP і TCP) на порце ${port}.';
+      'Хутчэй за ўсё, гэта праблема з міжсеткавым экранам. Вы можаце вырашыць яе, дазволіўшы ўваходныя падключэнні (UDP і TCP) на порце ${port}.';
   @override
   String get openFirewall => 'Адкрыць міжсеткавы экран';
 }
@@ -1053,11 +1064,34 @@ class _Translations$deviceDetailsPage$info$be extends Translations$deviceDetails
   @override
   String get name => 'Назва';
   @override
-  String get address => 'Адрас';
-  @override
   String get version => 'Версія';
   @override
   String protocol({required Object version}) => 'Пратакол v${version}';
+}
+
+// Path: deviceDetailsPage.channels
+class _Translations$deviceDetailsPage$channels$be extends Translations$deviceDetailsPage$channels$en {
+  _Translations$deviceDetailsPage$channels$be._(TranslationsBe root) : this._root = root, super.internal(root);
+
+  final TranslationsBe _root; // ignore: unused_field
+
+  // Translations
+  @override
+  String get title => 'Каналы';
+  @override
+  String get you => 'Вы';
+  @override
+  String get outgoing => 'Выходнае';
+  @override
+  String get incoming => 'Уваходнае';
+  @override
+  String get works => 'Працуе';
+  @override
+  String get notTested => 'Не праверана';
+  @override
+  String get failed => 'Памылка';
+  @override
+  String get notSeen => 'Не выяўлена';
 }
 
 // Path: deviceDetailsPage.logs
@@ -1072,9 +1106,14 @@ class _Translations$deviceDetailsPage$logs$be extends Translations$deviceDetails
   @override
   String get empty => 'Няма запісаў у журнале.';
   @override
-  String discovered({required Object protocol, required Object host}) => 'Выяўлена праз ${protocol} (${host})';
+  String outbound({required Object protocol, required Object host}) => 'Падключана праз ${protocol} (${host})';
   @override
-  String updated({required Object protocol, required Object host}) => 'Абноўлена праз ${protocol} (${host})';
+  String outboundFailed({required Object protocol, required Object host, required Object error}) =>
+      'Не ўдалося падключыцца праз ${protocol} (${host}): ${error}';
+  @override
+  String inbound({required Object protocol, required Object host}) => 'Уваходнае падключэнне праз ${protocol} (${host})';
+  @override
+  String multicastInbound({required Object host}) => 'Атрымана абвестка (${host})';
 }
 
 // Path: progressPage.total
@@ -1104,12 +1143,12 @@ class _Translations$progressPage$remainingTime$be extends Translations$progressP
   @override
   String minutesUnit({required num m}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('be'))(
     m,
-    other: '${m}хв',
+    other: '${m} хв',
   );
   @override
   String hoursUnit({required num h}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('be'))(
     h,
-    other: '${h}гадз',
+    other: '${h} гадз',
   );
   @override
   String minutes({required Object m, required Object ss}) => '${m}:${ss}';
@@ -1164,6 +1203,10 @@ class _Translations$dialogs$addressInput$be extends Translations$dialogs$address
   // Translations
   @override
   String get title => 'Увядзіце адрас';
+  @override
+  String get hashtag => 'Хэштэг';
+  @override
+  String get ip => 'IP-адрас';
   @override
   String get recentlyUsed => 'Нядаўнія: ';
 }
@@ -1265,6 +1308,8 @@ class _Translations$dialogs$favoriteEditDialog$be extends Translations$dialogs$f
   String get ip => 'IP-адрас';
   @override
   String get port => 'Порт';
+  @override
+  String get invalidPort => 'Увядзіце цэлы лік ад 1 да 65535.';
 }
 
 // Path: dialogs.fileInfo
