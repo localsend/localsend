@@ -177,6 +177,11 @@ brew upgrade localsend-cli
 
 Run `localsend-cli --help` to see every available option and hotkey.
 
+> [!NOTE]
+> The `send` command was introduced in version 1.19.0, replacing the older
+> `--file` option. If `localsend-cli send` is not recognised, upgrade first
+> (for example `brew upgrade localsend-cli`).
+
 Use the `send` command with one or more files, directories, or a mixture of both:
 
 ```shell
