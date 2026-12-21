@@ -14,6 +14,7 @@ import 'package:localsend_app/pages/whats_new_page.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
 import 'package:localsend_app/provider/app_arguments_provider.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
+import 'package:localsend_app/provider/network/discovery_network_watcher.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/webrtc/signaling_provider.dart';
@@ -202,6 +203,7 @@ Future<RefenaContainer> preInit(List<String> args) async {
 }
 
 StreamSubscription? _sharedMediaSubscription;
+StreamSubscription? _networkChangeSubscription;
 
 /// Will be called when home page has been initialized
 Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
@@ -242,6 +244,9 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
   } catch (e) {
     _logger.warning('Starting discovery listener failed', e);
   }
+
+  unawaited(_networkChangeSubscription?.cancel());
+  _networkChangeSubscription = restartDiscoveryOnNetworkChange(ref);
 
   // ignore: dead_code
   if (webRTCEnabled) {
