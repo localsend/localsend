@@ -28,8 +28,9 @@ class DiscoveryService {
   Completer<void> _retryCompleter = Completer();
   bool _listening = false;
 
-  /// Whether the current discovery was stopped by [restartListener], as
-  /// opposed to stopping itself because the multicast sockets failed.
+  /// Whether [restartListener] was called since the last start began: the
+  /// discovery was then stopped on purpose, or has to be stopped once it is
+  /// started, as it may have been bound before the change.
   bool _restartRequested = false;
 
   /// Starts the discovery and emits its events on this one stream.
@@ -62,6 +63,7 @@ class DiscoveryService {
     });
 
     while (true) {
+      _restartRequested = false;
       final syncState = _ref.read(syncProvider);
 
       final RsDiscovery discovery;
@@ -84,9 +86,11 @@ class DiscoveryService {
         );
       } catch (e) {
         _logger.warning('Could not start discovery (group: ${syncState.multicastGroup}, port: ${syncState.port})', e);
-        // Wait for the next restart request instead of hot-looping
-        _retryCompleter = Completer();
-        await _retryCompleter.future;
+        if (!_restartRequested) {
+          // Wait for the next restart request instead of hot-looping
+          _retryCompleter = Completer();
+          await _retryCompleter.future;
+        }
         continue;
       }
 
@@ -101,6 +105,11 @@ class DiscoveryService {
 
       _discovery = discovery;
 
+      if (_restartRequested) {
+        // Requested while starting, when there was nothing to stop yet.
+        unawaited(discovery.stop());
+      }
+
       // Tell everyone in the network that I am online.
       unawaited(discovery.announce());
 
@@ -112,10 +121,7 @@ class DiscoveryService {
 
       _discovery = null;
 
-      if (_restartRequested) {
-        // The stream ended because [restartListener] stopped the discovery.
-        _restartRequested = false;
-      } else {
+      if (!_restartRequested) {
         // The stream ended because the multicast sockets failed permanently,
         // e.g. because iOS reclaimed them while the app was suspended.
         // The delay avoids hot-looping when binding keeps succeeding but the
@@ -128,10 +134,10 @@ class DiscoveryService {
 
   /// Restarts the discovery, e.g. after the port or the network settings changed.
   void restartListener() {
+    _restartRequested = true;
     final discovery = _discovery;
     if (discovery != null) {
       // Ends the listen stream, which makes [startListener] rebind.
-      _restartRequested = true;
       unawaited(discovery.stop());
     } else if (!_retryCompleter.isCompleted) {
       // Starting failed previously; let [startListener] try again.
