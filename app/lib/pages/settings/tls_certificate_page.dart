@@ -136,16 +136,38 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
           return;
         }
       }
-      if (defaultTargetPlatform == TargetPlatform.macOS) {
-        await persistCustomTlsCertificateAccess(
+      final previousCertificatePath = persistence.getCustomTlsCertificatePath();
+      final previousPrivateKeyPath = persistence.getCustomTlsPrivateKeyPath();
+      try {
+        await persistence.setCustomTlsCertificatePaths(
           certificatePath: certificatePath,
           privateKeyPath: privateKeyPath,
         );
+        if (defaultTargetPlatform == TargetPlatform.macOS) {
+          await persistCustomTlsCertificateAccess(
+            certificatePath: certificatePath,
+            privateKeyPath: privateKeyPath,
+          );
+        }
+      } catch (e) {
+        // Keep the saved paths and macOS bookmarks pointing at the same files.
+        // The native bookmark method updates its bookmarks only after creating
+        // both new bookmarks successfully, so a failed call leaves the old
+        // bookmarks in place and rolling back the paths restores consistency.
+        try {
+          if (previousCertificatePath != null && previousPrivateKeyPath != null) {
+            await persistence.setCustomTlsCertificatePaths(
+              certificatePath: previousCertificatePath,
+              privateKeyPath: previousPrivateKeyPath,
+            );
+          } else {
+            await persistence.clearCustomTlsCertificatePaths();
+          }
+        } catch (_) {
+          // Preserve the original failure below.
+        }
+        rethrow;
       }
-      await persistence.setCustomTlsCertificatePaths(
-        certificatePath: certificatePath,
-        privateKeyPath: privateKeyPath,
-      );
       _configGeneration++;
       if (!mounted) {
         return;
@@ -192,15 +214,14 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
     try {
       await persistence.clearCustomTlsCertificatePaths();
       _configGeneration++;
-      if (!mounted) {
-        return;
+      if (mounted) {
+        setState(() {
+          _certificatePath = null;
+          _privateKeyPath = null;
+          _customFingerprint = null;
+          _error = null;
+        });
       }
-      setState(() {
-        _certificatePath = null;
-        _privateKeyPath = null;
-        _customFingerprint = null;
-        _error = null;
-      });
       if (defaultTargetPlatform == TargetPlatform.macOS) {
         await removeCustomTlsCertificateAccess();
       }
