@@ -188,21 +188,28 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
 
   Future<void> _reset() async {
     final persistence = context.read(persistenceProvider);
-    if (defaultTargetPlatform == TargetPlatform.macOS) {
-      await removeCustomTlsCertificateAccess();
+    setState(() => _busy = true);
+    try {
+      if (defaultTargetPlatform == TargetPlatform.macOS) {
+        await removeCustomTlsCertificateAccess();
+      }
+      await persistence.clearCustomTlsCertificatePaths();
+      _configGeneration++;
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _certificatePath = null;
+        _privateKeyPath = null;
+        _customFingerprint = null;
+        _error = null;
+      });
+      context.showSnackBar(t.tlsCertificatePage.resetSuccess);
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
-    await persistence.clearCustomTlsCertificatePaths();
-    _configGeneration++;
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _certificatePath = null;
-      _privateKeyPath = null;
-      _customFingerprint = null;
-      _error = null;
-    });
-    context.showSnackBar(t.tlsCertificatePage.resetSuccess);
   }
 
   @override
