@@ -41,6 +41,16 @@ Future<void> openFolder({
   _logger.info('Open folder result: ${result.message}, path: $folderPath');
 }
 
+/// The arguments for `explorer.exe` to show [filePath] selected in its folder.
+///
+/// explorer.exe splits unquoted arguments at `,` and `=` and then opens an unrelated folder.
+/// Dart quotes an argument only if it contains whitespace, so a trailing space is added to paths without one.
+/// Windows ignores trailing spaces of a path.
+@visibleForTesting
+List<String> explorerSelectArguments(String filePath) {
+  return ['/select,', filePath.contains(' ') ? filePath : '$filePath '];
+}
+
 /// Opens [folderPath] in the platform's file manager with [fileName] selected.
 /// Arguments are passed as a list (no shell), so file names received from remote devices cannot inject commands.
 Future<bool> _showInFileManager({required String folderPath, required String fileName}) async {
@@ -57,7 +67,7 @@ Future<bool> _showInFileManager({required String folderPath, required String fil
         return result.exitCode == 0;
       case TargetPlatform.windows:
         // explorer.exe exit codes are meaningless (it usually returns 1 even on success)
-        await Process.run('explorer.exe', ['/select,', filePath]);
+        await Process.run('explorer.exe', explorerSelectArguments(filePath));
         return true;
       case TargetPlatform.linux:
         final result = await Process.run('dbus-send', [
