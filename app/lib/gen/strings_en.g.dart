@@ -409,6 +409,9 @@ class Translations$tlsCertificatePage$en {
 
   /// en: 'Could not use this certificate: {error}'
   String invalidError({required Object error}) => 'Could not use this certificate: ${error}';
+
+  /// en: 'Could not reset the certificate: {error}'
+  String resetError({required Object error}) => 'Could not reset the certificate: ${error}';
 }
 
 // Path: receiveHistoryPage

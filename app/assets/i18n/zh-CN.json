@@ -212,7 +212,8 @@
     "success": "证书路径已保存。",
     "resetSuccess": "已切换回自签名证书。",
     "readError": "无法读取文件：{error}",
-    "invalidError": "无法使用此证书：{error}"
+    "invalidError": "无法使用此证书：{error}",
+    "resetError": "无法重置证书：{error}"
   },
   "receiveHistoryPage": {
     "title": "历史",

@@ -212,7 +212,8 @@
     "success": "Certificate paths saved.",
     "resetSuccess": "Switched back to the self-signed certificate.",
     "readError": "Could not read the file: {error}",
-    "invalidError": "Could not use this certificate: {error}"
+    "invalidError": "Could not use this certificate: {error}",
+    "resetError": "Could not reset the certificate: {error}"
   },
   "receiveHistoryPage": {
     "title": "History",

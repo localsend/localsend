@@ -354,6 +354,8 @@ class Translations$tlsCertificatePage$zh_CN extends Translations$tlsCertificateP
   String readError({required Object error}) => '无法读取文件：${error}';
   @override
   String invalidError({required Object error}) => '无法使用此证书：${error}';
+  @override
+  String resetError({required Object error}) => '无法重置证书：${error}';
 }
 
 // Path: receiveHistoryPage

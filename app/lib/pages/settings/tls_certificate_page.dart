@@ -190,9 +190,6 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
     final persistence = context.read(persistenceProvider);
     setState(() => _busy = true);
     try {
-      if (defaultTargetPlatform == TargetPlatform.macOS) {
-        await removeCustomTlsCertificateAccess();
-      }
       await persistence.clearCustomTlsCertificatePaths();
       _configGeneration++;
       if (!mounted) {
@@ -204,7 +201,17 @@ class _TlsCertificatePageState extends State<TlsCertificatePage> {
         _customFingerprint = null;
         _error = null;
       });
+      if (defaultTargetPlatform == TargetPlatform.macOS) {
+        await removeCustomTlsCertificateAccess();
+      }
+      if (!mounted) {
+        return;
+      }
       context.showSnackBar(t.tlsCertificatePage.resetSuccess);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = t.tlsCertificatePage.resetError(error: e.humanErrorMessage));
+      }
     } finally {
       if (mounted) {
         setState(() => _busy = false);
