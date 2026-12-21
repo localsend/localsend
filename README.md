@@ -316,3 +316,5 @@ Instructions in [localsend/snap/README.md](https://github.com/localsend/snap/blo
 <a href="https://github.com/localsend/localsend/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=localsend/localsend"  alt="Localsend Contributors"/>
 </a>
+
+<a href="https://world.zeroshot.sh/?style=world#replay/90b89d983387423cbbc11991"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/EivMeyer/localsend/6714c23132e7f733300f10c8a9c3075e732b8a58/localsend-history.jpg"><img src="https://raw.githubusercontent.com/EivMeyer/localsend/1f721ee9bdb5f7079e2f93e3165f1feb1491e2d8/localsend-history.gif" width="416" alt="LocalSend’s app, CLI and packages growing from 2022 to 2026"></picture><br>Explore LocalSend’s history on an interactive map</a>
