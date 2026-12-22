@@ -2,16 +2,19 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/model/state/settings_state.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
+import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/file_type.dart';
+import 'package:localsend_isolates/model/session_status.dart';
 import 'package:localsend_isolates/rust/api/cancel.dart';
 import 'package:localsend_isolates/rust/api/http.dart';
 import 'package:localsend_isolates/rust/api/model.dart' show PrepareUploadRequestDto, PrepareUploadResponseDto, ProtocolType;
@@ -27,6 +30,9 @@ class _SyncState extends Fake implements SyncState {}
 class _Settings extends Fake implements SettingsState {
   @override
   bool get createChecksums => false;
+
+  @override
+  SendMode get sendMode => SendMode.single;
 }
 
 class _TestSettingsService extends SettingsService {
@@ -81,6 +87,16 @@ class _HttpClientCollection extends Fake implements HttpClientCollection {
 
   @override
   RsHttpClient pinnedTo(String fingerprint) => client;
+}
+
+class _TestSendNotifier extends SendNotifier {
+  void markFinished(String sessionId) {
+    final session = state[sessionId]!;
+    state = {
+      ...state,
+      sessionId: session.copyWith(status: SessionStatus.finished),
+    };
+  }
 }
 
 void main() {
@@ -195,6 +211,68 @@ void main() {
       await session;
     });
   }
+
+  test('closeSession does not clear selected files for a background session even in single send mode', () async {
+    final client = _HttpClient();
+    final testSendNotifier = _TestSendNotifier();
+    final ref = RefenaContainer(
+      overrides: [
+        persistenceProvider.overrideWithValue(MockPersistenceService()),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        sendProvider.overrideWithNotifier((_) => testSendNotifier),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+
+    const file = CrossFile(
+      name: 'a.txt',
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: null,
+      bytes: [97],
+      lastModified: null,
+      lastAccessed: null,
+    );
+    await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(
+          AddFilesAction<CrossFile>(files: [file], converter: (f) async => f),
+        );
+    expect(ref.read(selectedSendingFilesProvider), hasLength(1));
+
+    final sessionFuture = ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: const [file],
+          background: true,
+        );
+    await client.prepareUploadCalled.future;
+    final sessionId = ref.read(sendProvider).keys.single;
+
+    // Simulate a finished background session and close it.
+    testSendNotifier.markFinished(sessionId);
+    ref.notifier(sendProvider).closeSession(sessionId);
+
+    expect(ref.read(sendProvider), isEmpty);
+    expect(ref.read(selectedSendingFilesProvider), hasLength(1));
+
+    client.prepareUploadResponse.complete(
+      const PrepareUploadResult(
+        statusCode: 200,
+        response: PrepareUploadResponseDto(sessionId: 'remote', files: {}),
+      ),
+    );
+    await sessionFuture;
+  });
 }
 
 Device _createDevice({required String fingerprint}) {
