@@ -5,9 +5,11 @@ final _fileNumberRegex = RegExp(r'^(.*)(?:(\s\(\d+\)))$');
 
 extension FilePathStringExt on String {
   String get extension {
-    final index = lastIndexOf('.');
-    if (index != -1) {
-      return substring(index + 1).toLowerCase();
+    final name = fileName;
+    final index = name.lastIndexOf('.');
+    // A dot in a parent directory or at the start of a hidden file is not an extension.
+    if (index > 0) {
+      return name.substring(index + 1).toLowerCase();
     } else {
       return '';
     }

@@ -1,3 +1,4 @@
+import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
 import 'package:test/test.dart';
 
@@ -8,6 +9,27 @@ void main() {
 
   test('rename a file preserves its extension', () {
     expect('photo.jpg'.withFileNameKeepExtension('renamed'), 'renamed.jpg');
+  });
+
+  test('rename ignores dots in parent directory names', () {
+    expect('edition.v3/README'.withFileNameKeepExtension('part-1'), 'part-1');
+    expect(r'edition.v4\README'.withFileNameKeepExtension('leaf'), 'leaf');
+  });
+
+  test('rename ignores the leading dot of an extensionless hidden file', () {
+    expect('.badge'.withFileNameKeepExtension('badge'), 'badge');
+    expect('edition.v3/.badge'.withFileNameKeepExtension('badge'), 'badge');
+  });
+
+  test('rename keeps a real extension', () {
+    expect('edition.v3/photo.JPG'.withFileNameKeepExtension('renamed'), 'renamed.jpg');
+    expect('.config.JSON'.withFileNameKeepExtension('renamed'), 'renamed.json');
+  });
+
+  test('guessFileType uses only the filename extension', () {
+    expect('edition.v3/Photo.JPG'.guessFileType(), FileType.image);
+    expect('edition.jpg/README'.guessFileType(), FileType.other);
+    expect('.pdf'.guessFileType(), FileType.other);
   });
 
   test('fileName with counter', () async {
