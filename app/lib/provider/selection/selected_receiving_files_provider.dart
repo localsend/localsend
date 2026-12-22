@@ -16,25 +16,34 @@ final selectedReceivingFilesProvider = NotifierProvider<SelectedReceivingFilesNo
 class SelectedReceivingFilesNotifier extends Notifier<Map<String, String>> {
   SelectedReceivingFilesNotifier();
 
+  // Skipped files must stay out of state because it is also the accept payload.
+  final _skippedNames = <String, String>{};
+
   @override
   Map<String, String> init() {
     return {};
   }
 
   void setFiles(List<FileDto> files) {
+    _skippedNames.clear();
     state = {
       for (final f in files) f.id: f.fileName, // by default, accept all files and take their original name
     };
   }
 
   void unselect(String fileId) {
+    final fileName = state[fileId];
+    if (fileName == null) {
+      return;
+    }
+    _skippedNames[fileId] = fileName;
     state = {...state}..remove(fileId);
   }
 
   void select(FileDto file) {
     state = {
       ...state,
-      file.id: file.fileName,
+      file.id: state[file.id] ?? _skippedNames.remove(file.id) ?? file.fileName,
     };
   }
 
