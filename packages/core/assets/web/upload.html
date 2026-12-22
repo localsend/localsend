@@ -98,13 +98,28 @@
 
     function makeRequest(url, method, body, callback) {
       var xhr = new XMLHttpRequest();
+      var done = false;
+      function finish() {
+        if (done) {
+          return;
+        }
+        done = true;
+        callback(xhr);
+      }
       xhr.open(method, url, true);
       xhr.onreadystatechange = function () {
         if (xhr.readyState === 4) {
-          callback(xhr);
+          finish();
         }
       };
-      xhr.send(body);
+      xhr.onerror = finish;
+      xhr.onabort = finish;
+      xhr.ontimeout = finish;
+      try {
+        xhr.send(body);
+      } catch (e) {
+        finish();
+      }
     }
 
     function fetchI18n(then) {
@@ -287,33 +302,83 @@
       });
     }
 
+    function checkFileReadable(file, callback) {
+      if (!file) {
+        callback(false);
+        return;
+      }
+      if (typeof FileReader === 'undefined') {
+        callback(true);
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        callback(true);
+      };
+      reader.onerror = function () {
+        callback(false);
+      };
+      reader.onabort = function () {
+        callback(false);
+      };
+      try {
+        // Read at most 1 byte to verify the file is still readable without buffering large files.
+        reader.readAsArrayBuffer(file.size === 0 ? file : file.slice(0, 1));
+      } catch (e) {
+        callback(false);
+      }
+    }
+
+    function cancelSession(sessionId, callback) {
+      var url = BASE_URL + '/cancel?sessionId=' + encodeURIComponent(sessionId);
+      makeRequest(url, 'POST', null, callback);
+    }
+
     function uploadFiles(sessionId, tokens, selectedFiles) {
       var fileIds = getKeys(tokens);
       var total = fileIds.length;
+      var succeededCount = 0;
+      var failedFiles = [];
 
       showStatus('');
       showProgress(0, total);
 
       function uploadNext(index) {
         if (index >= total) {
-          finishWithSuccess();
+          if (failedFiles.length === 0) {
+            finishWithSuccess();
+          } else {
+            cancelSession(sessionId, function () {
+              finishWithError('Error: ' + failedFiles.join(', '));
+            });
+          }
           return;
         }
 
         var fileId = fileIds[index];
-        var url = BASE_URL + '/upload' +
-            '?sessionId=' + encodeURIComponent(sessionId) +
-            '&fileId=' + encodeURIComponent(fileId) +
-            '&token=' + encodeURIComponent(tokens[fileId]);
+        var file = selectedFiles[fileId];
 
-        makeRequest(url, 'POST', selectedFiles[fileId], function (response) {
-          if (response.status !== 200) {
-            finishWithError(errorText(response.status));
+        checkFileReadable(file, function (readable) {
+          if (!readable) {
+            failedFiles.push(file ? file.name : fileId);
+            uploadNext(index + 1);
             return;
           }
 
-          showProgress(index + 1, total);
-          uploadNext(index + 1);
+          var url = BASE_URL + '/upload' +
+              '?sessionId=' + encodeURIComponent(sessionId) +
+              '&fileId=' + encodeURIComponent(fileId) +
+              '&token=' + encodeURIComponent(tokens[fileId]);
+
+          makeRequest(url, 'POST', file, function (response) {
+            if (response.status === 200) {
+              succeededCount++;
+              showProgress(succeededCount, total);
+            } else {
+              failedFiles.push(file.name);
+            }
+            uploadNext(index + 1);
+          });
         });
       }
 
