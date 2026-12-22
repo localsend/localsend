@@ -425,9 +425,10 @@ fn truncate(name: &str, width: usize) -> (String, usize) {
 }
 
 /// Whether a character pressed with `modifiers` belongs in the filter. Ctrl or
-/// Alt alone marks a shortcut. Both together is how Windows reports AltGr.
+/// Alt marks a shortcut, but Windows reports AltGr as both together.
 fn types_text(modifiers: KeyModifiers) -> bool {
-    modifiers.contains(KeyModifiers::CONTROL) == modifiers.contains(KeyModifiers::ALT)
+    let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    !modifiers.intersects(altgr) || cfg!(windows) && modifiers.contains(altgr)
 }
 
 /// Case-insensitive subsequence match, so `myrep` finds `My Report.pdf`
@@ -447,12 +448,12 @@ mod tests {
     use crossterm::event::KeyModifiers;
 
     #[test]
-    fn altgr_characters_are_typed() {
+    fn altgr_characters_are_typed_on_windows() {
         // How the Windows console reports AltGr.
         let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
 
-        assert!(types_text(altgr));
-        assert!(types_text(altgr | KeyModifiers::SHIFT));
+        assert_eq!(types_text(altgr), cfg!(windows));
+        assert_eq!(types_text(altgr | KeyModifiers::SHIFT), cfg!(windows));
     }
 
     #[test]
