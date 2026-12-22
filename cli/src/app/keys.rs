@@ -44,7 +44,9 @@ impl KeyDecoder {
 
     /// Decodes a key press; keys without a meaning decode to `None`.
     pub(super) fn decode(&mut self, key: KeyEvent, overlay_open: bool) -> Option<Intent> {
-        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        if matches!(key.code, KeyCode::Char('c' | 'C'))
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+        {
             self.chord_w = false;
             return Some(Intent::Cancel);
         }
@@ -142,6 +144,16 @@ mod tests {
         assert_eq!(decoder.decode(char_key('w'), false), None);
         assert_eq!(decoder.decode(ctrl_c, false), Some(Intent::Cancel));
         assert_eq!(decoder.decode(char_key('s'), false), None);
+    }
+
+    /// The Windows console reports an uppercase `C` while Caps Lock is on.
+    #[test]
+    fn ctrl_c_cancels_with_caps_lock_on() {
+        let mut decoder = KeyDecoder::new();
+        let ctrl_c = KeyEvent::new(KeyCode::Char('C'), KeyModifiers::CONTROL);
+
+        assert_eq!(decoder.decode(ctrl_c, false), Some(Intent::Cancel));
+        assert_eq!(decoder.decode(ctrl_c, true), Some(Intent::Cancel));
     }
 
     #[test]
