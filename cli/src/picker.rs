@@ -178,11 +178,7 @@ impl Picker {
                     }
                 }
             },
-            KeyCode::Char(c)
-                if !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-            {
+            KeyCode::Char(c) if types_text(key.modifiers) => {
                 self.query.push(c);
                 self.refresh_matches();
             }
@@ -428,6 +424,12 @@ fn truncate(name: &str, width: usize) -> (String, usize) {
     (truncated, truncated_width + 1)
 }
 
+/// Whether a character pressed with `modifiers` belongs in the filter. Ctrl or
+/// Alt alone marks a shortcut. Both together is how Windows reports AltGr.
+fn types_text(modifiers: KeyModifiers) -> bool {
+    modifiers.contains(KeyModifiers::CONTROL) == modifiers.contains(KeyModifiers::ALT)
+}
+
 /// Case-insensitive subsequence match, so `myrep` finds `My Report.pdf`
 /// even though Space cannot be typed into the query.
 fn matches_query(query: &str, name: &str) -> bool {
@@ -437,4 +439,27 @@ fn matches_query(query: &str, name: &str) -> bool {
         .to_lowercase()
         .chars()
         .all(|needle| name.any(|c| c == needle))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::types_text;
+    use crossterm::event::KeyModifiers;
+
+    #[test]
+    fn altgr_characters_are_typed() {
+        // How the Windows console reports AltGr.
+        let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+
+        assert!(types_text(altgr));
+        assert!(types_text(altgr | KeyModifiers::SHIFT));
+    }
+
+    #[test]
+    fn ctrl_and_alt_shortcuts_are_not_typed() {
+        assert!(types_text(KeyModifiers::NONE));
+        assert!(types_text(KeyModifiers::SHIFT));
+        assert!(!types_text(KeyModifiers::CONTROL));
+        assert!(!types_text(KeyModifiers::ALT));
+    }
 }
