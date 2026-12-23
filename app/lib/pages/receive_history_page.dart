@@ -56,7 +56,7 @@ class ReceiveHistoryPage extends StatelessWidget {
         context,
         entry.fileType,
         entry.path!,
-        onDeleteTap: () => dispatcher.dispatchAsync(RemoveHistoryEntryAction(entry.id)),
+        onDeleteTap: () => dispatcher.dispatchAsync(RemoveHistoryEntryAction(entry)),
       );
     }
   }
@@ -226,7 +226,7 @@ class ReceiveHistoryPage extends StatelessWidget {
                                 break;
                               case _EntryOption.delete:
                                 // ignore: use_build_context_synchronously
-                                await context.redux(receiveHistoryProvider).dispatchAsync(RemoveHistoryEntryAction(entry.id));
+                                await context.redux(receiveHistoryProvider).dispatchAsync(RemoveHistoryEntryAction(entry));
                                 break;
                             }
                           },

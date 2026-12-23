@@ -356,7 +356,8 @@ class ReceiveController {
           .redux(receiveHistoryProvider)
           .dispatchAsync(
             AddHistoryEntryAction(
-              entryId: fileId,
+              // The file id is only unique within its session.
+              entryId: const Uuid().v4(),
               fileName: receivingFile.desiredName!,
               fileType: fileType,
               path: filePath,
