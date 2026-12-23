@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -180,6 +181,51 @@ void main() {
 
     expect(reservedPaths, isEmpty);
     expect(parent.readAsStringSync(), 'keep');
+  });
+
+  test('a new session does not take the fallback path of a file still being saved', () async {
+    final destination = Directory(p.join(tempDir.path, 'destination'))..createSync();
+    final cached = File(p.join(tempDir.path, 'cached.jpg'))..writeAsStringSync('first');
+    final firstSession = SavePathReservations();
+    final fallbackSelected = Completer<void>();
+    final continueMove = Completer<void>();
+
+    // The two steps of the gallery fallback, paused between them.
+    final firstSave = firstSession.track(() async {
+      final (path, _, _) = await digestFilePathAndPrepareDirectory(
+        parentDirectory: destination.path,
+        fileName: 'photo.jpg',
+        createdDirectories: {},
+        reservedPaths: firstSession.paths,
+      );
+      fallbackSelected.complete();
+      await continueMove.future;
+      await cached.rename(path);
+    });
+    await fallbackSelected.future;
+
+    final secondSession = firstSession.forNextSession();
+    final target = await prepareFileSaveTarget(
+      destinationDirectory: destination.path,
+      cacheDirectory: tempDir.path,
+      fileName: 'photo.jpg',
+      saveToGallery: false,
+      createdDirectories: {},
+      reservedPaths: secondSession.paths,
+    );
+    await File(target.path!).writeAsString('second');
+    continueMove.complete();
+    await firstSave;
+
+    expect(File(p.join(destination.path, 'photo.jpg')).readAsStringSync(), 'first');
+    expect(File(p.join(destination.path, 'photo (2).jpg')).readAsStringSync(), 'second');
+  });
+
+  test('a new session can reuse names once all files are saved, even after a failure', () async {
+    final session = SavePathReservations()..paths.add('photo.jpg');
+    await expectLater(session.track(() async => throw const FileSystemException('disk full')), throwsA(isA<FileSystemException>()));
+
+    expect(session.forNextSession().paths, isEmpty);
   });
 }
 

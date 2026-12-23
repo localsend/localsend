@@ -357,7 +357,8 @@ class _ReceiveSession {
 
   /// Paths selected by files of the session, including those not yet created.
   /// Kept across retries so other file IDs cannot reuse their destinations.
-  final Set<String> reservedPaths = {};
+  /// Shared with the previous session while that one is still saving files.
+  final SavePathReservations reservations;
 
   /// One queue per file ID, so that uploads of the same file do not overlap.
   ///
@@ -371,7 +372,7 @@ class _ReceiveSession {
   /// of being saved next to it under a numbered name.
   final Map<String, FileSaveTarget> targets = {};
 
-  _ReceiveSession(this.config);
+  _ReceiveSession(this.config, this.reservations);
 }
 
 /// Holds the active receive session, set when a prepare-upload request is accepted.
@@ -379,6 +380,9 @@ final _receiveSessionProvider = Provider((ref) => _ReceiveSessionHolder());
 
 class _ReceiveSessionHolder {
   _ReceiveSession? session;
+
+  /// Outlives [session], which is cleared before all files are saved.
+  SavePathReservations reservations = SavePathReservations();
 }
 
 Future<void> setupHttpServerIsolate(
@@ -487,24 +491,26 @@ Future<void> setupHttpServerIsolate(
                     fileId,
                     () => FutureQueue(onError: (e, st) => _logger.severe('Unexpected error while receiving file $fileId', e, st)),
                   );
-                  queue.add(() async {
-                    emit(
-                      HttpServerFileUploadEvent(
+                  queue.add(
+                    () => session.reservations.track(() async {
+                      emit(
+                        HttpServerFileUploadEvent(
+                          sessionId: sessionId,
+                          fileId: fileId,
+                          file: file,
+                        ),
+                      );
+
+                      await _handleFileUpload(
+                        ref: ref,
+                        session: session,
                         sessionId: sessionId,
                         fileId: fileId,
                         file: file,
-                      ),
-                    );
-
-                    await _handleFileUpload(
-                      ref: ref,
-                      session: session,
-                      sessionId: sessionId,
-                      fileId: fileId,
-                      file: file,
-                      emit: emit,
-                    );
-                  });
+                        emit: emit,
+                      );
+                    }),
+                  );
                 case RsServerEvent_SessionEnd(:final sessionId, :final reason):
                   if (holder.session?.config.sessionId == sessionId) {
                     holder.session = null;
@@ -573,7 +579,13 @@ Future<void> setupHttpServerIsolate(
           final config = decisionTask.config;
           // An empty fileNameMap accepts nothing: the Rust server responds
           // with 204 and creates no session.
-          ref.read(_receiveSessionProvider).session = config == null || config.fileNameMap.isEmpty ? null : _ReceiveSession(config);
+          final holder = ref.read(_receiveSessionProvider);
+          if (config == null || config.fileNameMap.isEmpty) {
+            holder.session = null;
+          } else {
+            holder.reservations = holder.reservations.forNextSession();
+            holder.session = _ReceiveSession(config, holder.reservations);
+          }
           await ref.read(httpServerProvider).respondPrepareUpload(acceptedFileIds: config?.fileNameMap.keys.toList());
           return;
         case HttpServerCancelSessionTask cancelTask:
@@ -661,7 +673,7 @@ Future<void> _handleFileUpload({
             fileName: desiredName,
             saveToGallery: shouldSaveToGallery,
             createdDirectories: session.createdDirectories,
-            reservedPaths: session.reservedPaths,
+            reservedPaths: session.reservations.paths,
             androidSdkInt: config.androidSdkInt,
           );
     session.targets[fileId] = target;
@@ -718,7 +730,7 @@ Future<void> _handleFileUpload({
         fileName: desiredName,
         isImage: isImage,
         createdDirectories: session.createdDirectories,
-        reservedPaths: session.reservedPaths,
+        reservedPaths: session.reservations.paths,
       );
     } else {
       filePath = target.displayPath;

@@ -197,6 +197,29 @@ List<String> sanitizeRelativeName(String fileName) {
   return components;
 }
 
+/// Save paths claimed by receive sessions, including those not yet created.
+///
+/// A session can end while one of its files is still being saved, e.g. moved to
+/// the fallback folder. The next session must not pick the same path meanwhile.
+class SavePathReservations {
+  final Set<String> paths = {};
+  int _pending = 0;
+
+  /// Runs [save] and keeps [paths] reserved for later sessions until it completes.
+  Future<void> track(Future<void> Function() save) async {
+    _pending++;
+    try {
+      await save();
+    } finally {
+      _pending--;
+    }
+  }
+
+  /// The reservations for the next session: shared while files are still being
+  /// saved, otherwise empty so that the names of removed files can be reused.
+  SavePathReservations forNextSession() => _pending > 0 ? this : SavePathReservations();
+}
+
 /// If the name is already occupied or reserved, appends a number to the file name.
 ///
 /// [reservedPaths] is shared by callers allocating paths concurrently, including
