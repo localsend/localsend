@@ -66,7 +66,7 @@ Git based distribution:
 
 | Channel        | Repository          | Maintainer                                         |
 |----------------|---------------------|----------------------------------------------------|
-| [Winget][]     | [Winget Repo][]     | [@sitiom][], [@Tienisto], Github Actions           |
+| [Winget][]     | [Winget Repo][]     | [@sitiom][], [@Tienisto], GitHub Actions           |
 | [Scoop][]      | [Scoop Repo][]      | [@sitiom][], [@Tienisto], Github Actions           |
 | [Chocolatey][] | [Chocolatey Repo][] | [@brogers5][]                                      |
 | [Homebrew][]   | [Homebrew Repo][]   | [@Tienisto][], Homebrew autobump                    |
