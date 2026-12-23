@@ -389,7 +389,7 @@ async fn run_interactive(
             Some(event) = discovery_rx.recv() => AppEvent::Discovery(event),
             _ = tick.tick() => AppEvent::Tick,
         };
-        quit = app.dispatch(event).await;
+        quit = app.dispatch(event).await || app.exit_error.is_some();
     }
 
     // Shutdown: leave a possibly open overlay, restore the terminal, stop the
