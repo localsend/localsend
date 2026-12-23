@@ -9,6 +9,7 @@ use ratatui::widgets::{Block, Borders, HighlightSpacing, List, ListState, Paragr
 use ratatui_explorer::{File, FileExplorer};
 use std::io::Stdout;
 use std::path::PathBuf;
+use unicode_normalization::UnicodeNormalization;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// How far `PageUp` / `PageDown` jump, matching `ratatui_explorer`.
@@ -429,12 +430,38 @@ fn truncate(name: &str, width: usize) -> (String, usize) {
 }
 
 /// Case-insensitive subsequence match, so `myrep` finds `My Report.pdf`
-/// even though Space cannot be typed into the query.
+/// even though Space cannot be typed into the query. Both sides are
+/// decomposed, so the two Unicode spellings of `é` find each other.
 fn matches_query(query: &str, name: &str) -> bool {
     let name = name.to_lowercase();
-    let mut name = name.chars();
+    let mut name = name.nfd();
     query
         .to_lowercase()
-        .chars()
+        .nfd()
         .all(|needle| name.any(|c| c == needle))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches_query;
+
+    #[test]
+    fn matches_a_case_insensitive_subsequence() {
+        assert!(matches_query("", "My Report.pdf"));
+        assert!(matches_query("myrep", "My Report.pdf"));
+        assert!(!matches_query("repmy", "My Report.pdf"));
+    }
+
+    #[test]
+    fn matches_canonically_equivalent_names() {
+        let composed = "Caf\u{e9}.txt";
+        let decomposed = "Cafe\u{301}.txt";
+        for name in [composed, decomposed] {
+            assert!(matches_query("caf\u{e9}", name));
+            assert!(matches_query("CaFe\u{301}", name));
+            assert!(matches_query("cafe", name));
+            assert!(!matches_query("caf\u{e8}", name));
+        }
+        assert!(matches_query("A\u{30a}ng", "\u{c5}ngstr\u{f6}m.txt"));
+    }
 }
