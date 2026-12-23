@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show AnyhowException;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show ExternalLibrary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_isolates/rust/api/server.dart';
@@ -14,43 +15,15 @@ void main() {
         File('${Directory.current.path}/../../target/debug/$name'),
     ].where((file) => file.existsSync()).firstOrNull;
     if (library == null) {
-      markTestSkipped('Run cargo build -p rust_lib_localsend_app first');
+      const reason = 'Run cargo build -p rust_lib_localsend_app first';
+      if (Platform.environment['CI'] == 'true') {
+        fail(reason);
+      }
+      markTestSkipped(reason);
       return;
     }
     await RustLib.init(externalLibrary: ExternalLibrary.open(library.path));
-    final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    final port = socket.port;
-    await socket.close();
-    final server = await startServer(
-      port: port,
-      tls: null,
-      alias: 'Receiver',
-      version: '2.2',
-      deviceModel: 'Test',
-      deviceType: null,
-      fingerprint: 'RECEIVER-FINGERPRINT',
-      pin: null,
-      verifyChecksums: true,
-      web: const WebParams(
-        mode: WebMode.disabled(),
-        i18N: WebI18n(
-          waiting: '',
-          enterPin: '',
-          invalidPin: '',
-          tooManyAttempts: '',
-          rejected: '',
-          uploadRejected: '',
-          busy: '',
-          files: '',
-          fileName: '',
-          size: '',
-          dropHint: '',
-        ),
-        pages: WebPages(),
-      ),
-      showToken: null,
-    );
-
+    final (server, port) = await _startReceiver();
     addTearDown(server.stop);
     final client = HttpClient();
     addTearDown(() => client.close(force: true));
@@ -78,4 +51,50 @@ void main() {
       expect(event.files['note']!.preview, text);
     }
   });
+}
+
+Future<(RsHttpServer, int)> _startReceiver() async {
+  // The bridge does not expose the port selected by Rust when passed zero.
+  // Retry only address collisions between releasing the probe and binding.
+  for (var attempt = 1; ; attempt++) {
+    final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = socket.port;
+    await socket.close();
+    try {
+      final server = await startServer(
+        port: port,
+        tls: null,
+        alias: 'Receiver',
+        version: '2.2',
+        deviceModel: 'Test',
+        deviceType: null,
+        fingerprint: 'RECEIVER-FINGERPRINT',
+        pin: null,
+        verifyChecksums: true,
+        web: const WebParams(
+          mode: WebMode.disabled(),
+          i18N: WebI18n(
+            waiting: '',
+            enterPin: '',
+            invalidPin: '',
+            tooManyAttempts: '',
+            rejected: '',
+            uploadRejected: '',
+            busy: '',
+            files: '',
+            fileName: '',
+            size: '',
+            dropHint: '',
+          ),
+          pages: WebPages(),
+        ),
+        showToken: null,
+      );
+      return (server, port);
+    } on AnyhowException catch (error) {
+      if (attempt >= 3 || !RegExp(r'os error (48|98|10048)\b').hasMatch(error.message)) {
+        rethrow;
+      }
+    }
+  }
 }

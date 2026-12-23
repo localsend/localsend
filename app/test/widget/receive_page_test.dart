@@ -63,6 +63,22 @@ const _sender = Device(
 );
 
 void main() {
+  test('Open uses the trimmed link and Copy keeps the original note', () {
+    const text = '\uFEFFhttps://example.com/path\n';
+    final vm = ReceivePageVm(
+      status: SessionStatus.waiting,
+      sender: _sender,
+      showSenderInfo: true,
+      files: const [_file],
+      message: text,
+      onAccept: () {},
+      onDecline: () {},
+      onClose: () {},
+    );
+    expect(vm.link, Uri.parse('https://example.com/path'));
+    expect(vm.message, text);
+  });
+
   late int accepted;
   late int declined;
 

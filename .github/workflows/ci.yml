@@ -60,6 +60,13 @@ jobs:
       - name: Dependencies (localsend_isolates)
         working-directory: packages/localsend_isolates
         run: flutter pub get
+      - name: Setup Rust
+        run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: native-tests
+      - name: Build native library for isolate tests
+        run: cargo build --locked -p rust_lib_localsend_app
       - name: Test (localsend_isolates)
         working-directory: packages/localsend_isolates
         run: flutter test
