@@ -11,9 +11,10 @@ pub(super) enum TargetSelector {
 
 impl TargetSelector {
     pub(super) fn parse(value: &str) -> anyhow::Result<Self> {
-        let value = value.trim();
-        anyhow::ensure!(!value.is_empty(), "Destination cannot be empty");
-        Ok(match value.parse::<IpAddr>() {
+        let trimmed = value.trim();
+        anyhow::ensure!(!trimmed.is_empty(), "Destination cannot be empty");
+        // The alias is matched exactly, so its edge spaces are kept.
+        Ok(match trimmed.parse::<IpAddr>() {
             Ok(ip) => Self::Ip(ip),
             Err(_) => Self::Alias(value.to_string()),
         })
@@ -120,6 +121,10 @@ mod tests {
             TargetSelector::parse("192.168.27.26").unwrap(),
             TargetSelector::Ip(IpAddr::V4(Ipv4Addr::new(192, 168, 27, 26)))
         );
+        assert_eq!(
+            TargetSelector::parse(" 192.168.27.26 ").unwrap(),
+            TargetSelector::Ip(IpAddr::V4(Ipv4Addr::new(192, 168, 27, 26)))
+        );
     }
 
     #[test]
@@ -154,6 +159,26 @@ mod tests {
                 .resolve(&devices),
             Ok("windows".to_string())
         );
+    }
+
+    #[test]
+    fn resolves_an_alias_with_edge_spaces() {
+        let devices = vec![
+            device("Client Desk", "plain", "192.168.27.26"),
+            device("Client Desk ", "trailing", "192.168.27.27"),
+            device(" Client Desk", "leading", "192.168.27.28"),
+        ];
+
+        for (alias, fingerprint) in [
+            ("Client Desk", "plain"),
+            ("Client Desk ", "trailing"),
+            (" Client Desk", "leading"),
+        ] {
+            assert_eq!(
+                TargetSelector::parse(alias).unwrap().resolve(&devices),
+                Ok(fingerprint.to_string())
+            );
+        }
     }
 
     #[test]
