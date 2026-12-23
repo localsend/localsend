@@ -54,6 +54,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('confirming an unchanged note preserves a leading U+FEFF', (tester) async {
+    const text = '\uFEFFDraft A\n';
+    await pumpSelection(tester, text);
+    await tester.tap(find.byIcon(Icons.edit));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(find.byType(TextFormField)).controller!.text, text);
+    await tester.tap(find.byType(ElevatedButton));
+    await tester.pumpAndSettle();
+    final ref = tester.element(find.byType(SelectedFilesPage)).ref;
+    expect(ref.read(selectedSendingFilesProvider).single.bytes, utf8.encode(text));
+  });
+
   testWidgets('large clipboard text stays editable without laying out the full content', (tester) async {
     final text = 'a' * 105000;
     await pumpSelection(tester, text);

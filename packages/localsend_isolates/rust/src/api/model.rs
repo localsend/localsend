@@ -72,3 +72,14 @@ pub struct _PrepareUploadResponseDto {
     pub session_id: String,
     pub files: HashMap<String, String>,
 }
+
+/// FRB 2.12's SSE string decoder uses Dart's Utf8Decoder, which consumes
+/// one leading U+FEFF. Escape it only on the way into Dart, never on the wire.
+/// Remove this workaround when the bridge preserves leading U+FEFF itself.
+pub(crate) fn preserve_preview_for_dart(file: &mut FileDto) {
+    if let Some(text) = &mut file.preview
+        && text.starts_with('\u{feff}')
+    {
+        text.insert(0, '\u{feff}');
+    }
+}

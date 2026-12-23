@@ -374,10 +374,13 @@ impl RsHttpServer {
                 ip,
                 info,
                 sender_fingerprint,
-                files,
+                mut files,
                 decision_tx,
             } => {
                 *self.pending_decision.lock().await = Some((session_id.clone(), decision_tx));
+                files
+                    .values_mut()
+                    .for_each(super::model::preserve_preview_for_dart);
                 sink.add(RsServerEvent::PrepareUpload {
                     session_id,
                     ip: ip.to_string(),

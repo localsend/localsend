@@ -13,12 +13,19 @@ const maxMessagePreviewBytes = 16 * 1024;
 /// Number of bytes decoded for a single-line label of a text file.
 const _labelBytes = 256;
 
+/// Notes are encoded from user input, so a leading U+FEFF is content.
+/// Dart's UTF-8 decoder consumes exactly one leading byte order mark.
+String decodeMessageText(List<int> bytes, {bool allowMalformed = false}) {
+  final text = utf8.decode(bytes, allowMalformed: allowMalformed);
+  return bytes.length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? '\uFEFF$text' : text;
+}
+
 String? createMessagePreview(List<int>? bytes) {
   if (bytes == null || bytes.length > maxMessagePreviewBytes) {
     return null;
   }
   try {
-    return utf8.decode(bytes);
+    return decodeMessageText(bytes);
   } on FormatException {
     // Binary or malformed text should still be transferable as a file.
     return null;
