@@ -22,7 +22,7 @@ void main() {
       var closed = false;
       await tester.pumpWidget(
         MaterialApp(
-          theme: getTheme(ColorMode.localsend, Colors.teal, Brightness.light, null),
+          theme: getTheme(ColorMode.localsend, Colors.teal, Brightness.light, null, isTv: false),
           home: Builder(
             builder: (context) => Scaffold(
               body: Center(
