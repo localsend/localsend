@@ -32,7 +32,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
   final _ipController = TextEditingController();
   final _portController = TextEditingController();
   final _aliasController = TextEditingController();
-  bool _fetching = false;
+  bool _saving = false;
   String? _error;
   String? _portError;
 
@@ -74,7 +74,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
               decoration: InputDecoration(
                 hintText: t.dialogs.favoriteEditDialog.auto,
               ),
-              enabled: !_fetching,
+              enabled: !_saving,
             ),
             const SizedBox(height: 16),
             Text(t.dialogs.favoriteEditDialog.ip),
@@ -82,7 +82,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
             TextFormField(
               controller: _ipController,
               autofocus: widget.favorite == null && widget.prefilledDevice == null,
-              enabled: !_fetching,
+              enabled: !_saving,
             ),
             const SizedBox(height: 16),
             Text(t.dialogs.favoriteEditDialog.port),
@@ -90,7 +90,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
             TextFormField(
               controller: _portController,
               decoration: InputDecoration(errorText: _portError),
-              enabled: !_fetching,
+              enabled: !_saving,
               keyboardType: TextInputType.number,
             ),
             if (widget.favorite != null) ...[
@@ -99,19 +99,23 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                 style: TextButton.styleFrom(
                   foregroundColor: Theme.of(context).colorScheme.warning,
                 ),
-                onPressed: () async {
-                  final result = await showDialog<bool>(
-                    context: context,
-                    builder: (_) => FavoriteDeleteDialog(widget.favorite!),
-                  );
+                onPressed: _saving
+                    ? null
+                    : () async {
+                        final result = await showDialog<bool>(
+                          context: context,
+                          builder: (_) => FavoriteDeleteDialog(widget.favorite!),
+                        );
 
-                  if (context.mounted && result == true) {
-                    await context.ref.redux(favoritesProvider).dispatchAsync(RemoveFavoriteAction(deviceFingerprint: widget.favorite!.fingerprint));
-                    if (context.mounted) {
-                      context.pop();
-                    }
-                  }
-                },
+                        if (context.mounted && result == true) {
+                          await context.ref
+                              .redux(favoritesProvider)
+                              .dispatchAsync(RemoveFavoriteAction(deviceFingerprint: widget.favorite!.fingerprint));
+                          if (context.mounted) {
+                            context.pop();
+                          }
+                        }
+                      },
                 icon: const Icon(Icons.delete),
                 label: Text(t.general.delete),
               ),
@@ -149,7 +153,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
           child: Text(t.general.cancel),
         ),
         FilledButton(
-          onPressed: _fetching
+          onPressed: _saving
               ? null
               : () async {
                   if (_ipController.text.isEmpty) {
@@ -177,31 +181,25 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                   }
                   final route = ModalRoute.of(context);
 
-                  // Name-only edits can be saved offline unless we need to restore the advertised name.
-                  if (existingFavorite != null &&
-                      ip == existingFavorite.ip &&
-                      port == existingFavorite.port &&
-                      (name.isNotEmpty || !existingFavorite.customAlias)) {
-                    await ref
-                        .redux(favoritesProvider)
-                        .dispatchAsync(
-                          UpdateFavoriteAction(
-                            existingFavorite.copyWith(
-                              alias: nickname ?? existingFavorite.alias,
-                              customAlias: nickname != null,
+                  setState(() {
+                    _saving = true;
+                    _error = null;
+                  });
+                  try {
+                    // A blank name always requests the current name from the device.
+                    if (existingFavorite != null && ip == existingFavorite.ip && port == existingFavorite.port && name.isNotEmpty) {
+                      await ref
+                          .redux(favoritesProvider)
+                          .dispatchAsync(
+                            UpdateFavoriteAction(
+                              existingFavorite.copyWith(
+                                alias: nickname ?? existingFavorite.alias,
+                                customAlias: nickname != null,
+                              ),
                             ),
-                          ),
-                        );
-                    if (context.mounted && route?.isCurrent == true) {
-                      context.pop();
-                    }
-                  } else {
-                    final https = ref.read(settingsProvider).https;
-                    setState(() {
-                      _fetching = true;
-                    });
-
-                    try {
+                          );
+                    } else {
+                      final https = ref.read(settingsProvider).https;
                       final payload = ref.read(deviceFullInfoProvider).toRegisterDto();
                       // Verify an edited address against the saved fingerprint, just like a device picked from the list.
                       final knownFingerprint = existingFavorite?.fingerprint ?? widget.prefilledDevice?.fingerprint;
@@ -242,19 +240,17 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                           ),
                         );
                       }
-
-                      if (context.mounted && route?.isCurrent == true) {
-                        context.pop();
-                      }
-                    } catch (e) {
-                      if (!mounted || route?.isActive != true) {
-                        // The dialog was closed while the request was running.
-                        return;
-                      }
-                      setState(() {
-                        _fetching = false;
-                        _error = e.toString();
-                      });
+                    }
+                    if (context.mounted && route?.isCurrent == true) {
+                      context.pop();
+                    }
+                  } catch (e) {
+                    if (mounted && route?.isActive == true) {
+                      setState(() => _error = e.toString());
+                    }
+                  } finally {
+                    if (mounted && route?.isActive == true) {
+                      setState(() => _saving = false);
                     }
                   }
                 },

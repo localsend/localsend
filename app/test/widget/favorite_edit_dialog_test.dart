@@ -183,6 +183,41 @@ void main() {
     expect(find.text('Edit favorite'), findsOneWidget);
   });
 
+  testWidgets('an offline save error leaves the nickname available for retry', (tester) async {
+    when(persistence.setFavorites(any)).thenAnswer((_) async => throw StateError('Save failed'));
+    await pumpEditor(tester);
+    await openEditor(tester);
+    await tester.enterText(find.byType(TextFormField).first, 'Desk');
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pumpAndSettle();
+
+    expect(find.text(t.general.error), findsOneWidget);
+    expect(find.text('Desk'), findsOneWidget);
+    when(persistence.setFavorites(any)).thenAnswer((_) async {});
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pumpAndSettle();
+    expect(find.byType(FavoriteEditDialog), findsNothing);
+  });
+
+  testWidgets('clearing an automatic name fetches the current name and disables Delete until the reply', (tester) async {
+    final reply = Completer<void>();
+    final http = _Http(_AnsweringClient(certFingerprint: _favorite.fingerprint, claimedFingerprint: _favorite.fingerprint, delay: reply.future));
+    await pumpEditor(tester, http: http);
+    await openEditor(tester);
+    await tester.enterText(find.byType(TextFormField).first, '');
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pump();
+
+    expect(http.pins, [_favorite.fingerprint]);
+    expect(tester.widget<TextButton>(find.ancestor(of: find.byIcon(Icons.delete), matching: find.bySubtype<TextButton>())).enabled, isFalse);
+    verifyNever(persistence.setFavorites(any));
+
+    reply.complete();
+    await tester.pumpAndSettle();
+    verify(persistence.setFavorites([_favorite.copyWith(alias: 'Answering device')])).called(1);
+    expect(find.byType(FavoriteEditDialog), findsNothing);
+  });
+
   testWidgets('clearing a nickname restores the name advertised by the saved device', (tester) async {
     final http = _Http(_AnsweringClient(certFingerprint: _favorite.fingerprint, claimedFingerprint: _favorite.fingerprint));
     await pumpEditor(
