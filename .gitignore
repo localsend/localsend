@@ -1,4 +1,6 @@
 .idea
+.vscode
+.zed
 
 # Pub workspace resolution output
 /.dart_tool/
