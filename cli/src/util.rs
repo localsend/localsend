@@ -97,18 +97,23 @@ pub fn progress_bar(fraction: f64, width: usize) -> String {
 /// neither escape the target directory nor carry illegal characters.
 pub fn create_unique(dir: &Path, file_name: &str) -> std::io::Result<PathBuf> {
     let name = filename::sanitize_path(file_name, filename::Rules::current());
-    let (stem, extension) = match name.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
-        _ => (name.as_str(), String::new()),
-    };
-
     let mut path = dir.join(&name);
     let mut i = 0;
     loop {
         match std::fs::File::create_new(&path) {
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
                 i += 1;
-                path = dir.join(format!("{stem} ({i}){extension}"));
+                // Match the sanitizer's byte limit, including the entire counter.
+                const MAX_NAME_BYTES: usize = 255;
+                let suffix = format!(" ({i})");
+                let budget = MAX_NAME_BYTES - suffix.len();
+                // If the extension alone won't fit, shorten the name as a whole.
+                let (stem, extension) = match name.rfind('.') {
+                    Some(dot) if dot > 0 && name.len() - dot <= budget => name.split_at(dot),
+                    _ => (name.as_str(), ""),
+                };
+                let stem = &stem[..stem.floor_char_boundary(budget - extension.len())];
+                path = dir.join(format!("{stem}{suffix}{extension}"));
             }
             result => return result.map(|_| path),
         }
@@ -189,6 +194,27 @@ mod tests {
         assert_eq!(create_unique(&dir, "a.txt").unwrap(), dir.join("a (2).txt"));
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"content");
 
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn collisions_leave_room_for_the_counter_and_extension() {
+        let dir = temp_dir();
+        for (stem, shortened) in [
+            ("a".repeat(247), "a".repeat(247)),
+            ("b".repeat(248), "b".repeat(247)),
+            ("é".repeat(124), "é".repeat(123)),
+        ] {
+            let name = format!("{stem}.txt");
+            let first = create_unique(&dir, &name).unwrap();
+            assert_eq!(first, dir.join(&name));
+            std::fs::write(&first, "original").unwrap();
+
+            let second = create_unique(&dir, &name).unwrap();
+            assert_eq!(second, dir.join(format!("{shortened} (1).txt")));
+            assert!(second.is_file());
+            assert_eq!(std::fs::read(first).unwrap(), b"original");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 
