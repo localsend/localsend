@@ -34,6 +34,7 @@ import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 
 final _logger = Logger('FilePickerHelper');
 final _uriContent = UriContent();
+final _imagePicker = ImagePicker();
 
 enum FilePickerOption {
   file(Icons.description),
@@ -291,9 +292,16 @@ Future<void> _pickMedia(BuildContext context, Ref ref) async {
 }
 
 Future<void> _pickCamera(BuildContext context, Ref ref) async {
-  final XFile? photo = await ImagePicker().pickImage(source: ImageSource.camera);
-  if (photo != null) {
-    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: [photo], converter: CrossFileConverters.convertXFile));
+  try {
+    final XFile? photo = await _imagePicker.pickImage(source: ImageSource.camera);
+    if (photo != null) {
+      await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: [photo], converter: CrossFileConverters.convertXFile));
+    }
+  } catch (e) {
+    _logger.warning('Failed to pick photo', e);
+    if (context.mounted) {
+      await showDialog(context: context, builder: (_) => const NoPermissionDialog());
+    }
   }
 }
 
