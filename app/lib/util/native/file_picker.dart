@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
@@ -40,8 +41,8 @@ enum FilePickerOption {
   media(Icons.image),
   text(Icons.subject),
   app(Icons.apps),
-  clipboard(Icons.paste)
-  ;
+  clipboard(Icons.paste),
+  camera(Icons.camera_alt);
 
   const FilePickerOption(this.icon);
 
@@ -61,6 +62,8 @@ enum FilePickerOption {
         return t.sendTab.picker.app;
       case FilePickerOption.clipboard:
         return t.sendTab.picker.clipboard;
+      case FilePickerOption.camera:
+        return t.sendTab.picker.camera;
     }
   }
 
@@ -86,6 +89,7 @@ enum FilePickerOption {
         FilePickerOption.text,
         FilePickerOption.folder,
         FilePickerOption.app,
+        FilePickerOption.camera,
       ];
     } else {
       // Desktop
@@ -129,6 +133,10 @@ class PickFileAction extends AsyncGlobalAction {
       case FilePickerOption.clipboard:
         // ignore: use_build_context_synchronously
         await _pickClipboard(context, ref);
+        break;
+      case FilePickerOption.camera:
+        // ignore: use_build_context_synchronously
+        await _pickCamera(context, ref);
         break;
       case FilePickerOption.app:
         // ignore: use_build_context_synchronously
@@ -279,6 +287,13 @@ Future<void> _pickMedia(BuildContext context, Ref ref) async {
             converter: CrossFileConverters.convertAssetEntity,
           ),
         );
+  }
+}
+
+Future<void> _pickCamera(BuildContext context, Ref ref) async {
+  final XFile? photo = await ImagePicker().pickImage(source: ImageSource.camera);
+  if (photo != null) {
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: [photo], converter: CrossFileConverters.convertXFile));
   }
 }
 
