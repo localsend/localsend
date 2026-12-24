@@ -285,8 +285,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
 
   KeyEventResult _onKeyEvent(ReceivePageVm vm, FocusNode node, KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
-    if (vm.message != null ||
-        vm.status == SessionStatus.canceledBySender ||
+    if (vm.status == SessionStatus.canceledBySender ||
         event is! KeyDownEvent ||
         keyboard.isControlPressed ||
         keyboard.isShiftPressed ||
@@ -296,12 +295,17 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
     }
     switch (event.logicalKey) {
       case LogicalKeyboardKey.escape:
-        vm.onDecline();
+        if (vm.message != null) {
+          // The message has already been received. Acknowledge it like the Close button.
+          vm.onAccept();
+        } else {
+          vm.onDecline();
+        }
         context.global.dispatch(NavigateAction.popUntil<WebSharePage>());
         return KeyEventResult.handled;
       // Only while no button is focused, so that Enter still activates the focused button.
       // Select is the OK key of a TV remote (D-pad center).
-      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter || LogicalKeyboardKey.select when node.hasPrimaryFocus:
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter || LogicalKeyboardKey.select when vm.message == null && node.hasPrimaryFocus:
         if (ref.read(selectedReceivingFilesProvider).isNotEmpty) {
           vm.onAccept();
         }
