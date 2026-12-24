@@ -27,6 +27,7 @@ final _logger = Logger('WebDownloadController');
 class SendController {
   final ServerUtils server;
   final List<String> _tempPaths = [];
+  final List<String> _oldTempPaths = [];
 
   SendController(this.server);
 
@@ -34,12 +35,7 @@ class SendController {
   /// Files that only exist in memory (e.g. text messages) are materialized
   /// to the cache directory so the Rust server can stream them.
   Future<WebDownloadState> buildWebDownloadState({required List<CrossFile> files}) async {
-    for (final tempPath in _tempPaths) {
-      final tempFile = File(tempPath);
-      if (await tempFile.exists()) {
-        await tempFile.delete();
-      }
-    }
+    _oldTempPaths.addAll(_tempPaths);
     _tempPaths.clear();
 
     final currentWebDownloadState = server.getStateOrNull()?.webDownloadState;
@@ -88,6 +84,17 @@ class SendController {
       ),
       autoAccept: currentWebDownloadState?.autoAccept ?? server.ref.read(settingsProvider).shareViaLinkAutoAccept,
     );
+  }
+
+  Future<void> deleteOldTempFiles() async {
+    for (final tempPath in _oldTempPaths) {
+      try {
+        await File(tempPath).delete();
+      } on FileSystemException catch (e) {
+        _logger.warning('Failed to delete web download file: $e');
+      }
+    }
+    _oldTempPaths.clear();
   }
 
   /// A web client requests to download the shared files.

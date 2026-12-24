@@ -294,6 +294,7 @@ class ServerService extends Notifier<ServerState?> {
       https: https,
       web: WebShareDownload(state: webDownloadState, pin: pin),
     );
+    await _sendController.deleteOldTempFiles();
   }
 
   /// Updates the pin of the active web share mode (download or upload page).
