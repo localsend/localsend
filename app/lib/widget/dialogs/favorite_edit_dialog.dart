@@ -106,7 +106,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                   );
 
                   if (context.mounted && result == true) {
-                    await context.ref.redux(favoritesProvider).dispatchAsync(RemoveFavoriteAction(deviceFingerprint: widget.favorite!.fingerprint));
+                    await context.ref.redux(favoritesProvider).dispatchAsync(RemoveFavoriteAction(id: widget.favorite!.id));
                     if (context.mounted) {
                       context.pop();
                     }

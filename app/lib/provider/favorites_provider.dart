@@ -60,15 +60,16 @@ class UpdateFavoriteAction extends AsyncReduxAction<FavoritesService, List<Favor
 
 /// Removes a favorite device.
 class RemoveFavoriteAction extends AsyncReduxAction<FavoritesService, List<FavoriteDevice>> {
-  final String deviceFingerprint;
+  /// The [FavoriteDevice.id] of the entry, as several entries can share a fingerprint.
+  final String id;
 
   RemoveFavoriteAction({
-    required this.deviceFingerprint,
+    required this.id,
   });
 
   @override
   Future<List<FavoriteDevice>> reduce() async {
-    final index = state.indexWhere((e) => e.fingerprint == deviceFingerprint);
+    final index = state.indexWhere((e) => e.id == id);
     if (index == -1) {
       // Unknown device
       return state;

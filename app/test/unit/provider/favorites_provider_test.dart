@@ -76,13 +76,27 @@ void main() {
     // Sanity check
     expect(service.state, [initialDevice]);
 
-    await service.dispatchAsync(RemoveFavoriteAction(deviceFingerprint: '111'));
+    await service.dispatchAsync(RemoveFavoriteAction(id: '1'));
 
     expect(service.state, []);
     verify(persistenceService.setFavorites([]));
   });
 
-  test('Should not delete favorite device if unknown fingerprint', () async {
+  test('Should delete only the favorite with the given id when fingerprints are shared', () async {
+    final first = _createDevice('1', fingerprint: '111');
+    final second = _createDevice('2', fingerprint: '111');
+    final service = ReduxNotifier.test(
+      redux: FavoritesService(persistenceService),
+      initialState: [first, second],
+    );
+
+    await service.dispatchAsync(RemoveFavoriteAction(id: '2'));
+
+    expect(service.state, [first]);
+    verify(persistenceService.setFavorites([first]));
+  });
+
+  test('Should not delete favorite device if unknown id', () async {
     final initialDevice = _createDevice('1', fingerprint: '111');
     final service = ReduxNotifier.test(
       redux: FavoritesService(persistenceService),
@@ -92,7 +106,7 @@ void main() {
     // Sanity check
     expect(service.state, [initialDevice]);
 
-    await service.dispatchAsync(RemoveFavoriteAction(deviceFingerprint: '222'));
+    await service.dispatchAsync(RemoveFavoriteAction(id: '2'));
 
     expect(service.state, [initialDevice]);
     verifyNever(persistenceService.setFavorites(any));

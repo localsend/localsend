@@ -53,7 +53,7 @@ class _DeviceDetailsPageState extends State<DeviceDetailsPage> with Refena {
         builder: (_) => FavoriteDeleteDialog(favoriteEntry),
       );
       if (result == true) {
-        await ref.redux(favoritesProvider).dispatchAsync(RemoveFavoriteAction(deviceFingerprint: widget.device.fingerprint));
+        await ref.redux(favoritesProvider).dispatchAsync(RemoveFavoriteAction(id: favoriteEntry.id));
       }
     } else {
       await showDialog(
