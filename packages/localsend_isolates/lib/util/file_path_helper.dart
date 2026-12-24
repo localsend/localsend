@@ -19,6 +19,11 @@ extension FilePathStringExt on String {
 
   /// Replaces the part after the last slash and keeps the parent folders.
   String withLeafName(String name) {
+    // An unsafe parent is dropped, so that renaming can still rescue the file.
+    final separator = RegExp(r'[/\\]');
+    if (startsWith(separator) || split(separator).contains('..')) {
+      return name;
+    }
     return '${substring(0, lastIndexOf(RegExp(r'[/\\]')) + 1)}$name';
   }
 
