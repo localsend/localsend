@@ -87,14 +87,23 @@ class SendController {
   }
 
   Future<void> deleteOldTempFiles() async {
-    for (final tempPath in _oldTempPaths) {
+    for (final tempPath in List.of(_oldTempPaths)) {
       try {
-        await File(tempPath).delete();
+        final tempFile = File(tempPath);
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+        _oldTempPaths.remove(tempPath);
       } on FileSystemException catch (e) {
         _logger.warning('Failed to delete web download file: $e');
       }
     }
-    _oldTempPaths.clear();
+  }
+
+  Future<void> deleteAllTempFiles() async {
+    _oldTempPaths.addAll(_tempPaths);
+    _tempPaths.clear();
+    await deleteOldTempFiles();
   }
 
   /// A web client requests to download the shared files.

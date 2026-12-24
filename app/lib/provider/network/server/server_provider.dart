@@ -237,6 +237,7 @@ class ServerService extends Notifier<ServerState?> {
 
   Future<ServerState?> restartServerFromSettings() async {
     await stopServer();
+    await _sendController.deleteAllTempFiles();
     return await startServerFromSettings();
   }
 
