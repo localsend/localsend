@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
+import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/pages/web_share_page.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
@@ -146,6 +147,9 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
     if (result && mounted) {
       if (ref.read(serverProvider)?.webUpload == true) {
         context.global.dispatch(NavigateAction.popUntil<WebSharePage>());
+      } else if (receiveSession != null) {
+        // Popping a SendPage underneath this receive would cancel the pending offer.
+        context.global.dispatch(NavigateAction.popUntil<SendPage>());
       } else {
         context.global.dispatch(NavigateAction.popUntilRoot());
       }
@@ -210,7 +214,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
       // The session no longer exists, e.g. a multi-send session that finished successfully
       // in background gets removed while this page is still open.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) {
+        if (!mounted || ModalRoute.isCurrentOf(context) != true) {
           return;
         }
         if (ref.read(serverProvider)?.webUpload == true) {
