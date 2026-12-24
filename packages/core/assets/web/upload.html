@@ -178,10 +178,12 @@
       statusText.innerText = text;
     }
 
-    function showProgress(finished, total) {
+    function showProgress(finished, total, skippedCount) {
       var progressText = document.getElementById('progress-text');
       progressText.style.display = 'block';
-      progressText.innerText = finished + '/' + total + ' file(s)';
+      progressText.innerText = skippedCount
+          ? finished + '/' + total + ' file(s) (' + skippedCount + ' skipped)'
+          : finished + '/' + total + ' file(s)';
     }
 
     function hideProgress() {
@@ -195,10 +197,10 @@
       setButtonVisible(true);
     }
 
-    // Ends the upload flow after all files have been sent.
-    function finishWithSuccess() {
+    // Ends the upload flow after all accepted files have been sent.
+    function finishWithSuccess(skippedFiles) {
       uploading = false;
-      showStatus('');
+      showStatus(skippedFiles && skippedFiles.length > 0 ? 'Skipped: ' + skippedFiles.join(', ') : '', false);
       setButtonVisible(true);
     }
 
@@ -289,14 +291,24 @@
 
     function uploadFiles(sessionId, tokens, selectedFiles) {
       var fileIds = getKeys(tokens);
-      var total = fileIds.length;
+      var acceptedTotal = fileIds.length;
+      var offeredIds = getKeys(selectedFiles);
+      var offeredTotal = offeredIds.length;
+      var skippedFiles = [];
+      for (var i = 0; i < offeredTotal; i++) {
+        var id = offeredIds[i];
+        if (!Object.prototype.hasOwnProperty.call(tokens, id)) {
+          skippedFiles.push(selectedFiles[id].name);
+        }
+      }
+      var skippedCount = skippedFiles.length;
 
       showStatus('');
-      showProgress(0, total);
+      showProgress(0, offeredTotal, skippedCount);
 
       function uploadNext(index) {
-        if (index >= total) {
-          finishWithSuccess();
+        if (index >= acceptedTotal) {
+          finishWithSuccess(skippedFiles);
           return;
         }
 
@@ -312,7 +324,7 @@
             return;
           }
 
-          showProgress(index + 1, total);
+          showProgress(index + 1, offeredTotal, skippedCount);
           uploadNext(index + 1);
         });
       }
