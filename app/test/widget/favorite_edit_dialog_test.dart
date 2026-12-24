@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/gen/strings.g.dart';
@@ -35,7 +37,10 @@ class _TestSettingsService extends SettingsService {
 
 /// Answers every register request with [certFingerprint] as the presented certificate and [claimedFingerprint] in the body.
 class _AnsweringClient extends Mock implements RsHttpClient {
-  _AnsweringClient({required this.certFingerprint, required this.claimedFingerprint});
+  _AnsweringClient({required this.certFingerprint, required this.claimedFingerprint, this.delay, this.alias = 'Answering device'});
+
+  final Future<void>? delay;
+  final String alias;
 
   final String? certFingerprint;
   final String claimedFingerprint;
@@ -47,9 +52,10 @@ class _AnsweringClient extends Mock implements RsHttpClient {
     required int port,
     required rust.RegisterDto payload,
   }) async {
+    await delay;
     return ResultWithPublicKeyRegisterResponseDto(
       certFingerprint: certFingerprint,
-      body: rust.RegisterResponseDto(alias: 'Answering device', version: '2.1', token: claimedFingerprint, hasWebInterface: false),
+      body: rust.RegisterResponseDto(alias: alias, version: '2.1', token: claimedFingerprint, hasWebInterface: false),
     );
   }
 }
@@ -67,13 +73,13 @@ class _Http extends HttpClientCollection {
   }
 }
 
-Device _device(String fingerprint) {
+Device _device(String fingerprint, {String alias = 'Nearby device'}) {
   return Device(
     signalingId: null,
     ip: '192.168.1.2',
     version: '2.1',
     port: 53317,
-    alias: 'Nearby device',
+    alias: alias,
     https: false,
     fingerprint: fingerprint,
     deviceModel: null,
@@ -131,7 +137,8 @@ void main() {
   }
 
   testWidgets('rejects invalid ports and saves a corrected port', (tester) async {
-    await pumpEditor(tester);
+    final http = _Http(_AnsweringClient(certFingerprint: _favorite.fingerprint, claimedFingerprint: _favorite.fingerprint, alias: _favorite.alias));
+    await pumpEditor(tester, http: http);
     await openEditor(tester);
 
     final portField = find.byType(TextFormField).at(2);
@@ -156,6 +163,7 @@ void main() {
       await openEditor(tester);
       expect(error, findsNothing);
     }
+    expect(http.pins, [_favorite.fingerprint, _favorite.fingerprint]);
   });
 
   testWidgets('saving a favorite closes the editor', (tester) async {
@@ -208,6 +216,54 @@ void main() {
     expect(find.text(t.general.error), findsOneWidget);
   });
 
+  testWidgets('a blank automatic name cannot save an address belonging to another device', (tester) async {
+    final http = _Http(_AnsweringClient(certFingerprint: null, claimedFingerprint: 'OTHER'));
+    await pumpEditor(tester, http: http);
+    await openEditor(tester);
+    await tester.enterText(find.byType(TextFormField).first, '');
+    await tester.enterText(find.byType(TextFormField).at(1), '192.168.1.3');
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pumpAndSettle();
+
+    expect(http.pins, [_favorite.fingerprint]);
+    verifyNever(persistence.setFavorites(any));
+    expect(find.text(t.general.error), findsOneWidget);
+  });
+
+  testWidgets('changing the address keeps a custom nickname', (tester) async {
+    final http = _Http(_AnsweringClient(certFingerprint: _favorite.fingerprint, claimedFingerprint: _favorite.fingerprint));
+    final favorite = _favorite.copyWith(alias: 'Desk', customAlias: true);
+    await pumpEditor(tester, favorite: favorite, http: http);
+    await openEditor(tester);
+    await tester.enterText(find.byType(TextFormField).at(1), '192.168.1.3');
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pumpAndSettle();
+
+    expect(http.pins, [_favorite.fingerprint]);
+    verify(persistence.setFavorites([favorite.copyWith(ip: '192.168.1.3')])).called(1);
+  });
+
+  testWidgets('a late reply after Cancel cannot clear the nickname', (tester) async {
+    final reply = Completer<void>();
+    final http = _Http(_AnsweringClient(certFingerprint: _favorite.fingerprint, claimedFingerprint: _favorite.fingerprint, delay: reply.future));
+    await pumpEditor(
+      tester,
+      favorite: _favorite.copyWith(alias: 'Desk', customAlias: true),
+      http: http,
+    );
+    await openEditor(tester);
+    await tester.enterText(find.byType(TextFormField).first, '');
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pump();
+    expect(http.pins, [_favorite.fingerprint]);
+    await tester.tap(find.text(t.general.cancel));
+    reply.complete();
+    await tester.pumpAndSettle();
+
+    verifyNever(persistence.setFavorites(any));
+    expect(find.byType(FavoriteEditDialog), findsNothing);
+  });
+
   group('adding a favorite', () {
     Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice, String? name}) async {
       when(persistence.getFavorites()).thenReturn([]);
@@ -256,6 +312,14 @@ void main() {
 
       expect(http.pins, isEmpty);
       verify(persistence.setFavorites(argThat(predicate<List<FavoriteDevice>>((devices) => devices.single.fingerprint == 'CERT')))).called(1);
+    });
+
+    testWidgets('a prefilled name with trailing spaces remains automatic', (tester) async {
+      final http = _Http(_AnsweringClient(certFingerprint: 'KNOWN', claimedFingerprint: 'KNOWN', alias: 'Desk '));
+      await addFavorite(tester, http, prefilledDevice: _device('KNOWN', alias: 'Desk '));
+      final saved = (verify(persistence.setFavorites(captureAny)).captured.single as List<FavoriteDevice>).single;
+      expect(saved.customAlias, isFalse);
+      expect(saved.alias, 'Desk ');
     });
 
     testWidgets('a picked device is contacted with a client pinned to its fingerprint', (tester) async {

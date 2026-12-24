@@ -166,24 +166,36 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                   final existingFavorite = widget.favorite;
                   final name = _aliasController.text.trim();
                   final ip = _ipController.text;
-                  if (existingFavorite != null && (name.isNotEmpty || !existingFavorite.customAlias)) {
+                  final initialName = existingFavorite?.alias ?? widget.prefilledDevice?.alias;
+                  String? nickname;
+                  if (name.isNotEmpty) {
+                    if (name != initialName?.trim()) {
+                      nickname = name;
+                    } else if (existingFavorite?.customAlias == true) {
+                      nickname = existingFavorite?.alias;
+                    }
+                  }
+                  final route = ModalRoute.of(context);
+
+                  // Name-only edits can be saved offline unless we need to restore the advertised name.
+                  if (existingFavorite != null &&
+                      ip == existingFavorite.ip &&
+                      port == existingFavorite.port &&
+                      (name.isNotEmpty || !existingFavorite.customAlias)) {
                     await ref
                         .redux(favoritesProvider)
                         .dispatchAsync(
                           UpdateFavoriteAction(
                             existingFavorite.copyWith(
-                              ip: ip,
-                              port: port,
-                              alias: name.isEmpty ? existingFavorite.alias : name,
-                              customAlias: name.isNotEmpty && (existingFavorite.customAlias || name != existingFavorite.alias),
+                              alias: nickname ?? existingFavorite.alias,
+                              customAlias: nickname != null,
                             ),
                           ),
                         );
-                    if (context.mounted) {
+                    if (context.mounted && route?.isCurrent == true) {
                       context.pop();
                     }
                   } else {
-                    // Adding a favorite or clearing a nickname requires the advertised name.
                     final https = ref.read(settingsProvider).https;
                     setState(() {
                       _fetching = true;
@@ -191,9 +203,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
 
                     try {
                       final payload = ref.read(deviceFullInfoProvider).toRegisterDto();
-                      // A device picked from the list is already known by its fingerprint,
-                      // so nobody else answering on its address may be saved in its place.
-                      // An address typed in by hand is trusted on first use.
+                      // Verify an edited address against the saved fingerprint, just like a device picked from the list.
                       final knownFingerprint = existingFavorite?.fingerprint ?? widget.prefilledDevice?.fingerprint;
                       final http = ref.read(httpProvider);
                       final response = await (knownFingerprint != null ? http.pinnedTo(knownFingerprint) : http.discovery).register(
@@ -203,36 +213,41 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                         payload: payload,
                       );
 
+                      // A dismissed dialog can still be mounted during its exit animation.
+                      if (!mounted || route?.isActive != true) {
+                        return;
+                      }
+
                       // Without encryption there is no certificate to pin, so the claimed fingerprint is all there is to compare.
                       if (knownFingerprint != null && response.fingerprint != knownFingerprint) {
                         throw StateError('The device at $ip:$port is not the selected device.');
                       }
 
+                      final alias = nickname ?? response.body.alias;
                       final favorites = ref.redux(favoritesProvider);
                       if (existingFavorite != null) {
                         await favorites.dispatchAsync(
-                          UpdateFavoriteAction(existingFavorite.copyWith(ip: ip, port: port, alias: response.body.alias, customAlias: false)),
+                          UpdateFavoriteAction(existingFavorite.copyWith(ip: ip, port: port, alias: alias, customAlias: nickname != null)),
                         );
                       } else {
-                        final customAlias = name.isNotEmpty && name != widget.prefilledDevice?.alias;
                         await favorites.dispatchAsync(
                           AddFavoriteAction(
                             FavoriteDevice.fromValues(
                               fingerprint: response.fingerprint,
                               ip: ip,
                               port: port,
-                              alias: customAlias ? name : response.body.alias,
-                              customAlias: customAlias,
+                              alias: alias,
+                              customAlias: nickname != null,
                             ),
                           ),
                         );
                       }
 
-                      if (context.mounted) {
+                      if (context.mounted && route?.isCurrent == true) {
                         context.pop();
                       }
                     } catch (e) {
-                      if (!mounted) {
+                      if (!mounted || route?.isActive != true) {
                         // The dialog was closed while the request was running.
                         return;
                       }
