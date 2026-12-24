@@ -26,6 +26,7 @@ final _logger = Logger('WebDownloadController');
 /// which emits the events handled here.
 class SendController {
   final ServerUtils server;
+  final List<String> _tempPaths = [];
 
   SendController(this.server);
 
@@ -33,6 +34,14 @@ class SendController {
   /// Files that only exist in memory (e.g. text messages) are materialized
   /// to the cache directory so the Rust server can stream them.
   Future<WebDownloadState> buildWebDownloadState({required List<CrossFile> files}) async {
+    for (final tempPath in _tempPaths) {
+      final tempFile = File(tempPath);
+      if (await tempFile.exists()) {
+        await tempFile.delete();
+      }
+    }
+    _tempPaths.clear();
+
     final currentWebDownloadState = server.getStateOrNull()?.webDownloadState;
 
     return WebDownloadState(
@@ -48,6 +57,7 @@ class SendController {
               // bytes (text messages, clipboard content) are written to a temp file.
               final tempPath = p.join(await getCacheDirectory(), 'web-download-$id');
               await File(tempPath).writeAsBytes(file.bytes!);
+              _tempPaths.add(tempPath);
               path = tempPath;
             }
 
