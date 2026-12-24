@@ -171,8 +171,8 @@ class ReceiveOptionsPage extends StatelessWidget {
                               final result = await showDialog<String>(
                                 context: context,
                                 builder: (_) => FileNameInputDialog(
-                                  originalName: file.fileName.fileName,
-                                  initialName: selectState[file.id]!.fileName,
+                                  originalName: file.fileName.split('/').last,
+                                  initialName: selectState[file.id]!.split('/').last,
                                 ),
                               );
                               if (result != null) {

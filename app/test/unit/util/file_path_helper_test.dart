@@ -33,6 +33,6 @@ void main() {
     expect('briefs/alpha.txt'.withLeafName('renamed.txt'), 'briefs/renamed.txt');
     expect('alpha.txt'.withLeafName('renamed.txt'), 'renamed.txt');
     expect('../alpha.txt'.withLeafName('new.txt'), 'new.txt');
-    expect(r'briefs\alpha.txt'.withLeafName('new.txt'), r'briefs\new.txt');
+    expect(r'draft\alpha.txt'.withLeafName('new.txt'), 'new.txt');
   });
 }

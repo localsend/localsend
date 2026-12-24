@@ -24,7 +24,7 @@ extension FilePathStringExt on String {
     if (startsWith(separator) || split(separator).contains('..')) {
       return name;
     }
-    return '${substring(0, lastIndexOf(RegExp(r'[/\\]')) + 1)}$name';
+    return '${substring(0, lastIndexOf('/') + 1)}$name';
   }
 
   String withFileNameKeepExtension(String fileNameWithoutExt) {
