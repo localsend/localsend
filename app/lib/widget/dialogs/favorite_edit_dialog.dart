@@ -5,6 +5,7 @@ import 'package:localsend_app/model/persistence/favorite_device.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
+import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/widget/dialogs/error_dialog.dart';
 import 'package:localsend_app/widget/dialogs/favorite_delete_dialog.dart';
@@ -167,9 +168,10 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                     // Update existing favorite
                     final existingFavorite = widget.favorite!;
                     final trimmedNewAlias = _aliasController.text.trim();
-                    if (trimmedNewAlias.isEmpty) {
-                      return;
-                    }
+                    // An empty name follows the device again. If it is not around, its name is updated once it shows up.
+                    final newAlias = trimmedNewAlias.isEmpty
+                        ? ref.read(nearbyDevicesProvider).devices[existingFavorite.fingerprint]?.alias ?? existingFavorite.alias
+                        : trimmedNewAlias;
 
                     await ref
                         .redux(favoritesProvider)
@@ -178,8 +180,9 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                             existingFavorite.copyWith(
                               ip: _ipController.text,
                               port: port,
-                              alias: trimmedNewAlias,
-                              customAlias: existingFavorite.customAlias || trimmedNewAlias != existingFavorite.alias,
+                              alias: newAlias,
+                              customAlias:
+                                  trimmedNewAlias.isNotEmpty && (existingFavorite.customAlias || trimmedNewAlias != existingFavorite.alias.trim()),
                             ),
                           ),
                         );
@@ -224,6 +227,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                                 ip: _ipController.text,
                                 port: port,
                                 alias: name.isEmpty ? response.body.alias : name,
+                                customAlias: name.isNotEmpty && name != widget.prefilledDevice?.alias.trim(),
                               ),
                             ),
                           );

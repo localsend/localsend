@@ -4,10 +4,13 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
 import 'package:localsend_app/model/state/settings_state.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
+import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
+import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/widget/dialogs/favorite_edit_dialog.dart';
+import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/rust/api/http.dart';
 import 'package:localsend_isolates/rust/api/model.dart' as rust;
@@ -32,6 +35,8 @@ class _TestSettingsService extends SettingsService {
   @override
   SettingsState init() => testState;
 }
+
+class _SyncState extends Fake implements SyncState {}
 
 /// Answers every register request with [certFingerprint] as the presented certificate and [claimedFingerprint] in the body.
 class _AnsweringClient extends Mock implements RsHttpClient {
@@ -100,16 +105,19 @@ void main() {
     when(persistence.setFavorites(any)).thenAnswer((_) async {});
   });
 
-  Future<void> pumpEditor(WidgetTester tester) async {
+  Future<void> pumpEditor(WidgetTester tester, {FavoriteDevice favorite = _favorite}) async {
     await tester.pumpWidget(
       RefenaScope(
-        overrides: [persistenceProvider.overrideWithValue(persistence)],
+        overrides: [
+          persistenceProvider.overrideWithValue(persistence),
+          parentIsolateProvider.overrideWithNotifier((_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState()))),
+        ],
         child: MaterialApp(
           home: Builder(
             builder: (context) => TextButton(
               onPressed: () => showDialog<void>(
                 context: context,
-                builder: (_) => const FavoriteEditDialog(favorite: _favorite),
+                builder: (_) => FavoriteEditDialog(favorite: favorite),
               ),
               child: const Text('Edit favorite'),
             ),
@@ -165,8 +173,68 @@ void main() {
     expect(find.text('Edit favorite'), findsOneWidget);
   });
 
+  /// Lets the device of [_favorite] show up on the network under [alias].
+  Future<void> discoverFavorite(WidgetTester tester, String alias) async {
+    final ref = tester.element(find.text('Edit favorite')).ref;
+    await ref.redux(nearbyDevicesProvider).dispatchAsync(RegisterDeviceAction(_device(_favorite.fingerprint).copyWith(alias: alias)));
+  }
+
+  FavoriteDevice savedFavorite(WidgetTester tester) => tester.element(find.text('Edit favorite')).ref.read(favoritesProvider).single;
+
+  testWidgets('only a changed name becomes a custom name', (tester) async {
+    // Device names can have surrounding spaces.
+    final spaced = _favorite.copyWith(alias: 'Nearby device ');
+    when(persistence.getFavorites()).thenReturn([spaced]);
+    await pumpEditor(tester, favorite: spaced);
+
+    await openEditor(tester);
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pumpAndSettle();
+    expect(savedFavorite(tester).customAlias, false);
+
+    await openEditor(tester);
+    await tester.enterText(find.byType(TextFormField).first, 'Nickname');
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pumpAndSettle();
+    expect(savedFavorite(tester).alias, 'Nickname');
+    expect(savedFavorite(tester).customAlias, true);
+  });
+
+  group('clearing the name', () {
+    final renamed = _favorite.copyWith(alias: 'Nickname', customAlias: true);
+
+    setUp(() => when(persistence.getFavorites()).thenReturn([renamed]));
+
+    Future<void> clearName(WidgetTester tester) async {
+      await openEditor(tester);
+      await tester.enterText(find.byType(TextFormField).first, '');
+      await tester.tap(find.text(t.general.confirm));
+      await tester.pumpAndSettle();
+      expect(find.byType(FavoriteEditDialog), findsNothing);
+    }
+
+    testWidgets('uses the name of the nearby device', (tester) async {
+      await pumpEditor(tester, favorite: renamed);
+      await discoverFavorite(tester, 'Nearby device');
+      expect(savedFavorite(tester).alias, 'Nickname');
+
+      await clearName(tester);
+      expect(savedFavorite(tester), _favorite);
+    });
+
+    testWidgets('keeps the last name until the device shows up', (tester) async {
+      await pumpEditor(tester, favorite: renamed);
+
+      await clearName(tester);
+      expect(savedFavorite(tester).alias, 'Nickname');
+
+      await discoverFavorite(tester, 'Nearby device');
+      expect(savedFavorite(tester), _favorite);
+    });
+  });
+
   group('adding a favorite', () {
-    Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice}) async {
+    Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice, String? name}) async {
       when(persistence.getFavorites()).thenReturn([]);
       await tester.pumpWidget(
         RefenaScope(
@@ -190,6 +258,9 @@ void main() {
         ),
       );
       await openEditor(tester);
+      if (name != null) {
+        await tester.enterText(find.byType(TextFormField).first, name);
+      }
       await tester.enterText(find.byType(TextFormField).at(1), '192.168.1.2');
       await tester.tap(find.text(t.general.confirm));
       await tester.pumpAndSettle();
@@ -222,5 +293,21 @@ void main() {
       expect(find.byType(FavoriteEditDialog), findsOneWidget);
       expect(find.text(t.general.error), findsOneWidget);
     });
+
+    for (final (description, prefilledDevice, name, alias, customAlias) in [
+      ('a typed name is kept as a custom name', null, 'Nickname', 'Nickname', true),
+      ('an empty name follows the device', null, '', 'Answering device', false),
+      ('an untouched name of a picked device follows the device', _device('KNOWN').copyWith(alias: 'Picked device '), null, 'Picked device', false),
+    ]) {
+      testWidgets(description, (tester) async {
+        final http = _Http(_AnsweringClient(certFingerprint: 'KNOWN', claimedFingerprint: 'KNOWN'));
+
+        await addFavorite(tester, http, prefilledDevice: prefilledDevice, name: name);
+
+        final favorite = savedFavorite(tester);
+        expect(favorite.alias, alias);
+        expect(favorite.customAlias, customAlias);
+      });
+    }
   });
 }
