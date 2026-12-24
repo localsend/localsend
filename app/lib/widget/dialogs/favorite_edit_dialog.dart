@@ -163,23 +163,19 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                   }
                   setState(() => _portError = null);
 
-                  if (widget.favorite != null) {
-                    // Update existing favorite
-                    final existingFavorite = widget.favorite!;
-                    final trimmedNewAlias = _aliasController.text.trim();
-                    if (trimmedNewAlias.isEmpty) {
-                      return;
-                    }
-
+                  final existingFavorite = widget.favorite;
+                  final name = _aliasController.text.trim();
+                  final ip = _ipController.text;
+                  if (existingFavorite != null && (name.isNotEmpty || !existingFavorite.customAlias)) {
                     await ref
                         .redux(favoritesProvider)
                         .dispatchAsync(
                           UpdateFavoriteAction(
                             existingFavorite.copyWith(
-                              ip: _ipController.text,
+                              ip: ip,
                               port: port,
-                              alias: trimmedNewAlias,
-                              customAlias: existingFavorite.customAlias || trimmedNewAlias != existingFavorite.alias,
+                              alias: name.isEmpty ? existingFavorite.alias : name,
+                              customAlias: name.isNotEmpty && (existingFavorite.customAlias || name != existingFavorite.alias),
                             ),
                           ),
                         );
@@ -187,8 +183,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                       context.pop();
                     }
                   } else {
-                    // Add new favorite
-                    final ip = _ipController.text;
+                    // Adding a favorite or clearing a nickname requires the advertised name.
                     final https = ref.read(settingsProvider).https;
                     setState(() {
                       _fetching = true;
@@ -199,7 +194,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                       // A device picked from the list is already known by its fingerprint,
                       // so nobody else answering on its address may be saved in its place.
                       // An address typed in by hand is trusted on first use.
-                      final knownFingerprint = widget.prefilledDevice?.fingerprint;
+                      final knownFingerprint = existingFavorite?.fingerprint ?? widget.prefilledDevice?.fingerprint;
                       final http = ref.read(httpProvider);
                       final response = await (knownFingerprint != null ? http.pinnedTo(knownFingerprint) : http.discovery).register(
                         protocol: https ? ProtocolType.https : ProtocolType.http,
@@ -213,20 +208,25 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                         throw StateError('The device at $ip:$port is not the selected device.');
                       }
 
-                      final name = _aliasController.text.trim();
-
-                      await ref
-                          .redux(favoritesProvider)
-                          .dispatchAsync(
-                            AddFavoriteAction(
-                              FavoriteDevice.fromValues(
-                                fingerprint: response.fingerprint,
-                                ip: _ipController.text,
-                                port: port,
-                                alias: name.isEmpty ? response.body.alias : name,
-                              ),
+                      final favorites = ref.redux(favoritesProvider);
+                      if (existingFavorite != null) {
+                        await favorites.dispatchAsync(
+                          UpdateFavoriteAction(existingFavorite.copyWith(ip: ip, port: port, alias: response.body.alias, customAlias: false)),
+                        );
+                      } else {
+                        final customAlias = name.isNotEmpty && name != widget.prefilledDevice?.alias;
+                        await favorites.dispatchAsync(
+                          AddFavoriteAction(
+                            FavoriteDevice.fromValues(
+                              fingerprint: response.fingerprint,
+                              ip: ip,
+                              port: port,
+                              alias: customAlias ? name : response.body.alias,
+                              customAlias: customAlias,
                             ),
-                          );
+                          ),
+                        );
+                      }
 
                       if (context.mounted) {
                         context.pop();

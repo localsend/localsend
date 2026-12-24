@@ -100,16 +100,22 @@ void main() {
     when(persistence.setFavorites(any)).thenAnswer((_) async {});
   });
 
-  Future<void> pumpEditor(WidgetTester tester) async {
+  Future<void> pumpEditor(WidgetTester tester, {FavoriteDevice favorite = _favorite, _Http? http}) async {
+    when(persistence.getFavorites()).thenReturn([favorite]);
     await tester.pumpWidget(
       RefenaScope(
-        overrides: [persistenceProvider.overrideWithValue(persistence)],
+        overrides: [
+          persistenceProvider.overrideWithValue(persistence),
+          settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(persistence, _Settings())),
+          deviceFullInfoProvider.overrideWithBuilder((ref) => _device('TEST')),
+          if (http != null) httpProvider.overrideWithBuilder((ref) => http),
+        ],
         child: MaterialApp(
           home: Builder(
             builder: (context) => TextButton(
               onPressed: () => showDialog<void>(
                 context: context,
-                builder: (_) => const FavoriteEditDialog(favorite: _favorite),
+                builder: (_) => FavoriteEditDialog(favorite: favorite),
               ),
               child: const Text('Edit favorite'),
             ),
@@ -160,13 +166,50 @@ void main() {
     await tester.tap(find.text(t.general.confirm));
     await tester.pumpAndSettle();
 
-    verify(persistence.setFavorites(argThat(predicate<List<FavoriteDevice>>((devices) => devices.single.alias == 'Changed')))).called(1);
+    verify(
+      persistence.setFavorites(
+        argThat(predicate<List<FavoriteDevice>>((devices) => devices.single.alias == 'Changed' && devices.single.customAlias)),
+      ),
+    ).called(1);
     expect(find.byType(FavoriteEditDialog), findsNothing);
     expect(find.text('Edit favorite'), findsOneWidget);
   });
 
+  testWidgets('clearing a nickname restores the name advertised by the saved device', (tester) async {
+    final http = _Http(_AnsweringClient(certFingerprint: _favorite.fingerprint, claimedFingerprint: _favorite.fingerprint));
+    await pumpEditor(
+      tester,
+      favorite: _favorite.copyWith(alias: 'Desk', customAlias: true),
+      http: http,
+    );
+    await openEditor(tester);
+    await tester.enterText(find.byType(TextFormField).first, '');
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pumpAndSettle();
+
+    expect(http.pins, [_favorite.fingerprint]);
+    verify(persistence.setFavorites([_favorite.copyWith(alias: 'Answering device')])).called(1);
+    expect(find.byType(FavoriteEditDialog), findsNothing);
+  });
+
+  testWidgets('clearing a nickname does not accept a different device at the saved address', (tester) async {
+    final http = _Http(_AnsweringClient(certFingerprint: null, claimedFingerprint: 'OTHER'));
+    await pumpEditor(
+      tester,
+      favorite: _favorite.copyWith(alias: 'Desk', customAlias: true),
+      http: http,
+    );
+    await openEditor(tester);
+    await tester.enterText(find.byType(TextFormField).first, '');
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pumpAndSettle();
+
+    verifyNever(persistence.setFavorites(any));
+    expect(find.text(t.general.error), findsOneWidget);
+  });
+
   group('adding a favorite', () {
-    Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice}) async {
+    Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice, String? name}) async {
       when(persistence.getFavorites()).thenReturn([]);
       await tester.pumpWidget(
         RefenaScope(
@@ -190,10 +233,21 @@ void main() {
         ),
       );
       await openEditor(tester);
+      if (name != null) {
+        await tester.enterText(find.byType(TextFormField).first, name);
+      }
       await tester.enterText(find.byType(TextFormField).at(1), '192.168.1.2');
       await tester.tap(find.text(t.general.confirm));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('a typed nickname is saved as a custom alias', (tester) async {
+      final http = _Http(_AnsweringClient(certFingerprint: 'CERT', claimedFingerprint: 'CERT'));
+      await addFavorite(tester, http, name: 'Desk');
+      final saved = (verify(persistence.setFavorites(captureAny)).captured.single as List<FavoriteDevice>).single;
+      expect(saved.alias, 'Desk');
+      expect(saved.customAlias, isTrue);
+    });
 
     testWidgets('a typed address saves the fingerprint of the certificate, not the claimed one', (tester) async {
       final http = _Http(_AnsweringClient(certFingerprint: 'CERT', claimedFingerprint: 'CLAIMED'));
@@ -210,7 +264,11 @@ void main() {
       await addFavorite(tester, http, prefilledDevice: _device('KNOWN'));
 
       expect(http.pins, ['KNOWN']);
-      verify(persistence.setFavorites(argThat(predicate<List<FavoriteDevice>>((devices) => devices.single.fingerprint == 'KNOWN')))).called(1);
+      verify(
+        persistence.setFavorites(
+          argThat(predicate<List<FavoriteDevice>>((devices) => devices.single.fingerprint == 'KNOWN' && !devices.single.customAlias)),
+        ),
+      ).called(1);
     });
 
     testWidgets('a picked device is not saved when another device answers on its address', (tester) async {

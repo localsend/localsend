@@ -32,6 +32,7 @@ class FavoriteDevice with FavoriteDeviceMappable {
     required String ip,
     required int port,
     required String alias,
+    bool customAlias = false,
   }) {
     return FavoriteDevice(
       id: _uuid.v1(),
@@ -39,7 +40,7 @@ class FavoriteDevice with FavoriteDeviceMappable {
       ip: ip,
       port: port,
       alias: alias,
-      customAlias: false,
+      customAlias: customAlias,
     );
   }
 
