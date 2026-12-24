@@ -4,6 +4,6 @@ import 'package:path/path.dart' as p;
 String receivedFileName(String requested, String? path) {
   if (path == null || path.isEmpty || path.startsWith('content://')) return requested;
 
-  final name = p.basename(path);
-  return requested.substring(0, requested.lastIndexOf(RegExp(r'[/\\]')) + 1) + name;
+  final prefix = requested.substring(0, requested.length - p.basename(requested).length);
+  return prefix + p.basename(path);
 }
