@@ -56,12 +56,29 @@ pub(super) async fn run(
 
     let mut send: Option<SendState> = None;
     let mut unreachable = discovery::UnreachableNotices::new();
+    let ctrl_c = interrupted();
+    tokio::pin!(ctrl_c);
     let result = loop {
         let event = tokio::select! {
             Some(event) = events_rx.recv() => event,
             Some(event) = server_rx.recv() => AppEvent::Server(event),
             Some(event) = discovery_rx.recv() => AppEvent::Discovery(event),
             _ = tick.tick() => AppEvent::Tick,
+            // Only handled during a transfer: before that, Ctrl+C simply ends
+            // the process.
+            _ = &mut ctrl_c, if send.is_some() => {
+                ctrl_c.set(interrupted());
+                if let Some(send) = &send
+                    && cancel_send(send)
+                {
+                    ui.log(
+                        Category::Send,
+                        &format!("{}: Cancelling (Ctrl+C again to quit now)", send.alias),
+                    );
+                    continue;
+                }
+                break Err(anyhow::anyhow!("Cancelled"));
+            }
         };
         match event {
             AppEvent::Server(event) => {
@@ -117,6 +134,29 @@ pub(super) async fn run(
     ui.set_status(None);
     stop_network(&server, Some(server_stop_tx), &discovery, discovery_stop_tx).await;
     result
+}
+
+/// Completes when Ctrl+C is pressed. The terminal is not in raw mode here, so
+/// it arrives as a signal instead of a key.
+async fn interrupted() {
+    if tokio::signal::ctrl_c().await.is_err() {
+        // No handler could be installed: Ctrl+C keeps ending the process.
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Cancels the transfer. The send task then notifies the receiver, which would
+/// otherwise wait for the remaining files and block every other sender, and
+/// ends with [AppEvent::SendEnded].
+///
+/// Returns `false` if it was already cancelled: the user does not want to wait
+/// for the receiver any longer.
+fn cancel_send(send: &SendState) -> bool {
+    if send.cancel.token.is_cancelled() {
+        return false;
+    }
+    send.cancel.token.cancel();
+    true
 }
 
 /// Resolves the destination among the discovered devices and spawns the send
@@ -260,4 +300,34 @@ fn render_progress(ui: &mut Ui, send: &mut Option<SendState>) {
         speed,
         width,
     )));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cancel_send;
+    use crate::app::sending::SendState;
+    use crate::send_task::SendCancel;
+    use crate::util::SpeedMeter;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn the_first_interrupt_cancels_and_the_second_stops_waiting() {
+        let send = SendState {
+            session_id: None,
+            alias: "Phone".to_string(),
+            host: "127.0.0.1".to_string(),
+            total_bytes: 1,
+            sent: Arc::new(AtomicU64::new(0)),
+            cancel: SendCancel::new(),
+            speed: SpeedMeter::new(),
+        };
+
+        assert!(cancel_send(&send));
+        assert!(send.cancel.token.is_cancelled());
+        // The receiver still has to be notified of a local cancellation.
+        assert!(!send.cancel.by_peer.load(Ordering::Relaxed));
+
+        assert!(!cancel_send(&send));
+    }
 }
