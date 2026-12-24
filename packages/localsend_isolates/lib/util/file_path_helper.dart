@@ -19,7 +19,7 @@ extension FilePathStringExt on String {
 
   /// Replaces the part after the last slash and keeps the parent folders.
   String withLeafName(String name) {
-    return '${substring(0, lastIndexOf('/') + 1)}$name';
+    return '${substring(0, lastIndexOf(RegExp(r'[/\\]')) + 1)}$name';
   }
 
   String withFileNameKeepExtension(String fileNameWithoutExt) {
