@@ -10,6 +10,7 @@ import 'package:localsend_app/provider/network/server/controller/send_controller
 import 'package:localsend_app/provider/network/server/server_utils.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
+import 'package:localsend_app/util/listening_port.dart';
 import 'package:localsend_app/util/native/web_pages_loader.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/isolate.dart';
@@ -128,7 +129,7 @@ class ServerService extends Notifier<ServerState?> {
       alias = generateRandomAlias();
     }
 
-    if (port < 0 || port > 65535) {
+    if (!isValidListeningPort(port)) {
       port = defaultPort;
     }
 

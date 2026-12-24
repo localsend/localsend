@@ -11,12 +11,14 @@ class TextFieldTv extends StatefulWidget {
   final String name;
   final TextEditingController controller;
   final ValueChanged<String>? onChanged;
+  final FormFieldValidator<String>? validator;
   final VoidCallback? onDelete;
 
   const TextFieldTv({
     required this.name,
     required this.controller,
     this.onChanged,
+    this.validator,
     this.onDelete,
   });
 
@@ -46,6 +48,8 @@ class _TextFieldTvState extends State<TextFieldTv> with Refena {
                   controller: widget.controller,
                   textAlign: TextAlign.center,
                   onChanged: widget.onChanged,
+                  validator: widget.validator,
+                  autovalidateMode: widget.validator == null ? null : AutovalidateMode.onUserInteraction,
                   autofocus: true,
                   onFieldSubmitted: (_) => context.pop(),
                 ),
@@ -73,7 +77,10 @@ class _TextFieldTvState extends State<TextFieldTv> with Refena {
         controller: widget.controller,
         textAlign: TextAlign.center,
         onChanged: widget.onChanged,
+        validator: widget.validator,
+        autovalidateMode: widget.validator == null ? null : AutovalidateMode.onUserInteraction,
         decoration: InputDecoration(
+          errorMaxLines: 4,
           suffixIcon: widget.onDelete != null
               ? IconButton(
                   icon: Icon(Icons.clear),
