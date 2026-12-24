@@ -1,5 +1,6 @@
 import 'package:localsend_app/model/persistence/receive_history_entry.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
+import 'package:localsend_app/util/received_file_name.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
@@ -53,7 +54,7 @@ class AddHistoryEntryAction extends AsyncReduxAction<ReceiveHistoryService, List
     final updated = [
       ReceiveHistoryEntry(
         id: entryId,
-        fileName: fileName,
+        fileName: isMessage || savedToGallery ? fileName : receivedFileName(fileName, path),
         fileType: fileType,
         path: path,
         savedToGallery: savedToGallery,
