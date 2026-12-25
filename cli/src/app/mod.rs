@@ -453,10 +453,10 @@ impl App {
                 }
             }
             AppEvent::SendEnded { success } => {
-                self.send = None;
+                let skipped = self.send.take().map_or(0, |send| send.skipped);
                 self.render_status();
-                if !success && !self.preselected.is_empty() {
-                    self.exit_error = Some(anyhow::anyhow!("Transfer failed"));
+                if !self.preselected.is_empty() {
+                    self.exit_error = sending::send_result(success, skipped).err();
                 }
                 // In `send` mode the transfer is the whole program.
                 return !self.preselected.is_empty();

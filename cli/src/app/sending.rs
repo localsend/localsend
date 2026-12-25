@@ -130,6 +130,21 @@ pub(super) struct SendState {
     pub(super) sent: Arc<AtomicU64>,
     pub(super) cancel: send_task::SendCancel,
     pub(super) speed: SpeedMeter,
+
+    /// How many of the picked paths could not be read and were left out.
+    pub(super) skipped: usize,
+}
+
+/// The result of a `send` command. A transfer that left out unreadable paths
+/// is an error too, so that scripts do not take it for a complete copy.
+pub(super) fn send_result(success: bool, skipped: usize) -> anyhow::Result<()> {
+    anyhow::ensure!(success, "Transfer failed");
+    anyhow::ensure!(
+        skipped == 0,
+        "Transfer incomplete: skipped {skipped} unreadable path{}",
+        if skipped == 1 { "" } else { "s" }
+    );
+    Ok(())
 }
 
 /// Expands a file or directory into local paths and protocol-v2 file names.
@@ -217,7 +232,7 @@ pub(super) fn spawn_send(
     events_tx: mpsc::Sender<AppEvent>,
 ) -> Result<SendState, String> {
     let host = dialable_host(&device)?;
-    let (files, paths, total_bytes) = collect_files(ui, picked);
+    let (files, paths, total_bytes, skipped) = collect_files(ui, picked);
     if files.is_empty() {
         return Err("No files selected".to_string());
     }
@@ -225,13 +240,15 @@ pub(super) fn spawn_send(
         .into_iter()
         .map(|(id, path)| (id, FileSource::Path(path)))
         .collect();
-    spawn_transfer(
+    let mut state = spawn_transfer(
         identity,
         device,
         host,
         (files, sources, total_bytes),
         events_tx,
-    )
+    )?;
+    state.skipped = skipped;
+    Ok(state)
 }
 
 /// Spawns the send task delivering `text` to `device`, as a message when it
@@ -279,6 +296,7 @@ fn spawn_transfer(
         sent: progress.clone(),
         cancel: cancel.clone(),
         speed: SpeedMeter::new(),
+        skipped: 0,
     };
     tokio::spawn(send_task::run_send(
         identity, device, files, sources, progress, cancel, events_tx,
@@ -287,19 +305,27 @@ fn spawn_transfer(
 }
 
 /// Expands and stats picked files/directories into transfer metadata keyed
-/// by a fresh file ID, plus paths under the same IDs and the total byte
-/// count. Entries that are not readable files are skipped with a log line.
+/// by a fresh file ID, plus paths under the same IDs, the total byte count
+/// and the number of skipped entries. Entries that are not readable files are
+/// skipped with a log line.
 pub(super) fn collect_files(
     ui: &mut Ui,
     picked: Vec<PathBuf>,
-) -> (HashMap<String, FileDto>, HashMap<String, PathBuf>, u64) {
+) -> (
+    HashMap<String, FileDto>,
+    HashMap<String, PathBuf>,
+    u64,
+    usize,
+) {
     let mut files = HashMap::new();
     let mut paths = HashMap::new();
     let mut total_bytes = 0u64;
+    let mut skipped = 0usize;
     for collected in picked.iter().flat_map(|path| collect_path(path)) {
         let (path, file_name) = match collected {
             Ok(collected) => collected,
             Err((path, error)) => {
+                skipped += 1;
                 ui.log(
                     Category::Send,
                     &format!("Skipping unreadable path: {} ({error})", path.display()),
@@ -310,6 +336,7 @@ pub(super) fn collect_files(
         let metadata = match std::fs::metadata(&path) {
             Ok(metadata) if metadata.is_file() => metadata,
             _ => {
+                skipped += 1;
                 ui.log(
                     Category::Send,
                     &format!("Skipping unreadable file: {}", path.display()),
@@ -335,7 +362,7 @@ pub(super) fn collect_files(
         );
         paths.insert(id, path);
     }
-    (files, paths, total_bytes)
+    (files, paths, total_bytes, skipped)
 }
 
 impl App {
@@ -445,8 +472,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_MESSAGE_BYTES, MAX_STDIN_BYTES, collect_path, read_stdin, strip_trailing_line_break,
-        text_transfer,
+        MAX_MESSAGE_BYTES, MAX_STDIN_BYTES, collect_files, collect_path, read_stdin, send_result,
+        strip_trailing_line_break, text_transfer,
     };
     use crate::ui::Ui;
     use bytes::Bytes;
@@ -533,6 +560,63 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
 
         assert!(collect_path(&root).is_empty());
+    }
+
+    #[test]
+    fn counts_the_paths_it_could_not_read() {
+        let temp = TestDirectory::new("skipped-paths");
+        let readable = temp.path().join("base.txt");
+        fs::write(&readable, "public sample").unwrap();
+        let missing = temp.path().join("late.txt");
+
+        let (files, _, _, skipped) =
+            collect_files(&mut Ui::new(), vec![readable.clone(), missing.clone()]);
+        assert_eq!(files.len(), 1);
+        assert_eq!(skipped, 1);
+
+        let (_, _, _, skipped) = collect_files(&mut Ui::new(), vec![readable]);
+        assert_eq!(skipped, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn counts_an_unreadable_subdirectory() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = TestDirectory::new("unreadable-subdirectory");
+        let root = temp.path().join("notes");
+        let older = root.join("older");
+        fs::create_dir_all(&older).unwrap();
+        fs::write(root.join("base.txt"), "public sample").unwrap();
+        fs::write(older.join("late.txt"), "reference sample").unwrap();
+        fs::set_permissions(&older, fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads the directory regardless of its mode.
+        let enforced = fs::read_dir(&older).is_err();
+
+        let (files, _, _, skipped) = collect_files(&mut Ui::new(), vec![root]);
+        fs::set_permissions(&older, fs::Permissions::from_mode(0o700)).unwrap();
+
+        if enforced {
+            assert_eq!(files.len(), 1);
+            assert_eq!(skipped, 1);
+        }
+    }
+
+    #[test]
+    fn a_send_that_skipped_paths_is_an_error() {
+        assert!(send_result(true, 0).is_ok());
+        assert_eq!(
+            send_result(true, 1).unwrap_err().to_string(),
+            "Transfer incomplete: skipped 1 unreadable path"
+        );
+        assert_eq!(
+            send_result(true, 2).unwrap_err().to_string(),
+            "Transfer incomplete: skipped 2 unreadable paths"
+        );
+        assert_eq!(
+            send_result(false, 1).unwrap_err().to_string(),
+            "Transfer failed"
+        );
     }
 
     #[test]
