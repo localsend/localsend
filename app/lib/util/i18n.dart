@@ -76,6 +76,7 @@ extension AppLocaleExt on AppLocale {
       AppLocale.sr => 'Srpski (latinica)',
       AppLocale.sv => 'Svenska',
       AppLocale.ta => 'தமிழ்',
+      AppLocale.te => 'తెలుగు',
       AppLocale.th => 'ไทย',
       AppLocale.tr => 'Türkçe',
       AppLocale.uk => 'Українська',
