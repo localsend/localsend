@@ -437,6 +437,11 @@ impl App {
             self.events_tx.clone(),
         ) {
             Ok(state) => self.send = Some(state),
+            // In `send` mode the transfer is the whole program, so there is
+            // nothing left to wait for.
+            Err(reason) if !self.preselected.is_empty() => {
+                self.exit_error = Some(anyhow::anyhow!(reason));
+            }
             Err(reason) => self.ui.log(Category::Send, &reason),
         }
     }
