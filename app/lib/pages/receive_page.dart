@@ -251,7 +251,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
                                                       ),
                                                       onPressed: () {
                                                         // ignore: discarded_futures
-                                                        launchUrl(Uri.parse(vm.message!), mode: LaunchMode.externalApplication);
+                                                        launchUrl(Uri.parse(vm.message!.trim()), mode: LaunchMode.externalApplication);
                                                         vm.onAccept();
                                                         context.global.dispatch(NavigateAction.popUntil<WebSharePage>());
                                                       },
