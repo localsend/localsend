@@ -52,6 +52,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
   late final Translations$settingsTab$en settingsTab = Translations$settingsTab$en.internal(_root);
   late final Translations$troubleshootPage$en troubleshootPage = Translations$troubleshootPage$en.internal(_root);
   late final Translations$networkInterfacesPage$en networkInterfacesPage = Translations$networkInterfacesPage$en.internal(_root);
+  late final Translations$tlsCertificatePage$en tlsCertificatePage = Translations$tlsCertificatePage$en.internal(_root);
   late final Translations$receiveHistoryPage$en receiveHistoryPage = Translations$receiveHistoryPage$en.internal(_root);
   late final Translations$apkPickerPage$en apkPickerPage = Translations$apkPickerPage$en.internal(_root);
   late final Translations$selectedFilesPage$en selectedFilesPage = Translations$selectedFilesPage$en.internal(_root);
@@ -329,6 +330,88 @@ class Translations$networkInterfacesPage$en {
 
   /// en: 'Blacklist'
   String get blacklist => 'Blacklist';
+}
+
+// Path: tlsCertificatePage
+class Translations$tlsCertificatePage$en {
+  Translations$tlsCertificatePage$en.internal(this._root);
+
+  final Translations _root; // ignore: unused_field
+
+  // Translations
+
+  /// en: 'Custom TLS certificate'
+  String get title => 'Custom TLS certificate';
+
+  /// en: 'Use your own TLS certificate only for HTTPS "Share via link" and "Receive via link" sessions. All other connections keep using LocalSend's self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths.'
+  String get info =>
+      'Use your own TLS certificate only for HTTPS "Share via link" and "Receive via link" sessions. All other connections keep using LocalSend\'s self-signed device identity. Select a PEM certificate (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. Only the file paths are saved; the files are read each time link sharing starts and must stay at those paths.';
+
+  /// en: 'Link-sharing certificate vs. device identity'
+  String get fingerprintWarningTitle => 'Link-sharing certificate vs. device identity';
+
+  /// en: 'The custom certificate is used only for the HTTPS link-share server. Discovery, favorites and device-to-device transfers keep using LocalSend's generated self-signed identity, so reusing or renewing this certificate does not change them. While custom-certificate link sharing is active, device-to-device connections on the same port are temporarily unavailable: peers still expect the default self-signed certificate, and discovery may report a signature verification error.'
+  String get fingerprintWarning =>
+      'The custom certificate is used only for the HTTPS link-share server. Discovery, favorites and device-to-device transfers keep using LocalSend\'s generated self-signed identity, so reusing or renewing this certificate does not change them. While custom-certificate link sharing is active, device-to-device connections on the same port are temporarily unavailable: peers still expect the default self-signed certificate, and discovery may report a signature verification error.';
+
+  /// en: 'Use only host names from the certificate'
+  String get useCertificateHostnames => 'Use only host names from the certificate';
+
+  /// en: 'Off: only use the TLS certificate; share links keep using local IP addresses and stay on the LAN. On: links only use host names from the certificate's subject alternative names (local IP addresses are used when the certificate has none).'
+  String get useCertificateHostnamesInfo =>
+      'Off: only use the TLS certificate; share links keep using local IP addresses and stay on the LAN. On: links only use host names from the certificate\'s subject alternative names (local IP addresses are used when the certificate has none).';
+
+  /// en: 'Certificate is expired or not yet valid'
+  String get expiredConfirmTitle => 'Certificate is expired or not yet valid';
+
+  /// en: 'This certificate is expired or not yet valid (valid until {validUntil}). Browsers will warn about it or reject it. Apply it anyway?'
+  String expiredConfirmContent({required Object validUntil}) =>
+      'This certificate is expired or not yet valid (valid until ${validUntil}). Browsers will warn about it or reject it. Apply it anyway?';
+
+  /// en: 'Apply anyway'
+  String get applyAnyway => 'Apply anyway';
+
+  /// en: 'Current certificate'
+  String get current => 'Current certificate';
+
+  /// en: 'LocalSend self-signed certificate'
+  String get defaultCertificate => 'LocalSend self-signed certificate';
+
+  /// en: 'Custom certificate'
+  String get customCertificate => 'Custom certificate';
+
+  /// en: 'SHA-256 fingerprint'
+  String get fingerprint => 'SHA-256 fingerprint';
+
+  /// en: 'Certificate (PEM/CRT)'
+  String get certificateFile => 'Certificate (PEM/CRT)';
+
+  /// en: 'Private key (PEM/KEY, unencrypted)'
+  String get privateKeyFile => 'Private key (PEM/KEY, unencrypted)';
+
+  /// en: 'No file selected'
+  String get notSelected => 'No file selected';
+
+  /// en: 'Apply'
+  String get apply => 'Apply';
+
+  /// en: 'Use default self-signed certificate'
+  String get useDefault => 'Use default self-signed certificate';
+
+  /// en: 'Certificate paths saved.'
+  String get success => 'Certificate paths saved.';
+
+  /// en: 'Switched back to the self-signed certificate.'
+  String get resetSuccess => 'Switched back to the self-signed certificate.';
+
+  /// en: 'Could not read the file: {error}'
+  String readError({required Object error}) => 'Could not read the file: ${error}';
+
+  /// en: 'Could not use this certificate: {error}'
+  String invalidError({required Object error}) => 'Could not use this certificate: ${error}';
+
+  /// en: 'Could not reset the certificate: {error}'
+  String resetError({required Object error}) => 'Could not reset the certificate: ${error}';
 }
 
 // Path: receiveHistoryPage
@@ -1217,6 +1300,9 @@ class Translations$settingsTab$network$en {
 
   /// en: 'Encryption'
   String get encryption => 'Encryption';
+
+  /// en: 'Custom TLS certificate'
+  String get tlsCertificate => 'Custom TLS certificate';
 
   /// en: 'Multicast address'
   String get multicastGroup => 'Multicast address';

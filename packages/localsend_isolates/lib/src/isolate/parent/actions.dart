@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/discovery_event.dart';
-import 'package:localsend_isolates/rust/api/server.dart' show WebParams;
+import 'package:localsend_isolates/rust/api/server.dart' show TlsConfig, WebParams;
 import 'package:localsend_isolates/src/isolate/child/discovery_isolate.dart';
 import 'package:localsend_isolates/src/isolate/child/server_isolate.dart';
 import 'package:localsend_isolates/src/isolate/child/upload_isolate.dart';
@@ -356,6 +356,13 @@ class IsolateHttpServerStartAction extends ReduxActionWithResult<IsolateControll
   /// verified after receiving.
   final bool verifyChecksums;
 
+  /// Overrides the TLS identity from the sync state for this server run only.
+  ///
+  /// The "Share via link" pages use this to present a user-provided
+  /// certificate. Other server starts leave it `null` and use the device's
+  /// generated self-signed identity.
+  final TlsConfig? tlsOverride;
+
   /// Configures the pages served to browsers: the download page (web download),
   /// the upload page, or the 403 page when web share is disabled.
   final WebParams web;
@@ -369,6 +376,7 @@ class IsolateHttpServerStartAction extends ReduxActionWithResult<IsolateControll
     required this.verifyChecksums,
     required this.web,
     required this.showToken,
+    this.tlsOverride,
   });
 
   @override
@@ -386,6 +394,7 @@ class IsolateHttpServerStartAction extends ReduxActionWithResult<IsolateControll
           verifyChecksums: verifyChecksums,
           web: web,
           showToken: showToken,
+          tlsOverride: tlsOverride,
         ),
       ),
     );

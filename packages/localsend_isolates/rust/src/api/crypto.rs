@@ -41,6 +41,59 @@ pub struct SecurityContext {
     pub certificate_hash: String,
 }
 
+/// Builds a device TLS identity from a user-provided TLS certificate and its
+/// private key.
+///
+/// [certificate] is a PEM certificate chain: the leaf certificate first,
+/// optionally followed by intermediate certificates. [private_key] is an
+/// unencrypted PEM private key that matches the leaf certificate. The returned
+/// context uses the certificate's SHA-256 fingerprint as the device identity.
+pub fn security_context_from_certificate(
+    certificate: String,
+    private_key: String,
+) -> anyhow::Result<SecurityContext> {
+    let context =
+        localsend::crypto::cert::from_certificate_and_private_key(&certificate, &private_key)?;
+    Ok(SecurityContext {
+        private_key: context.private_key_pem,
+        public_key: context.public_key_pem,
+        certificate: context.certificate_pem,
+        certificate_hash: context.fingerprint,
+    })
+}
+
+/// Returns the DNS names from the subject alternative name extension of the
+/// leaf certificate in [certificate] (PEM).
+///
+/// Link sharing can show URLs using these names so that browsers accept the
+/// certificate as matching the host.
+pub fn certificate_dns_names(certificate: String) -> anyhow::Result<Vec<String>> {
+    localsend::crypto::cert::dns_names_from_certificate_pem(&certificate)
+}
+
+/// Time validity of the leaf certificate in [certificate] (PEM).
+pub struct CertificateValidity {
+    /// Start of the validity period, as a Unix timestamp in seconds.
+    pub not_before: i64,
+    /// End of the validity period, as a Unix timestamp in seconds.
+    pub not_after: i64,
+    /// Whether the certificate is currently within its validity period.
+    pub valid_now: bool,
+}
+
+/// Returns the validity period of the leaf certificate in [certificate] (PEM).
+///
+/// Applying a certificate whose validity period has passed or has not started
+/// requires explicit confirmation in the UI.
+pub fn certificate_validity(certificate: String) -> anyhow::Result<CertificateValidity> {
+    let validity = localsend::crypto::cert::certificate_validity_from_pem(&certificate)?;
+    Ok(CertificateValidity {
+        not_before: validity.not_before,
+        not_after: validity.not_after,
+        valid_now: validity.valid_now,
+    })
+}
+
 /// An event emitted while a file is being hashed by [hash_file].
 #[derive(Clone)]
 pub enum RsHashFileEvent {

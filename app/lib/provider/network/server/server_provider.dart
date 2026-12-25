@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
@@ -8,13 +9,16 @@ import 'package:localsend_app/model/state/server/web_share_state.dart';
 import 'package:localsend_app/provider/network/server/controller/receive_controller.dart';
 import 'package:localsend_app/provider/network/server/controller/send_controller.dart';
 import 'package:localsend_app/provider/network/server/server_utils.dart';
+import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
+import 'package:localsend_app/util/custom_tls_loader.dart';
 import 'package:localsend_app/util/native/web_pages_loader.dart';
+import 'package:localsend_app/util/security_helper.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/dto/multicast_dto.dart';
-import 'package:localsend_isolates/rust/api/server.dart' show WebI18n, WebMode, WebParams;
+import 'package:localsend_isolates/rust/api/server.dart' show TlsConfig, WebI18n, WebMode, WebParams;
 import 'package:localsend_isolates/util/rust.dart';
 import 'package:logging/logging.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -75,6 +79,16 @@ class ServerService extends Notifier<ServerState?> {
 
   StreamSubscription<HttpServerEvent>? _subscription;
 
+  /// DNS names of the custom certificate loaded for the current web-share
+  /// server. Filled from the same in-memory certificate that the server uses.
+  List<String> _customTlsHostnames = const [];
+
+  List<String> get customTlsHostnames => _customTlsHostnames;
+
+  /// Failure of the latest restart of a running server (for example after a
+  /// PIN change or listener failure). `null` after a successful start.
+  final ValueNotifier<Object?> restartError = ValueNotifier<Object?>(null);
+
   ServerService();
 
   @override
@@ -134,6 +148,39 @@ class ServerService extends Notifier<ServerState?> {
 
     _logger.info('Starting server...');
 
+    // A user-provided TLS certificate is used only while a "Share via link"
+    // page is served. All other server runs keep the generated self-signed
+    // device identity from the sync state.
+    // Load it before publishing the server state so a broken certificate does
+    // not leave discovery believing that the server is running.
+    TlsConfig? tlsOverride;
+    var customTlsHostnames = const <String>[];
+    if (web != null && https) {
+      final persistence = ref.read(persistenceProvider);
+      final certificatePath = persistence.getCustomTlsCertificatePath();
+      final privateKeyPath = persistence.getCustomTlsPrivateKeyPath();
+      if (certificatePath != null && privateKeyPath != null) {
+        try {
+          final customIdentity = await readCustomTlsIdentity(
+            certificatePath: certificatePath,
+            privateKeyPath: privateKeyPath,
+          );
+          try {
+            customTlsHostnames = await certificateDnsNames(customIdentity.certificate);
+          } catch (e) {
+            _logger.warning('Could not read DNS names from the custom TLS certificate', e);
+          }
+          tlsOverride = TlsConfig(
+            cert: customIdentity.certificate,
+            privateKey: customIdentity.privateKey,
+          );
+        } catch (e) {
+          throw Exception('Could not load the custom TLS certificate for link sharing: $e');
+        }
+      }
+    }
+    _customTlsHostnames = customTlsHostnames;
+
     // The server isolate derives its configuration from the sync state,
     // so it must be published before the start task.
     _syncServerState(alias: alias, port: port, https: https, serverRunning: true, download: web is WebShareDownload);
@@ -143,6 +190,7 @@ class ServerService extends Notifier<ServerState?> {
     // A custom error-403.html replaces the built-in 403 page even while no web
     // share is active; client certificates stay mandatory in that mode.
     final customWebPages = await loadCustomWebPages();
+
     final events = ref
         .redux(parentIsolateProvider)
         .dispatchTakeResult(
@@ -179,6 +227,7 @@ class ServerService extends Notifier<ServerState?> {
               pages: customWebPages,
             ),
             showToken: settings.showToken,
+            tlsOverride: tlsOverride,
           ),
         );
 
@@ -207,6 +256,7 @@ class ServerService extends Notifier<ServerState?> {
     } catch (e) {
       await subscription.cancel();
       _syncServerState(alias: alias, port: port, https: https, serverRunning: false, download: false);
+      _customTlsHostnames = const [];
       _logger.warning('Failed to start server', e);
       rethrow;
     }
@@ -222,6 +272,7 @@ class ServerService extends Notifier<ServerState?> {
     );
 
     state = newServerState;
+    restartError.value = null;
     _logger.info('Server started. (Port: $port, ${https ? 'HTTPS' : 'HTTP'} only)');
     return newServerState;
   }
@@ -232,6 +283,8 @@ class ServerService extends Notifier<ServerState?> {
     _subscription = null;
     await ref.redux(parentIsolateProvider).dispatchAsync(IsolateHttpServerStopAction());
     state = null;
+    _customTlsHostnames = const [];
+    restartError.value = null;
     _logger.info('Server stopped.');
   }
 
@@ -305,19 +358,24 @@ class ServerService extends Notifier<ServerState?> {
       return;
     }
 
-    await restartServer(
-      alias: current.alias,
-      port: current.port,
-      https: current.https,
-      web: switch (web) {
-        // Sessions do not survive a server restart.
-        WebShareDownload(:final state) => WebShareDownload(
-          state: state.copyWith(sessions: {}),
-          pin: pin,
-        ),
-        WebShareUpload() => WebShareUpload(pin: pin),
-      },
-    );
+    try {
+      await restartServer(
+        alias: current.alias,
+        port: current.port,
+        https: current.https,
+        web: switch (web) {
+          // Sessions do not survive a server restart.
+          WebShareDownload(:final state) => WebShareDownload(
+            state: state.copyWith(sessions: {}),
+            pin: pin,
+          ),
+          WebShareUpload() => WebShareUpload(pin: pin),
+        },
+      );
+    } catch (e) {
+      restartError.value = e;
+      _logger.warning('Failed to restart server after changing the PIN', e);
+    }
   }
 
   /// Updates the auto accept setting for web download.
@@ -426,6 +484,7 @@ class ServerService extends Notifier<ServerState?> {
         },
       );
     } catch (e) {
+      restartError.value = e;
       _logger.severe('Failed to restart the server after its listener failed', e);
     }
   }

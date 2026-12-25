@@ -134,6 +134,16 @@ LocalSend uses a secure communication protocol that allows devices to communicat
 
 For more information on the LocalSend Protocol, see the [documentation](https://github.com/localsend/protocol).
 
+### Custom TLS certificate for link sharing
+
+By default, LocalSend generates a self-signed certificate on each device and uses it for every HTTPS connection. Under **Settings → Advanced settings → Custom TLS certificate** you can configure an additional PEM certificate for the **Share via link** and **Receive via link** pages only: a certificate chain (leaf certificate first, optionally followed by intermediate certificates) and its matching, unencrypted PEM private key. The certificate and private key files may use `.pem`, `.crt`, `.cer`, or `.key` extensions.
+
+Only the paths of the certificate and private key files are saved; their contents are read from disk whenever a link-share server starts. The files must therefore remain at those paths and stay readable. Starting link sharing fails with an error if a configured file cannot be read or does not match. Discovery, device-to-device transfers, and the normal server keep using the generated self-signed device identity, so the device fingerprint does not change. While a link-share server is running, the same port also serves the LocalSend protocol with the custom certificate; end the link sharing to restore the default identity. During that time, device discovery may report `server certificate is not valid: signature verification error` because peers still expect the self-signed fingerprint; device-to-device sending is temporarily unavailable until link sharing ends.
+
+When a custom certificate is configured, the link-share page starts with encryption enabled. A switch in the Custom TLS certificate settings controls the host names used in the links: **off** (the default) only replaces the TLS certificate and keeps sharing links on local IP addresses, staying on the LAN; **on** uses only valid DNS subject alternative names of the leaf certificate (wildcards, invalid host names and duplicates are ignored; local IP addresses are used as a fallback when the certificate has no usable name). The certificate's validity period is checked before applying: an expired or not-yet-valid certificate requires an additional confirmation, and browsers will still warn about or reject it.
+
+**Link-sharing certificate vs. device identity.** The custom certificate is used only for the HTTPS link-share server. Discovery, favorites and device-to-device transfers keep using LocalSend's generated self-signed identity, so reusing or renewing this certificate does not change them. While custom-certificate link sharing is active, device-to-device connections on the same port are temporarily unavailable; peers still expect the default self-signed certificate and discovery may report a signature verification error. The app shows the same notice when a custom certificate is configured.
+
 ## Dependency Hierarchy
 
 ![Dependency hierarchy](support/docs/dependency-hierarchy.svg)

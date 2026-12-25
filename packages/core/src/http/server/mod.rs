@@ -560,7 +560,9 @@ fn create_tls_config(
     mandatory_client_auth: bool,
 ) -> anyhow::Result<tokio_rustls::TlsAcceptor> {
     let config = {
-        let certs = vec![CertificateDer::from_pem_slice(&tls_config.cert.as_bytes())?];
+        let certs = CertificateDer::pem_slice_iter(tls_config.cert.as_bytes())
+            .collect::<Result<Vec<_>, _>>()?;
+        anyhow::ensure!(!certs.is_empty(), "The certificate PEM contains no certificate");
         let key = PrivateKeyDer::from_pem_slice(&tls_config.private_key.as_bytes())?;
 
         rustls::ServerConfig::builder()

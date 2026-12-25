@@ -44,11 +44,16 @@ class HttpServerStartTask implements BaseHttpServerTask {
   /// application instance request this one to show itself. `null` disables it.
   final String? showToken;
 
+  /// Overrides the TLS identity from the sync state for this server run only.
+  /// Used by the "Share via link" pages for a user-provided certificate.
+  final TlsConfig? tlsOverride;
+
   HttpServerStartTask({
     required this.pin,
     required this.verifyChecksums,
     required this.web,
     required this.showToken,
+    this.tlsOverride,
   });
 }
 
@@ -413,10 +418,11 @@ Future<void> setupHttpServerIsolate(
                 .start(
                   port: syncState.port,
                   tls: syncState.protocol == ProtocolType.https
-                      ? TlsConfig(
-                          cert: syncState.securityContext.certificate,
-                          privateKey: syncState.securityContext.privateKey,
-                        )
+                      ? (startTask.tlsOverride ??
+                            TlsConfig(
+                              cert: syncState.securityContext.certificate,
+                              privateKey: syncState.securityContext.privateKey,
+                            ))
                       : null,
                   alias: syncState.alias,
                   version: protocolVersion,

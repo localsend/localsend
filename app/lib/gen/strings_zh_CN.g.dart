@@ -54,6 +54,8 @@ class TranslationsZhCn extends Translations with BaseTranslations<AppLocale, Tra
   @override
   late final Translations$networkInterfacesPage$zh_CN networkInterfacesPage = Translations$networkInterfacesPage$zh_CN.internal(_root);
   @override
+  late final Translations$tlsCertificatePage$zh_CN tlsCertificatePage = Translations$tlsCertificatePage$zh_CN.internal(_root);
+  @override
   late final Translations$receiveHistoryPage$zh_CN receiveHistoryPage = Translations$receiveHistoryPage$zh_CN.internal(_root);
   @override
   late final Translations$apkPickerPage$zh_CN apkPickerPage = Translations$apkPickerPage$zh_CN.internal(_root);
@@ -297,6 +299,63 @@ class Translations$networkInterfacesPage$zh_CN extends Translations$networkInter
   String get whitelist => '白名单';
   @override
   String get blacklist => '黑名单';
+}
+
+// Path: tlsCertificatePage
+class Translations$tlsCertificatePage$zh_CN extends Translations$tlsCertificatePage$en {
+  Translations$tlsCertificatePage$zh_CN.internal(TranslationsZhCn root) : this._root = root, super.internal(root);
+
+  final TranslationsZhCn _root; // ignore: unused_field
+
+  // Translations
+  @override
+  String get title => '自定义 TLS 证书';
+  @override
+  String get info =>
+      '仅在进行“通过链接分享”和“通过链接接收”的 HTTPS 会话时使用自己的 TLS 证书；其他连接仍使用 LocalSend 的自签名设备身份。请选择 PEM 证书（叶子证书在前，可包含中间证书）及其匹配的未加密 PEM 私钥。应用只保存文件路径，每次开始链接分享/接收时都会重新读取文件，因此请保持文件位于所选路径。';
+  @override
+  String get fingerprintWarningTitle => '链接分享证书与设备身份';
+  @override
+  String get fingerprintWarning =>
+      '自定义证书仅用于 HTTPS 链接分享服务器。设备发现、收藏和设备间传输仍使用 LocalSend 生成的自签名身份，因此重复使用或续期此证书不会改变它们。使用自定义证书进行链接分享期间，同一端口上的设备间连接会暂时不可用：对端仍期望默认的自签名证书，设备发现可能会报告签名校验错误。';
+  @override
+  String get useCertificateHostnames => '仅使用证书中的主机名';
+  @override
+  String get useCertificateHostnamesInfo => '关闭：仅使用 TLS 证书，链接仍使用局域网 IP 地址，不影响局域网访问。开启：链接只使用证书 SAN 中指定的主机名（没有可用主机名时回退到局域网 IP）。';
+  @override
+  String get expiredConfirmTitle => '证书已过期或尚未生效';
+  @override
+  String expiredConfirmContent({required Object validUntil}) => '该证书已过期或尚未生效（有效期至 ${validUntil}）。浏览器会因此显示警告或拒绝连接。仍要应用吗？';
+  @override
+  String get applyAnyway => '仍然应用';
+  @override
+  String get current => '当前证书';
+  @override
+  String get defaultCertificate => 'LocalSend 自签名证书';
+  @override
+  String get customCertificate => '自定义证书';
+  @override
+  String get fingerprint => 'SHA-256 指纹';
+  @override
+  String get certificateFile => '证书（PEM/CRT）';
+  @override
+  String get privateKeyFile => '私钥（PEM/KEY，未加密）';
+  @override
+  String get notSelected => '未选择文件';
+  @override
+  String get apply => '应用';
+  @override
+  String get useDefault => '使用默认自签名证书';
+  @override
+  String get success => '证书路径已保存。';
+  @override
+  String get resetSuccess => '已切换回自签名证书。';
+  @override
+  String readError({required Object error}) => '无法读取文件：${error}';
+  @override
+  String invalidError({required Object error}) => '无法使用此证书：${error}';
+  @override
+  String resetError({required Object error}) => '无法重置证书：${error}';
 }
 
 // Path: receiveHistoryPage
@@ -1052,6 +1111,8 @@ class Translations$settingsTab$network$zh_CN extends Translations$settingsTab$ne
   String portWarning({required Object defaultPort}) => '由于正在使用自定义端口，你可能不会被其他设备检测到。（默认端口：${defaultPort}）';
   @override
   String get encryption => '加密';
+  @override
+  String get tlsCertificate => '自定义 TLS 证书';
   @override
   String get multicastGroup => '多播';
   @override

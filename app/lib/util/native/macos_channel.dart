@@ -32,6 +32,21 @@ Future<void> persistDestinationFolderAccess(String path) async {
   await _methodChannel.invokeMethod('persistDestinationFolderAccess', path);
 }
 
+/// Persists sandbox access to the two TLS certificate files across launches.
+Future<void> persistCustomTlsCertificateAccess({
+  required String certificatePath,
+  required String privateKeyPath,
+}) async {
+  await _methodChannel.invokeMethod('persistCustomTlsCertificateAccess', {
+    'certificatePath': certificatePath,
+    'privateKeyPath': privateKeyPath,
+  });
+}
+
+Future<void> removeCustomTlsCertificateAccess() async {
+  await _methodChannel.invokeMethod('removeCustomTlsCertificateAccess');
+}
+
 Future<void> updateDockProgress(double progress) async {
   await _methodChannel.invokeMethod('updateDockProgress', progress);
 }

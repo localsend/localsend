@@ -1,19 +1,24 @@
+use anyhow::Context;
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::io::Cursor;
 use x509_parser::asn1_rs::FromDer;
 use x509_parser::certificate::X509Certificate;
+use x509_parser::extensions::GeneralName;
 use x509_parser::pem::Pem;
 use x509_parser::x509::SubjectPublicKeyInfo;
 
-/// A freshly generated device identity: an RSA-2048 key pair and a
-/// self-signed certificate whose SHA-256 fingerprint identifies the device.
+/// A device TLS identity: a certificate (chain), its matching private key and
+/// the SHA-256 fingerprint of the leaf certificate, which identifies the device.
+#[derive(Debug)]
 pub struct SelfSignedCert {
-    /// The private key, PEM-encoded (PKCS#8).
+    /// The private key, PEM-encoded.
     pub private_key_pem: String,
-    /// The public key, PEM-encoded (SPKI).
+    /// The public key of the leaf certificate, PEM-encoded (SPKI).
     pub public_key_pem: String,
-    /// The self-signed certificate, PEM-encoded.
+    /// The certificate (chain), PEM-encoded, with the leaf certificate first.
     pub certificate_pem: String,
-    /// The SHA-256 fingerprint of the certificate in DER format,
+    /// The SHA-256 fingerprint of the leaf certificate in DER format,
     /// encoded as uppercase hex (see [fingerprint_from_cert_der]).
     pub fingerprint: String,
 }
@@ -53,6 +58,102 @@ pub fn generate_self_signed() -> anyhow::Result<SelfSignedCert> {
         certificate_pem: certificate.pem(),
         fingerprint: fingerprint_from_cert_der(certificate.der()),
     })
+}
+
+/// Builds a device TLS identity from a user-provided certificate and private key.
+///
+/// The certificate may be a PEM chain, with the leaf certificate first, followed
+/// by intermediate certificates. The private key must be an unencrypted PEM
+/// PKCS#8, PKCS#1 or SEC1 key.
+///
+/// LocalSend identifies a device by the SHA-256 fingerprint of its leaf
+/// certificate, not by a CA chain, so the certificate does not have to be
+/// self-signed. It must match the private key. Time validity is reported by
+/// [`certificate_validity_from_pem`] and is not enforced here, so a caller can
+/// ask the user before using an expired certificate.
+pub fn from_certificate_and_private_key(
+    certificate_pem: &str,
+    private_key_pem: &str,
+) -> anyhow::Result<SelfSignedCert> {
+    let certs = CertificateDer::pem_slice_iter(certificate_pem.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .context("Could not parse the certificate PEM")?;
+    let leaf = certs
+        .first()
+        .context("The certificate file contains no certificate")?;
+
+    let (_, parsed) = X509Certificate::from_der(leaf.as_ref())
+        .map_err(|e| anyhow::anyhow!("Could not parse the certificate: {e}"))?;
+    let key = PrivateKeyDer::from_pem_slice(private_key_pem.as_bytes())
+        .context("Could not parse the private key PEM")?;
+
+    // Use the same rustls key loader as the server and client. Unlike rcgen,
+    // it also accepts PKCS#1 ("BEGIN RSA PRIVATE KEY") and SEC1
+    // ("BEGIN EC PRIVATE KEY") keys, which is what e.g. nginx downloads use.
+    // This also checks that the key matches the leaf certificate.
+    let provider = rustls::crypto::ring::default_provider();
+    rustls::sign::CertifiedKey::from_der(certs.clone(), key, &provider).context(
+        "Unsupported or invalid private key, or it does not match the first (leaf) certificate",
+    )?;
+
+    let public_key_pem = public_key_from_cert(parsed)?;
+    Ok(SelfSignedCert {
+        private_key_pem: private_key_pem.to_string(),
+        public_key_pem,
+        certificate_pem: certificate_pem.to_string(),
+        fingerprint: fingerprint_from_cert_der(leaf.as_ref()),
+    })
+}
+
+/// Time validity of the leaf certificate in `certificate_pem`.
+#[derive(Debug, Clone)]
+pub struct CertificateValidity {
+    /// Start of the validity period, as a Unix timestamp in seconds.
+    pub not_before: i64,
+    /// End of the validity period, as a Unix timestamp in seconds.
+    pub not_after: i64,
+    /// Whether the certificate is currently within its validity period.
+    pub valid_now: bool,
+}
+
+/// Returns the validity period of the leaf certificate in `certificate_pem`.
+pub fn certificate_validity_from_pem(
+    certificate_pem: &str,
+) -> anyhow::Result<CertificateValidity> {
+    let leaf = CertificateDer::pem_slice_iter(certificate_pem.as_bytes())
+        .next()
+        .context("The certificate file contains no certificate")??;
+    let (_, parsed) = X509Certificate::from_der(leaf.as_ref())
+        .map_err(|e| anyhow::anyhow!("Could not parse the certificate: {e}"))?;
+    Ok(CertificateValidity {
+        not_before: parsed.validity.not_before.timestamp(),
+        not_after: parsed.validity.not_after.timestamp(),
+        valid_now: parsed.validity.is_valid(),
+    })
+}
+
+/// Returns the DNS names from the subject alternative name extension of the
+/// leaf certificate in `certificate_pem`.
+///
+/// These are the host names a browser considers covered by the certificate.
+/// Wildcard names are returned unchanged; callers that build a URL must decide
+/// whether they can use a wildcard entry.
+pub fn dns_names_from_certificate_pem(certificate_pem: &str) -> anyhow::Result<Vec<String>> {
+    let leaf = CertificateDer::pem_slice_iter(certificate_pem.as_bytes())
+        .next()
+        .context("The certificate file contains no certificate")??;
+    let (_, parsed) = X509Certificate::from_der(leaf.as_ref())
+        .map_err(|e| anyhow::anyhow!("Could not parse the certificate: {e}"))?;
+
+    let mut dns_names = Vec::new();
+    if let Some(extension) = parsed.subject_alternative_name()? {
+        for name in &extension.value.general_names {
+            if let GeneralName::DNSName(name) = name {
+                dns_names.push((*name).to_string());
+            }
+        }
+    }
+    Ok(dns_names)
 }
 
 pub fn verify_cert_from_pem(cert: String, public_key: Option<&str>) -> anyhow::Result<()> {
@@ -271,6 +372,96 @@ nidU/qXQvBJ7NPUkXXgbcgqxK735iijOqQHmKts=
             extracted.replace("\r\n", "\n").trim(),
             generated.public_key_pem.trim()
         );
+    }
+
+    #[test]
+    fn test_identity_from_ca_signed_certificate_chain() {
+        let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let ca_key = rcgen::KeyPair::generate().unwrap();
+        let ca_cert = ca_params.self_signed(&ca_key).unwrap();
+        let issuer = rcgen::Issuer::new(ca_params, ca_key);
+
+        let mut leaf_params =
+            rcgen::CertificateParams::new(vec!["localsend.test".to_string()]).unwrap();
+        leaf_params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "localsend.test");
+        let leaf_key = rcgen::KeyPair::generate().unwrap();
+        let leaf_cert = leaf_params.signed_by(&leaf_key, &issuer).unwrap();
+
+        let chain = format!("{}\n{}", leaf_cert.pem(), ca_cert.pem());
+        let key_pem = leaf_key.serialize_pem();
+
+        let loaded = from_certificate_and_private_key(&chain, &key_pem).unwrap();
+        assert_eq!(loaded.certificate_pem, chain);
+        assert_eq!(loaded.private_key_pem, key_pem);
+        assert_eq!(
+            loaded.fingerprint,
+            fingerprint_from_cert_der(leaf_cert.der())
+        );
+        assert_eq!(
+            dns_names_from_certificate_pem(&chain).unwrap(),
+            vec!["localsend.test".to_string()]
+        );
+        assert_eq!(
+            public_key_from_cert_der(leaf_cert.der()).unwrap(),
+            loaded.public_key_pem
+        );
+
+        // LocalSend's device-to-device certificate check still accepts only
+        // self-signed certificates. The CA-issued chain is only used for the
+        // link-share server.
+        assert!(verify_cert_from_pem(chain.clone(), Some(&loaded.public_key_pem)).is_err());
+
+        // A private key that does not belong to the leaf certificate is rejected.
+        let other_key = rcgen::KeyPair::generate().unwrap();
+        let err = from_certificate_and_private_key(&chain, &other_key.serialize_pem()).unwrap_err();
+        assert!(err.to_string().contains("does not match"), "{err}");
+    }
+
+    #[test]
+    fn test_identity_from_pkcs1_rsa_private_key() {
+        use rsa::pkcs1::EncodeRsaPrivateKey;
+        use rsa::pkcs8::{DecodePrivateKey, LineEnding};
+
+        let generated = generate_self_signed().unwrap();
+        let key = rsa::RsaPrivateKey::from_pkcs8_pem(&generated.private_key_pem).unwrap();
+        let pkcs1_pem = key.to_pkcs1_pem(LineEnding::LF).unwrap();
+        assert!(pkcs1_pem.starts_with("-----BEGIN RSA PRIVATE KEY-----"));
+
+        let loaded =
+            from_certificate_and_private_key(&generated.certificate_pem, &pkcs1_pem).unwrap();
+        assert_eq!(loaded.fingerprint, generated.fingerprint);
+        assert_eq!(
+            loaded.public_key_pem.replace("\r\n", "\n"),
+            generated.public_key_pem
+        );
+    }
+
+    #[test]
+    fn test_certificate_validity_reports_expired() {
+        let mut params = rcgen::CertificateParams::new(vec!["expired.test".to_string()]).unwrap();
+        params.not_before = rcgen::date_time_ymd(2000, 1, 1);
+        params.not_after = rcgen::date_time_ymd(2001, 1, 1);
+        let key = rcgen::KeyPair::generate().unwrap();
+        let cert = params.self_signed(&key).unwrap();
+
+        let validity = certificate_validity_from_pem(&cert.pem()).unwrap();
+        assert!(!validity.valid_now);
+        assert!(validity.not_before < validity.not_after);
+
+        // An expired certificate can still be loaded after explicit confirmation.
+        let loaded =
+            from_certificate_and_private_key(&cert.pem(), &key.serialize_pem()).unwrap();
+        assert_eq!(
+            loaded.fingerprint,
+            fingerprint_from_cert_der(cert.der())
+        );
+
+        let generated = generate_self_signed().unwrap();
+        let validity = certificate_validity_from_pem(&generated.certificate_pem).unwrap();
+        assert!(validity.valid_now);
     }
 
     #[test]
