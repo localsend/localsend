@@ -30,8 +30,8 @@ Future<void> _clear(RootIsolateToken token) async {
   BackgroundIsolateBinaryMessenger.ensureInitialized(token);
 
   final futures = (
-    FilePicker.clearTemporaryFiles(),
-    PhotoManager.clearFileCache(),
+    checkPlatform([TargetPlatform.iOS, TargetPlatform.android, TargetPlatform.macOS]) ? FilePicker.clearTemporaryFiles() : Future.value(),
+    checkPlatform([TargetPlatform.iOS, TargetPlatform.android, TargetPlatform.macOS]) ? PhotoManager.clearFileCache() : Future.value(),
     checkPlatform([TargetPlatform.iOS, TargetPlatform.android]) ? getTemporaryDirectory().then(clearTemporaryCacheFiles) : Future.value(),
     checkPlatform([TargetPlatform.iOS])
         ? PathProviderFoundation()
