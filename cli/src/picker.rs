@@ -47,6 +47,9 @@ pub struct Picker {
     sizes: Vec<Option<u64>>,
 
     list_state: ListState,
+
+    /// Shown above the help, see [Picker::set_notice].
+    notice: Option<String>,
 }
 
 /// What the picked files are for.
@@ -100,6 +103,7 @@ impl Picker {
             matches: Vec::new(),
             sizes: Vec::new(),
             list_state: ListState::default(),
+            notice: None,
         };
         picker.refresh_sizes();
         picker.refresh_matches();
@@ -111,6 +115,12 @@ impl Picker {
     /// Leaves the alternate screen. Must be called exactly once.
     pub fn close(self) {
         util::leave_alternate_screen();
+    }
+
+    /// Shows a line about something waiting on the main screen, which the
+    /// picker covers, or removes it with `None`.
+    pub fn set_notice(&mut self, notice: Option<String>) {
+        self.notice = notice;
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) -> PickerOutcome {
@@ -306,15 +316,18 @@ impl Picker {
             matches,
             sizes,
             list_state,
+            notice,
             ..
         } = self;
 
         let help =
             " Type: filter  ←/→: folder  Space: select  Enter: confirm  Esc: cancel".to_string();
         let _ = terminal.draw(|frame| {
-            let [main_area, selected_area, help_area] = Layout::vertical([
+            let (notice_height, notice) = util::notice_line(notice.as_deref());
+            let [main_area, selected_area, notice_area, help_area] = Layout::vertical([
                 Constraint::Fill(1),
                 Constraint::Length(1),
+                notice_height,
                 Constraint::Length(1),
             ])
             .areas(frame.area());
@@ -376,6 +389,7 @@ impl Picker {
                 ),
             };
             frame.render_widget(Paragraph::new(selected_line), selected_area);
+            frame.render_widget(notice, notice_area);
             frame.render_widget(Paragraph::new(help), help_area);
         });
     }

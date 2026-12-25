@@ -1,6 +1,9 @@
 use crossterm::terminal::{Clear, ClearType};
 use crossterm::{cursor, execute};
 use localsend::util::filename;
+use ratatui::layout::Constraint;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::widgets::Paragraph;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -41,6 +44,21 @@ pub fn clear_alternate_screen() {
         Clear(ClearType::All),
         cursor::MoveTo(0, 0)
     );
+}
+
+/// The line of a modal widget for something on the main screen that needs the
+/// user's attention. Takes no space while there is nothing to show.
+pub fn notice_line(notice: Option<&str>) -> (Constraint, Paragraph<'_>) {
+    let style = Style::default()
+        .fg(Color::Yellow)
+        .add_modifier(Modifier::BOLD);
+    match notice {
+        Some(notice) => (
+            Constraint::Length(1),
+            Paragraph::new(format!(" {notice}")).style(style),
+        ),
+        None => (Constraint::Length(0), Paragraph::default()),
+    }
 }
 
 pub fn format_bytes(bytes: u64) -> String {
