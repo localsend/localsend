@@ -45,6 +45,33 @@ void main() {
     verify(persistenceService.setReceiveHistory([entry]));
   });
 
+  test('history identifies the saved copy after a filename collision', () async {
+    final service = ReduxNotifier.test(redux: ReceiveHistoryService(persistenceService));
+    final entry = _createEntry('1').copyWith(
+      fileName: 'report.txt',
+      path: '/downloads/report (2).txt',
+      savedToGallery: false,
+    );
+
+    await service.dispatchAsync(
+      AddHistoryEntryAction(
+        entryId: entry.id,
+        fileName: entry.fileName,
+        fileType: entry.fileType,
+        path: entry.path,
+        savedToGallery: false,
+        isMessage: false,
+        fileSize: entry.fileSize,
+        senderAlias: entry.senderAlias,
+        timestamp: entry.timestamp,
+      ),
+    );
+
+    final expected = entry.copyWith(fileName: 'report (2).txt');
+    expect(service.state, [expected]);
+    verify(persistenceService.setReceiveHistory([expected]));
+  });
+
   test('Should not add an entry if disabled', () async {
     when(persistenceService.isSaveToHistory()).thenReturn(false);
 

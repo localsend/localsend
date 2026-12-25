@@ -16,6 +16,7 @@ import 'package:localsend_app/util/native/open_folder.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/taskbar_helper.dart';
 import 'package:localsend_app/util/notification_strings.dart';
+import 'package:localsend_app/util/received_file_name.dart';
 import 'package:localsend_app/util/ui/nav_bar_padding.dart';
 import 'package:localsend_app/widget/custom_progress_bar.dart';
 import 'package:localsend_app/widget/dialogs/cancel_session_dialog.dart';
@@ -330,7 +331,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                 }
 
                 final file = _files[index - 2];
-                final String fileName = receiveSession?.files[file.id]?.desiredName ?? file.fileName;
+                final requestedName = receiveSession?.files[file.id]?.desiredName ?? file.fileName;
 
                 final fileStatus = transferNotifier.getStatus(sessionId: widget.sessionId, fileId: file.id);
                 final savedToGallery = receiveSession?.files[file.id]?.savedToGallery ?? false;
@@ -343,6 +344,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                 } else {
                   filePath = null;
                 }
+
+                final fileName = receiveSession == null ? requestedName : receivedFileName(requestedName, filePath);
 
                 final String? errorMessage;
                 if (receiveSession != null) {
