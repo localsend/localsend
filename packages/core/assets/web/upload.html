@@ -220,6 +220,14 @@
           size: file.size,
           fileType: file.type || 'application/octet-stream'
         };
+        if (typeof file.lastModified === 'number') {
+          var modified = new Date(file.lastModified);
+          // RFC 3339 requires a four-digit year. Invalid dates also fail this check.
+          var year = modified.getUTCFullYear();
+          if (year >= 0 && year <= 9999) {
+            filesDto[fileId].metadata = { modified: modified.toISOString() };
+          }
+        }
       }
 
       var body = JSON.stringify({
