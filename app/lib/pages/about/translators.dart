@@ -86,6 +86,9 @@ const _translators = <AppLocale, List<String>>{
     'Nebojsa Tomic (@nebojsatomic)',
     'Nemanja Dimitrijevic (@nemanya-d)',
   ],
+  AppLocale.te: [
+    '@bnreddy-dev',
+  ],
   AppLocale.th: [
     '@watchakorn-18k',
   ],
