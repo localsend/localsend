@@ -40,6 +40,20 @@ pub(super) struct PendingReceive {
     pub(super) decision_tx: oneshot::Sender<PrepareUploadDecisionV2>,
 }
 
+impl PendingReceive {
+    /// The request in one line: who wants to send how much.
+    pub(super) fn summary(&self) -> String {
+        let count = self.files.len();
+        let total = self.files.values().map(|file| file.size).sum();
+        format!(
+            "{}, {count} file{} ({})",
+            self.alias,
+            if count == 1 { "" } else { "s" },
+            util::format_bytes(total)
+        )
+    }
+}
+
 /// An accepted upload session that is being received.
 pub(super) struct ReceiveSession {
     pub(super) session_id: String,
@@ -555,8 +569,9 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_MESSAGE_BYTES, message_of, receive_into};
+    use super::{MAX_MESSAGE_BYTES, PendingReceive, SenderTarget, message_of, receive_into};
     use localsend::http::server::common::save::FileUploadTarget;
+    use localsend::model::discovery::ProtocolType;
     use localsend::model::transfer::FileDto;
     use std::collections::HashMap;
     use std::path::PathBuf;
@@ -565,6 +580,32 @@ mod tests {
     use std::time::Duration;
     use tokio::sync::{mpsc, oneshot};
     use tokio::task::JoinHandle;
+
+    fn pending(files: HashMap<String, FileDto>) -> PendingReceive {
+        PendingReceive {
+            session_id: "session".to_string(),
+            alias: "Cute Tomato".to_string(),
+            sender: SenderTarget {
+                host: "192.168.0.10".to_string(),
+                port: 53317,
+                protocol: ProtocolType::Https,
+                fingerprint: "tomato".to_string(),
+            },
+            verified: true,
+            files,
+            decision_tx: oneshot::channel().0,
+        }
+    }
+
+    #[test]
+    fn summarizes_a_pending_request() {
+        let one = text_request("", 25);
+        assert_eq!(pending(one.clone()).summary(), "Cute Tomato, 1 file (25 B)");
+
+        let file = one.into_values().next().unwrap();
+        let two = HashMap::from([("a".to_string(), file.clone()), ("b".to_string(), file)]);
+        assert_eq!(pending(two).summary(), "Cute Tomato, 2 files (50 B)");
+    }
 
     fn text_request(preview: &str, size: u64) -> HashMap<String, FileDto> {
         let file = FileDto {

@@ -1,12 +1,12 @@
 use crate::util;
 use crossterm::event::{KeyCode, KeyEvent};
 use localsend::discovery::{ChannelState, Outbound};
-use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, HighlightSpacing, List, ListItem, ListState, Paragraph};
+use ratatui::{Frame, Terminal};
 use std::io::Stdout;
 
 /// One row of the device list: the section headlines, the devices and the
@@ -70,6 +70,9 @@ pub struct DeviceList {
     terminal: Terminal<CrosstermBackend<Stdout>>,
     rows: Vec<Row>,
     list_state: ListState,
+
+    /// Shown above the help, see [DeviceList::set_notice].
+    notice: Option<String>,
 }
 
 impl DeviceList {
@@ -82,6 +85,7 @@ impl DeviceList {
             terminal,
             rows,
             list_state: ListState::default(),
+            notice: None,
         };
         list.select_first_device();
         list.draw();
@@ -116,6 +120,12 @@ impl DeviceList {
             Some(index) => self.list_state.select(Some(index)),
             None => self.select_first_device(),
         }
+    }
+
+    /// Shows a line about something waiting on the main screen, which the list
+    /// covers, or removes it with `None`.
+    pub fn set_notice(&mut self, notice: Option<String>) {
+        self.notice = notice;
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) -> DeviceListOutcome {
@@ -196,29 +206,34 @@ impl DeviceList {
             terminal,
             rows,
             list_state,
+            notice,
         } = self;
-
-        let help = vec![
-            Line::raw(" ↑/↓: navigate  Enter: send  P: pair/unpair  Esc: close"),
-            Line::raw(DIRECTION_LEGEND),
-        ];
-        let _ = terminal.draw(|frame| {
-            let [main_area, help_area] =
-                Layout::vertical([Constraint::Fill(1), Constraint::Length(2)]).areas(frame.area());
-
-            let list = List::new(rows.iter().map(row_item))
-                .block(
-                    Block::default()
-                        .borders(Borders::ALL)
-                        .title_top(" Devices "),
-                )
-                .highlight_spacing(HighlightSpacing::Always)
-                .highlight_style(Style::default().bg(Color::DarkGray).fg(Color::White));
-            frame.render_stateful_widget(list, main_area, list_state);
-
-            frame.render_widget(Paragraph::new(help), help_area);
-        });
+        let _ = terminal.draw(|frame| render(frame, rows, list_state, notice.as_deref()));
     }
+}
+
+fn render(frame: &mut Frame, rows: &[Row], list_state: &mut ListState, notice: Option<&str>) {
+    let help = vec![
+        Line::raw(" ↑/↓: navigate  Enter: send  P: pair/unpair  Esc: close"),
+        Line::raw(DIRECTION_LEGEND),
+    ];
+    let (notice_height, notice) = util::notice_line(notice);
+    let [main_area, notice_area, help_area] =
+        Layout::vertical([Constraint::Fill(1), notice_height, Constraint::Length(2)])
+            .areas(frame.area());
+
+    let list = List::new(rows.iter().map(row_item))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title_top(" Devices "),
+        )
+        .highlight_spacing(HighlightSpacing::Always)
+        .highlight_style(Style::default().bg(Color::DarkGray).fg(Color::White));
+    frame.render_stateful_widget(list, main_area, list_state);
+
+    frame.render_widget(notice, notice_area);
+    frame.render_widget(Paragraph::new(help), help_area);
 }
 
 fn row_item(row: &Row) -> ListItem<'_> {
@@ -299,6 +314,7 @@ fn shorten_host(host: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
     use ratatui::widgets::Widget;
@@ -359,6 +375,33 @@ mod tests {
         });
 
         assert_eq!(rendered(&row), "  [-] Wise Cherry (offline)");
+    }
+
+    /// The lines of the whole list as drawn on a small terminal.
+    fn screen(notice: Option<&str>) -> Vec<String> {
+        let mut terminal = Terminal::new(TestBackend::new(60, 8)).unwrap();
+        let rows = [Row::Header("Paired"), Row::Empty];
+        terminal
+            .draw(|frame| render(frame, &rows, &mut ListState::default(), notice))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        buffer
+            .content()
+            .chunks(60)
+            .map(|line| line.iter().map(|cell| cell.symbol()).collect::<String>())
+            .map(|line| line.trim_end().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn test_notice_is_shown_above_the_help() {
+        let without = screen(None);
+        let with = screen(Some("Cute Tomato is waiting"));
+
+        assert!(without[5].starts_with('└'));
+        assert!(with[4].starts_with('└'));
+        assert_eq!(with[5], " Cute Tomato is waiting");
+        assert_eq!(with[6..], without[6..], "the help must stay in place");
     }
 
     #[test]
