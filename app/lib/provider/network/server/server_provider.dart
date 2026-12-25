@@ -182,12 +182,12 @@ class ServerService extends Notifier<ServerState?> {
           ),
         );
 
-    final started = Completer<void>();
+    final started = Completer<HttpServerStartedEvent>();
     final subscription = events.listen(
       (event) {
         if (event is HttpServerStartedEvent) {
           if (!started.isCompleted) {
-            started.complete();
+            started.complete(event);
           }
           return;
         }
@@ -202,8 +202,9 @@ class ServerService extends Notifier<ServerState?> {
       },
     );
 
+    final HttpServerStartedEvent startedEvent;
     try {
-      await started.future;
+      startedEvent = await started.future;
     } catch (e) {
       await subscription.cancel();
       _syncServerState(alias: alias, port: port, https: https, serverRunning: false, download: false);
@@ -217,6 +218,7 @@ class ServerService extends Notifier<ServerState?> {
       alias: alias,
       port: port,
       https: https,
+      ipv6Bound: startedEvent.ipv6Bound,
       session: null,
       web: web,
     );

@@ -298,6 +298,51 @@ async fn test_transfer_with_matching_fingerprint() {
     );
 }
 
+#[tokio::test]
+async fn test_authenticated_sender_can_cancel_an_accepted_session_after_changing_address() {
+    let receiver = generate_identity();
+    let server = start_tls_server(&receiver).await;
+    let sender = generate_identity();
+    let owner = client(&sender, Some(&receiver.fingerprint));
+    let other = client(&generate_identity(), Some(&receiver.fingerprint));
+    let files = [file_dto("pending", 32)];
+    let prepare = |host| {
+        owner.prepare_upload(
+            ProtocolType::Https,
+            host,
+            server.port,
+            None,
+            prepare_upload_request(&sender, &files),
+            None,
+            CancellationToken::new(),
+        )
+    };
+
+    let original = prepare("127.0.0.1").await.unwrap().response.unwrap();
+    let wrong_identity = other
+        .cancel(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            &original.session_id,
+        )
+        .await;
+    assert!(matches!(wrong_identity, Err(ClientError::StatusCode(e)) if e.status == 403));
+    assert!(matches!(prepare("::1").await, Err(ClientError::StatusCode(e)) if e.status == 409));
+
+    owner
+        .cancel(
+            ProtocolType::Https,
+            "::1",
+            server.port,
+            &original.session_id,
+        )
+        .await
+        .unwrap();
+    let replacement = prepare("::1").await.unwrap().response.unwrap();
+    assert_ne!(replacement.session_id, original.session_id);
+}
+
 /// The peer presents a valid self-signed certificate, but not the one that was
 /// discovered. The handshake must fail, and the request must never reach the
 /// application layer of the impostor.

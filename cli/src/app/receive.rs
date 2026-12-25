@@ -157,7 +157,7 @@ async fn receive_into(
 impl App {
     pub(super) fn handle_server_event(&mut self, event: ServerEventV2) {
         match event {
-            ServerEventV2::Register { ip, info } => {
+            ServerEventV2::Register { ip, info, .. } => {
                 self.device_confirmed(ip.to_string(), info);
             }
             ServerEventV2::PrepareUpload {

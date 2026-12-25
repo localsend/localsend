@@ -11,9 +11,9 @@ class HttpServerService {
 
   bool get running => _server != null;
 
-  /// Starts the server and returns the stream of server events.
+  /// Starts the server and returns its listener status and event stream.
   /// The stream ends when the server is stopped.
-  Future<Stream<RsServerEvent>> start({
+  Future<({bool ipv6Bound, Stream<RsServerEvent> events})> start({
     required int port,
     required TlsConfig? tls,
     required String alias,
@@ -44,7 +44,7 @@ class HttpServerService {
       showToken: showToken,
     );
     _server = server;
-    return server.listen();
+    return (ipv6Bound: server.ipv6Bound(), events: server.listen());
   }
 
   /// Answers a pending prepare-upload request.

@@ -33,7 +33,11 @@ pub enum RsServerEvent {
     /// On TLS, this event is only emitted when `info.fingerprint` matches the
     /// fingerprint of the client certificate verified during the mTLS
     /// handshake, so the fingerprint cannot be spoofed.
-    Register { ip: String, info: RegisterDtoV2 },
+    Register {
+        ip: String,
+        ingress_interface: Option<String>,
+        info: RegisterDtoV2,
+    },
 
     /// A sender requests to upload files via `POST /api/localsend/v2/prepare-upload`.
     PrepareUpload {
@@ -295,6 +299,12 @@ pub async fn start_server(
 }
 
 impl RsHttpServer {
+    /// Whether the server bound its IPv6 listener.
+    #[frb(sync)]
+    pub fn ipv6_bound(&self) -> bool {
+        self.instance.handle.ipv6_bound()
+    }
+
     /// Emits server events until the server is stopped.
     /// Can only be listened to once.
     ///
@@ -363,9 +373,14 @@ impl RsHttpServer {
         event: ServerEventV2,
     ) -> bool {
         match event {
-            ServerEventV2::Register { ip, info } => sink
+            ServerEventV2::Register {
+                ip,
+                ingress_interface,
+                info,
+            } => sink
                 .add(RsServerEvent::Register {
                     ip: ip.to_string(),
+                    ingress_interface,
                     info,
                 })
                 .is_ok(),
