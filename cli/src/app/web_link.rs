@@ -108,7 +108,7 @@ impl App {
     /// Restarts the server in plain-HTTP mode offering `picked` for download
     /// and prints the links to open in a browser.
     pub(super) async fn enable_web_share(&mut self, picked: Vec<PathBuf>) {
-        let (files, paths, total_bytes) = sending::collect_files(&mut self.ui, picked);
+        let (files, paths, total_bytes, _) = sending::collect_files(&mut self.ui, picked);
         if files.is_empty() {
             self.ui.log(Category::Send, "No files selected");
             return;

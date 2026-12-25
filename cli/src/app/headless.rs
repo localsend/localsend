@@ -104,10 +104,8 @@ pub(super) async fn run(
                 }
             }
             AppEvent::SendEnded { success } => {
-                break match success {
-                    true => Ok(()),
-                    false => Err(anyhow::anyhow!("Transfer failed")),
-                };
+                let skipped = send.as_ref().map_or(0, |send| send.skipped);
+                break sending::send_result(success, skipped);
             }
             // No keyboard, no accepted receive sessions and no web links in
             // this mode.
