@@ -335,10 +335,13 @@ impl RTCReceiveController {
             return Err(anyhow::anyhow!("Files already received"));
         };
 
-        let Ok(files) = files_rx.await else {
+        let Ok(mut files) = files_rx.await else {
             return Err(anyhow::anyhow!("Files channel closed"));
         };
 
+        files
+            .iter_mut()
+            .for_each(super::model::preserve_preview_for_dart);
         Ok(files)
     }
 

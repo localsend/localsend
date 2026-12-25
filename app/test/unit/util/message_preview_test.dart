@@ -5,7 +5,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('short UTF-8 messages are decoded without changing the contents', () {
-    for (final text in ['', 'Hello', '你好 👋\nhttps://localsend.org']) {
+    for (final text in ['', 'Hello', '\uFEFF', '\uFEFFLabel 32\n', '\uFEFF\uFEFFtext', 'a\uFEFFb', '你好 👋\nhttps://localsend.org']) {
       expect(createMessagePreview(utf8.encode(text)), text);
     }
   });

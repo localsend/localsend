@@ -34,7 +34,7 @@ class ReceivePageVm {
   final bool showSenderInfo;
   final List<FileDto> files;
   final String? message;
-  final bool isLink;
+  final Uri? link;
   final void Function() onAccept;
   final void Function() onDecline;
   final void Function() onClose;
@@ -48,7 +48,14 @@ class ReceivePageVm {
     required this.onAccept,
     required this.onDecline,
     required this.onClose,
-  }) : isLink = message != null && !message.trim().contains(RegExp(r'\s')) && (Uri.tryParse(message.trim())?.isAbsolute ?? false);
+  }) : link = _parseLink(message);
+
+  static Uri? _parseLink(String? message) {
+    final text = message?.trim();
+    if (text == null || text.contains(RegExp(r'\s'))) return null;
+    final uri = Uri.tryParse(text);
+    return uri != null && uri.isAbsolute ? uri : null;
+  }
 }
 
 class ReceivePage extends StatefulWidget {
@@ -155,7 +162,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
                                       children: [
                                         Text(
                                           vm.message != null
-                                              ? (vm.isLink ? t.receivePage.subTitleLink : t.receivePage.subTitleMessage)
+                                              ? (vm.link != null ? t.receivePage.subTitleLink : t.receivePage.subTitleMessage)
                                               : t.receivePage.subTitle(n: vm.files.length),
                                           style: smallUi ? null : Theme.of(context).textTheme.titleLarge,
                                           textAlign: TextAlign.center,
@@ -243,7 +250,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
                                                     icon: Icon(Icons.copy),
                                                     label: Text(t.general.copy),
                                                   ),
-                                                  if (vm.isLink)
+                                                  if (vm.link case final link?)
                                                     ElevatedButton.icon(
                                                       style: ElevatedButton.styleFrom(
                                                         backgroundColor: Theme.of(context).colorScheme.primary,
@@ -251,7 +258,7 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
                                                       ),
                                                       onPressed: () {
                                                         // ignore: discarded_futures
-                                                        launchUrl(Uri.parse(vm.message!), mode: LaunchMode.externalApplication);
+                                                        launchUrl(link, mode: LaunchMode.externalApplication);
                                                         vm.onAccept();
                                                         context.global.dispatch(NavigateAction.popUntil<WebSharePage>());
                                                       },
