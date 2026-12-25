@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
@@ -181,7 +182,7 @@ void main() {
 
   FavoriteDevice savedFavorite(WidgetTester tester) => tester.element(find.text('Edit favorite')).ref.read(favoritesProvider).single;
 
-  testWidgets('only a changed name becomes a custom name', (tester) async {
+  testWidgets('a typed name becomes a custom name', (tester) async {
     // Device names can have surrounding spaces.
     final spaced = _favorite.copyWith(alias: 'Nearby device ');
     when(persistence.getFavorites()).thenReturn([spaced]);
@@ -231,7 +232,152 @@ void main() {
       await discoverFavorite(tester, 'Nearby device');
       expect(savedFavorite(tester), _favorite);
     });
+
+    testWidgets('explains that the name stays while the device is not nearby', (tester) async {
+      await pumpEditor(tester, favorite: renamed);
+      final explanation = find.text(t.dialogs.favoriteEditDialog.nameUnavailable);
+
+      await openEditor(tester);
+      expect(explanation, findsNothing);
+
+      await tester.enterText(find.byType(TextFormField).first, '');
+      await tester.pumpAndSettle();
+      expect(explanation, findsOneWidget);
+
+      await tester.enterText(find.byType(TextFormField).first, 'N');
+      await tester.pumpAndSettle();
+      expect(explanation, findsNothing);
+
+      await tester.enterText(find.byType(TextFormField).first, '');
+      await tester.pumpAndSettle();
+      expect(explanation, findsOneWidget);
+
+      await discoverFavorite(tester, 'Nearby device');
+      await tester.pumpAndSettle();
+      expect(explanation, findsNothing);
+    });
+
+    testWidgets('the same name typed again before the device shows up is kept', (tester) async {
+      await pumpEditor(tester, favorite: renamed);
+      await clearName(tester);
+
+      // Reopen the editor with the saved favorite, which follows the device now.
+      await pumpEditor(tester, favorite: savedFavorite(tester));
+      await openEditor(tester);
+      await tester.enterText(find.byType(TextFormField).first, 'Nickname');
+      await tester.tap(find.text(t.general.confirm));
+      await tester.pumpAndSettle();
+
+      await discoverFavorite(tester, 'Nearby device');
+      expect(savedFavorite(tester), renamed);
+    });
   });
+
+  testWidgets('an automatic name is only shown as a hint', (tester) async {
+    await pumpEditor(tester);
+    await openEditor(tester);
+    final auto = t.dialogs.favoriteEditDialog.auto;
+    final nameField = find.byType(TextFormField).first;
+
+    expect(tester.widget<TextFormField>(nameField).controller!.text, '');
+    expect(find.text('Nearby device $auto'), findsOneWidget);
+
+    await tester.enterText(nameField, 'Nickname');
+    await tester.enterText(nameField, '');
+    await tester.pumpAndSettle();
+    expect(find.text(t.dialogs.favoriteEditDialog.nameUnavailable), findsNothing);
+
+    await discoverFavorite(tester, 'Renamed device');
+    await tester.pumpAndSettle();
+    expect(find.text('Renamed device $auto'), findsOneWidget);
+  });
+
+  Future<void> enterNames(WidgetTester tester, List<String> names) async {
+    for (final name in names) {
+      await tester.enterText(find.byType(TextFormField).first, name);
+      // The undo history only records changes after a pause.
+      await tester.pump(const Duration(seconds: 1));
+    }
+  }
+
+  Future<void> undo(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+  }
+
+  final custom = _favorite.copyWith(alias: 'Nickname', customAlias: true);
+
+  for (final nearby in [false, true]) {
+    group(nearby ? 'with the device nearby' : 'with the device not nearby', () {
+      // The custom name after saving, or null if the favorite follows the device.
+      for (final (description, favorite, edit, customName) in <(String, FavoriteDevice, Future<void> Function(WidgetTester), String?)>[
+        ('an untouched automatic name follows the device', _favorite, (_) async {}, null),
+        ('an untouched custom name is kept', custom, (_) async {}, 'Nickname'),
+        ('a cleared custom name follows the device', custom, (tester) => enterNames(tester, ['']), null),
+        ('an automatic name typed again is kept', _favorite, (tester) => enterNames(tester, ['', 'Nearby device']), 'Nearby device'),
+        ('a custom name typed again is kept', custom, (tester) => enterNames(tester, ['', 'Nickname']), 'Nickname'),
+        ('a typed and removed name follows the device', _favorite, (tester) => enterNames(tester, ['N', 'Nickname', ' ']), null),
+        ('an untouched automatic one-letter name follows the device', _favorite.copyWith(alias: 'X'), (_) async {}, null),
+        ('an automatic one-letter name typed again is kept', _favorite.copyWith(alias: 'X'), (tester) => enterNames(tester, ['X']), 'X'),
+        ('a typed one-letter name is kept', _favorite, (tester) => enterNames(tester, ['X']), 'X'),
+        ('an untouched custom one-letter name is kept', custom.copyWith(alias: 'X'), (_) async {}, 'X'),
+        (
+          'clearing an automatic name and undoing it follows the device',
+          _favorite,
+          (tester) async {
+            await enterNames(tester, ['']);
+            await undo(tester);
+          },
+          null,
+        ),
+        (
+          'typing a name and undoing it follows the device',
+          _favorite,
+          (tester) async {
+            await enterNames(tester, ['Nickname']);
+            await undo(tester);
+            expect(find.text('Nickname'), findsNothing);
+          },
+          null,
+        ),
+        (
+          'clearing a custom name and undoing it keeps the name',
+          custom,
+          (tester) async {
+            await enterNames(tester, ['']);
+            await undo(tester);
+            expect(find.text('Nickname'), findsOneWidget);
+            expect(find.text(t.dialogs.favoriteEditDialog.nameUnavailable), findsNothing);
+          },
+          'Nickname',
+        ),
+      ]) {
+        testWidgets(description, (tester) async {
+          when(persistence.getFavorites()).thenReturn([favorite]);
+          final deviceName = favorite.customAlias ? 'Nearby device' : favorite.alias;
+          await pumpEditor(tester, favorite: favorite);
+          if (nearby) {
+            await discoverFavorite(tester, deviceName);
+          }
+
+          await openEditor(tester);
+          await tester.showKeyboard(find.byType(TextFormField).first);
+          await tester.pump(const Duration(seconds: 1));
+          await edit(tester);
+          await tester.tap(find.text(t.general.confirm));
+          await tester.pumpAndSettle();
+
+          expect(savedFavorite(tester).customAlias, customName != null);
+          expect(savedFavorite(tester).alias, customName ?? (nearby ? deviceName : favorite.alias));
+
+          await discoverFavorite(tester, 'Renamed device');
+          expect(savedFavorite(tester).alias, customName ?? 'Renamed device');
+        }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+      }
+    });
+  }
 
   group('adding a favorite', () {
     Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice, String? name}) async {
