@@ -155,7 +155,7 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
   @override
   Future<List<CrossFile>> reduce() async {
     _logger.info('Reading files in $directoryPath');
-    final newFiles = <CrossFile>[];
+    final directoryFiles = <String, CrossFile>{};
     final directoryName = p.basename(directoryPath);
     final sendIgnore = SendIgnore();
     await for (final entity in Directory(directoryPath).list(recursive: true)) {
@@ -177,7 +177,7 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
         _logger.info('Add file $relative');
 
         final metadata = await readFileMetadata(path: entity.path);
-        final file = CrossFile(
+        directoryFiles[entity.path] = CrossFile(
           name: relative,
           fileType: relative.guessFileType(),
           size: entity.lengthSync(),
@@ -188,18 +188,20 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
           lastModified: metadata?.modified,
           lastAccessed: metadata?.accessed,
         );
-
-        final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: file));
-        if (!isAlreadySelect) {
-          newFiles.add(file);
-        }
       }
     }
 
-    return List.unmodifiable([
-      ...state,
-      ...newFiles,
-    ]);
+    // Adding a parent folder can extend an existing send path, but adding a subfolder must never shorten it.
+    final selection = <CrossFile>[];
+    for (final selected in state) {
+      final match = directoryFiles.remove(selected.path);
+      if (match != null && match.name.endsWith('/${selected.name}')) {
+        selection.add(selected.copyWith(name: match.name));
+      } else {
+        selection.add(selected);
+      }
+    }
+    return List.unmodifiable([...selection, ...directoryFiles.values]);
   }
 }
 
