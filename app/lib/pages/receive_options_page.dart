@@ -12,6 +12,7 @@ import 'package:localsend_app/widget/custom_icon_button.dart';
 import 'package:localsend_app/widget/dialogs/file_name_input_dialog.dart';
 import 'package:localsend_app/widget/dialogs/quick_actions_dialog.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
+import 'package:localsend_isolates/util/file_path_helper.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
@@ -170,12 +171,12 @@ class ReceiveOptionsPage extends StatelessWidget {
                               final result = await showDialog<String>(
                                 context: context,
                                 builder: (_) => FileNameInputDialog(
-                                  originalName: file.fileName,
-                                  initialName: selectState[file.id]!,
+                                  originalName: file.fileName.split('/').last,
+                                  initialName: selectState[file.id]!.split('/').last,
                                 ),
                               );
                               if (result != null) {
-                                ref.notifier(selectedReceivingFilesProvider).rename(file.id, result);
+                                ref.notifier(selectedReceivingFilesProvider).rename(file.id, selectState[file.id]!.withLeafName(result));
                               }
                             },
                       child: const Icon(Icons.edit),
