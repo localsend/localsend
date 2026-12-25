@@ -28,46 +28,67 @@ pub(super) enum Intent {
 
     /// 1-9: send files to the device on that hotkey slot.
     PickDevice(u8),
+
+    /// T+1-9: write a text message to the device on that hotkey slot.
+    ComposeText(u8),
 }
 
-/// Decodes key presses into [Intent]s, tracking the `W` half of the W+S /
-/// W+R chords across presses.
+/// The first key of a two-key chord.
+#[derive(Clone, Copy)]
+enum Chord {
+    /// `W`, followed by `S` or `R`.
+    Web,
+
+    /// `T`, followed by a device slot.
+    Text,
+}
+
+/// Decodes key presses into [Intent]s, tracking the first half of the
+/// W+S / W+R / T+1-9 chords across presses.
 pub(super) struct KeyDecoder {
-    /// Whether the previously pressed key was `W`.
-    chord_w: bool,
+    /// The chord the previously pressed key started.
+    chord: Option<Chord>,
 }
 
 impl KeyDecoder {
     pub(super) fn new() -> Self {
-        Self { chord_w: false }
+        Self { chord: None }
     }
 
     /// Decodes a key press; keys without a meaning decode to `None`.
     pub(super) fn decode(&mut self, key: KeyEvent, overlay_open: bool) -> Option<Intent> {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            self.chord_w = false;
+            self.chord = None;
             return Some(Intent::Cancel);
         }
         if overlay_open {
             return Some(Intent::Overlay(key));
         }
         let KeyCode::Char(c) = key.code else {
-            self.chord_w = false;
+            self.chord = None;
             return None;
         };
-        let chord_w = std::mem::replace(&mut self.chord_w, false);
-        match c.to_ascii_lowercase() {
-            's' if chord_w => Some(Intent::ToggleWebShare),
-            'r' if chord_w => Some(Intent::ToggleWebReceive),
-            'w' => {
-                self.chord_w = true;
+        if !key.modifiers.difference(KeyModifiers::SHIFT).is_empty() {
+            self.chord = None;
+            return None;
+        }
+        match (self.chord.take(), c.to_ascii_lowercase()) {
+            (Some(Chord::Web), 's') => Some(Intent::ToggleWebShare),
+            (Some(Chord::Web), 'r') => Some(Intent::ToggleWebReceive),
+            (Some(Chord::Text), '1'..='9') => Some(Intent::ComposeText(c as u8 - b'0')),
+            (_, 'w') => {
+                self.chord = Some(Chord::Web);
                 None
             }
-            'y' => Some(Intent::Answer(Answer::Accept)),
-            'n' => Some(Intent::Answer(Answer::Decline)),
-            'p' => Some(Intent::Answer(Answer::AcceptAndPair)),
-            'd' => Some(Intent::OpenDeviceList),
-            '1'..='9' => Some(Intent::PickDevice(c as u8 - b'0')),
+            (_, 't') => {
+                self.chord = Some(Chord::Text);
+                None
+            }
+            (_, 'y') => Some(Intent::Answer(Answer::Accept)),
+            (_, 'n') => Some(Intent::Answer(Answer::Decline)),
+            (_, 'p') => Some(Intent::Answer(Answer::AcceptAndPair)),
+            (_, 'd') => Some(Intent::OpenDeviceList),
+            (_, '1'..='9') => Some(Intent::PickDevice(c as u8 - b'0')),
             _ => None,
         }
     }
@@ -154,6 +175,83 @@ mod tests {
             Some(Intent::Overlay(char_key('d')))
         );
         assert_eq!(decoder.decode(ctrl_c, true), Some(Intent::Cancel));
+    }
+
+    #[test]
+    fn decodes_the_text_chord() {
+        let mut decoder = KeyDecoder::new();
+
+        assert_eq!(decoder.decode(char_key('t'), false), None);
+        assert_eq!(
+            decoder.decode(char_key('3'), false),
+            Some(Intent::ComposeText(3))
+        );
+        // The chord was consumed: a plain digit picks files again.
+        assert_eq!(
+            decoder.decode(char_key('3'), false),
+            Some(Intent::PickDevice(3))
+        );
+
+        assert_eq!(decoder.decode(char_key('T'), false), None);
+        assert_eq!(
+            decoder.decode(char_key('9'), false),
+            Some(Intent::ComposeText(9))
+        );
+
+        let shift_t = KeyEvent::new(KeyCode::Char('T'), KeyModifiers::SHIFT);
+        assert_eq!(decoder.decode(shift_t, false), None);
+        assert_eq!(
+            decoder.decode(char_key('1'), false),
+            Some(Intent::ComposeText(1))
+        );
+    }
+
+    #[test]
+    fn modified_keys_do_not_activate_shortcuts() {
+        let mut decoder = KeyDecoder::new();
+        let ctrl_t = KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+        let ctrl_d = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
+        let alt_1 = KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT);
+
+        // Ctrl+T must not start the text chord, so a following 1 picks files.
+        assert_eq!(decoder.decode(ctrl_t, false), None);
+        assert_eq!(
+            decoder.decode(char_key('1'), false),
+            Some(Intent::PickDevice(1))
+        );
+
+        assert_eq!(decoder.decode(ctrl_d, false), None);
+        assert_eq!(decoder.decode(alt_1, false), None);
+    }
+
+    #[test]
+    fn any_other_key_ends_the_text_chord() {
+        let mut decoder = KeyDecoder::new();
+
+        assert_eq!(decoder.decode(char_key('t'), false), None);
+        assert_eq!(decoder.decode(char_key('0'), false), None);
+        assert_eq!(
+            decoder.decode(char_key('1'), false),
+            Some(Intent::PickDevice(1))
+        );
+
+        assert_eq!(decoder.decode(char_key('t'), false), None);
+        assert_eq!(
+            decoder.decode(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), false),
+            None
+        );
+        assert_eq!(
+            decoder.decode(char_key('1'), false),
+            Some(Intent::PickDevice(1))
+        );
+
+        // T then W: the web chord takes over.
+        assert_eq!(decoder.decode(char_key('t'), false), None);
+        assert_eq!(decoder.decode(char_key('w'), false), None);
+        assert_eq!(
+            decoder.decode(char_key('s'), false),
+            Some(Intent::ToggleWebShare)
+        );
     }
 
     #[test]

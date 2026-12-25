@@ -57,6 +57,9 @@ pub enum DeviceListOutcome {
     /// The user wants to send files to this device.
     Send { fingerprint: String },
 
+    /// The user wants to send a text message to this device.
+    SendText { fingerprint: String },
+
     /// The user wants to pair this discovered device.
     Pair { fingerprint: String },
 
@@ -70,18 +73,22 @@ pub struct DeviceList {
     terminal: Terminal<CrosstermBackend<Stdout>>,
     rows: Vec<Row>,
     list_state: ListState,
+
+    /// Whether T offers sending a text message.
+    offers_text: bool,
 }
 
 impl DeviceList {
     /// Enters the alternate screen and shows the list.
     /// The caller must suspend the log UI first and resume it after [DeviceList::close].
-    pub fn open(rows: Vec<Row>) -> anyhow::Result<Self> {
+    pub fn open(rows: Vec<Row>, offers_text: bool) -> anyhow::Result<Self> {
         util::enter_alternate_screen()?;
         let terminal = Terminal::new(CrosstermBackend::new(std::io::stdout()))?;
         let mut list = Self {
             terminal,
             rows,
             list_state: ListState::default(),
+            offers_text,
         };
         list.select_first_device();
         list.draw();
@@ -125,11 +132,15 @@ impl DeviceList {
             KeyCode::Up => self.move_cursor(-1),
             KeyCode::Down => self.move_cursor(1),
             KeyCode::Enter => {
-                // A paired device that was never discovered has no address.
-                if let Some(device) = self.selected_device()
-                    && !device.hosts.is_empty()
-                {
+                if let Some(device) = self.selected_dialable_device() {
                     return DeviceListOutcome::Send {
+                        fingerprint: device.fingerprint.clone(),
+                    };
+                }
+            }
+            KeyCode::Char(c) if self.offers_text && c.eq_ignore_ascii_case(&'t') => {
+                if let Some(device) = self.selected_dialable_device() {
+                    return DeviceListOutcome::SendText {
                         fingerprint: device.fingerprint.clone(),
                     };
                 }
@@ -172,6 +183,13 @@ impl DeviceList {
         }
     }
 
+    /// The highlighted device if it can be sent to: a paired device that was
+    /// never discovered has no address.
+    fn selected_dialable_device(&self) -> Option<&DeviceRow> {
+        self.selected_device()
+            .filter(|device| !device.hosts.is_empty())
+    }
+
     fn select_first_device(&mut self) {
         let first = self.device_rows().next().map(|(index, _)| index);
         self.list_state.select(first);
@@ -196,12 +214,14 @@ impl DeviceList {
             terminal,
             rows,
             list_state,
+            offers_text,
         } = self;
 
-        let help = vec![
-            Line::raw(" ↑/↓: navigate  Enter: send  P: pair/unpair  Esc: close"),
-            Line::raw(DIRECTION_LEGEND),
-        ];
+        let actions = match offers_text {
+            true => " ↑/↓: navigate  Enter: send files  T: send text  P: pair/unpair  Esc: close",
+            false => " ↑/↓: navigate  Enter: send  P: pair/unpair  Esc: close",
+        };
+        let help = vec![Line::raw(actions), Line::raw(DIRECTION_LEGEND)];
         let _ = terminal.draw(|frame| {
             let [main_area, help_area] =
                 Layout::vertical([Constraint::Fill(1), Constraint::Length(2)]).areas(frame.area());

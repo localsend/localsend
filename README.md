@@ -205,8 +205,12 @@ localsend-cli send --to "Cute Tomato" --text "https://localsend.org"
 echo "Hello" | localsend-cli send --to "Cute Tomato" --text -
 ```
 
-A single trailing line break is dropped from stdin. Text longer than 64 KB is sent as
+A single trailing line break is dropped from stdin. Text longer than 16 KB is sent as
 a `.txt` file instead. Stdin must be UTF-8 and at most 16 MB; send other data as a file.
+
+In the interactive mode (`localsend-cli` without a command), press `T` followed by a
+device's number, or `T` on a device in the device list (`D`), to write a message:
+Enter starts a new line, `Ctrl+S` sends it and `Esc` cancels.
 
 Directories are collected recursively. Their selected root names and nested paths
 are preserved on the receiver. Empty directories are not sent because LocalSend
