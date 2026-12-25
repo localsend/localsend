@@ -186,7 +186,8 @@ class ReceiveHistoryPage extends StatelessWidget {
                             children: [
                               const SizedBox(height: 3),
                               Text(
-                                entry.fileName,
+                                // A message can be very long, so only lay out the visible start.
+                                entry.fileName.characters.take(256).string,
                                 style: const TextStyle(fontSize: 16),
                                 maxLines: 1,
                                 overflow: TextOverflow.fade,
