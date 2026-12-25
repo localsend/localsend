@@ -12,6 +12,7 @@ import 'package:localsend_app/model/persistence/receive_history_entry.dart';
 import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/provider/window_dimensions_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
+import 'package:localsend_app/util/listening_port.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
 import 'package:localsend_app/util/native/context_menu_helper.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
@@ -341,7 +342,8 @@ class PersistenceService {
   }
 
   int getPort() {
-    return _prefs.getInt(_portKey) ?? defaultPort;
+    final port = _prefs.getInt(_portKey);
+    return port != null && isValidListeningPort(port) ? port : defaultPort;
   }
 
   Future<void> setPort(int port) async {
