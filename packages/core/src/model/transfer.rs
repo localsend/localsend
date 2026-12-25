@@ -256,9 +256,16 @@ mod tests {
 
     #[test]
     fn formats_nanosecond_timestamp() {
-        let time = SystemTime::UNIX_EPOCH + Duration::from_nanos(123_456_789);
+        // `SystemTime` on Windows only has 100 ns resolution, so the last two
+        // digits would be truncated there.
+        #[cfg(not(windows))]
+        let (nanos, expected) = (123_456_789, "1970-01-01T00:00:00.123456789Z");
+        #[cfg(windows)]
+        let (nanos, expected) = (123_456_700, "1970-01-01T00:00:00.1234567Z");
+
+        let time = SystemTime::UNIX_EPOCH + Duration::from_nanos(nanos);
         let formatted = format_timestamp(time).unwrap();
-        assert_eq!(formatted, "1970-01-01T00:00:00.123456789Z");
+        assert_eq!(formatted, expected);
         assert_eq!(parse_timestamp(&formatted), Some(time));
     }
 
