@@ -100,7 +100,7 @@ void main() {
     when(persistence.setFavorites(any)).thenAnswer((_) async {});
   });
 
-  Future<void> pumpEditor(WidgetTester tester) async {
+  Future<void> pumpEditor(WidgetTester tester, {FavoriteDevice favorite = _favorite}) async {
     await tester.pumpWidget(
       RefenaScope(
         overrides: [persistenceProvider.overrideWithValue(persistence)],
@@ -109,7 +109,7 @@ void main() {
             builder: (context) => TextButton(
               onPressed: () => showDialog<void>(
                 context: context,
-                builder: (_) => const FavoriteEditDialog(favorite: _favorite),
+                builder: (_) => FavoriteEditDialog(favorite: favorite),
               ),
               child: const Text('Edit favorite'),
             ),
@@ -163,6 +163,21 @@ void main() {
     verify(persistence.setFavorites(argThat(predicate<List<FavoriteDevice>>((devices) => devices.single.alias == 'Changed')))).called(1);
     expect(find.byType(FavoriteEditDialog), findsNothing);
     expect(find.text('Edit favorite'), findsOneWidget);
+  });
+
+  testWidgets('deleting one of two favorites for the same device removes the edited one', (tester) async {
+    final first = _favorite.copyWith(id: 'first-id', alias: 'Front desk');
+    final second = _favorite.copyWith(id: 'second-id', alias: 'Back desk');
+    when(persistence.getFavorites()).thenReturn([first, second]);
+    await pumpEditor(tester, favorite: second);
+    await openEditor(tester);
+
+    await tester.tap(find.text(t.general.delete));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, t.general.delete));
+    await tester.pumpAndSettle();
+
+    verify(persistence.setFavorites([first])).called(1);
   });
 
   group('adding a favorite', () {
