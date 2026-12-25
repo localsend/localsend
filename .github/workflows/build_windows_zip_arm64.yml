@@ -104,9 +104,9 @@ jobs:
           $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\arm64\signtool.exe' | Select-Object -Last 1
           & $signtool.FullName verify /pa /v app\build\windows\arm64\runner\Release\localsend_app.exe
 
-      - name: Create empty settings.json
+      - name: Mark the ZIP as portable without overwriting user settings
         working-directory: app
-        run: echo {} > build/windows/arm64/runner/Release/settings.json
+        run: New-Item -ItemType File -Path build/windows/arm64/runner/Release/localsend.portable
 
       # support/build/windows only carries x64 runtime DLLs, so take the arm64 ones from the Visual Studio redist
       - name: Add DLL files

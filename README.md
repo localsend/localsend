@@ -116,9 +116,12 @@ See [troubleshooting](#troubleshooting) for more information.
 
 (Introduced in v1.13.0)
 
-Create a file named `settings.json` located in the same directory as the executable.
-This file can be empty.
-The app will use this file to store settings instead of the default location.
+The Windows ZIP includes a `localsend.portable` marker. LocalSend creates `settings.json` next to the executable on first launch.
+If LocalSend cannot create the file, it uses the default settings location.
+You can extract a newer ZIP into the same folder without replacing your settings.
+
+To enable portable mode manually on any desktop platform, create an empty `settings.json` next to the executable.
+To return to the default settings location, close LocalSend and move both `settings.json` and `localsend.portable` (if present) out of that folder.
 
 **Start hidden**
 

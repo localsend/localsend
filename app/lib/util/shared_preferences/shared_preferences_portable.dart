@@ -1,25 +1,42 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:localsend_app/util/shared_preferences/shared_preferences_file.dart';
 import 'package:logging/logging.dart';
-import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 
 final _logger = Logger('SharedPreferencesPortable');
 
-/// Custom implementation of SharedPreferencesStorePlatform
-/// that uses a file named settings.json located next to the executable.
-/// This is used to for portable mode.
+/// Stores portable settings next to the executable.
 class SharedPreferencesPortable extends SharedPreferencesFile {
-  SharedPreferencesPortable() : super(filePath: _getSettingsPathFromExecutable(), beautify: true);
-}
+  SharedPreferencesPortable._(String filePath) : super(filePath: filePath, beautify: true);
 
-/// Returns the absolute path to the settings.json file next to the executable.
-String _getSettingsPathFromExecutable() {
-  return buildSettingsPath(
-    executablePath: _resolveExecutable(),
-    fallbackDirectory: () => Directory.current.path,
-  );
+  static SharedPreferencesPortable? tryCreate({String? executablePath}) {
+    final settingsPath = buildSettingsPath(
+      executablePath: executablePath ?? _resolveExecutable(),
+      fallbackDirectory: () => Directory.current.path,
+    );
+    if (File(settingsPath).existsSync()) {
+      return SharedPreferencesPortable._(settingsPath);
+    }
+
+    // Windows ZIPs ship a marker so extracting an update never replaces settings.json.
+    final marker = File(path.join(path.dirname(settingsPath), 'localsend.portable'));
+    if (defaultTargetPlatform != TargetPlatform.windows || !marker.existsSync()) {
+      return null;
+    }
+
+    // Scoop persists settings.json as a directory on a fresh install if the ZIP omits the file.
+    final file = File(Directory(settingsPath).existsSync() ? path.join(settingsPath, 'settings.json') : settingsPath);
+    try {
+      // Create the file before selecting this store so a read-only folder can fall back to AppData.
+      file.createSync();
+    } on FileSystemException catch (e) {
+      _logger.warning('Could not create portable settings, using the default location', e);
+      return null;
+    }
+    return SharedPreferencesPortable._(file.path);
+  }
 }
 
 /// Returns [Platform.resolvedExecutable], or null when the VM cannot resolve it.
