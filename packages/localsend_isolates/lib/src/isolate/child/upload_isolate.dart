@@ -7,20 +7,26 @@ import 'package:localsend_isolates/src/isolate/child/http_provider.dart';
 import 'package:localsend_isolates/src/isolate/child/main.dart';
 import 'package:localsend_isolates/src/isolate/dto/send_to_isolate_data.dart';
 import 'package:localsend_isolates/src/task/upload/http_upload.dart';
+import 'package:localsend_isolates/src/task/upload/uploads_at_once.dart';
 import 'package:localsend_isolates/util/android_channel.dart';
 import 'package:localsend_isolates/util/rust.dart';
+import 'package:logging/logging.dart';
 import 'package:pool/pool.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:typed_isolates/typed_isolates.dart';
 
-/// How many files of a [HttpUploadFilesTask] are uploaded in parallel.
-const _concurrency = 2;
+final _logger = Logger('HttpUploadIsolate');
 
 /// How often a single file is uploaded at most when the receiver keeps
 /// rejecting it with a checksum mismatch (HTTP 422).
 /// Must not exceed MAX_UPLOAD_ATTEMPTS of the Rust server which stops
 /// accepting retries at some point.
 const _maxUploadAttempts = 3;
+
+/// How often the connection of a single file may break before the receiver
+/// answers until the file counts as failed. The receiver does not count
+/// these attempts: it has not seen the file.
+const _maxBrokenConnections = 3;
 
 sealed class BaseHttpUploadTask {}
 
@@ -43,17 +49,22 @@ class HttpUploadFile {
 /// Uploads a list of files as one isolate task.
 ///
 /// This task is intended to replace the file scheduling loop in the parent
-/// isolate. Up to [_concurrency] files are uploaded in parallel and progress
-/// is reported across the complete list.
+/// isolate. Several files are uploaded in parallel ([uploadsAtOnce]) and
+/// progress is reported across the complete list.
 class HttpUploadFilesTask implements BaseHttpUploadTask {
   final String? remoteSessionId;
   final List<HttpUploadFile> files;
   final Device device;
 
+  /// How many parallel uploads the receiver named in its answer to the upload
+  /// request, `null` if it named none.
+  final int? parallelUploads;
+
   HttpUploadFilesTask({
     required this.remoteSessionId,
     required this.files,
     required this.device,
+    this.parallelUploads,
   });
 }
 
@@ -135,15 +146,30 @@ Future<void> setupHttpUploadIsolate(
           return;
       }
 
-      // One client for the whole task: pinned to the receiver, so no file
-      // content can be streamed to a different peer, and shared by all files
-      // of the task so the connection is reused.
-      final client = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+      // The clients of the task, each pinned to the receiver, so no file
+      // content can be streamed to a different peer. A client keeps its
+      // connection open, so the next file reuses it.
+      //
+      // Every upload that runs at the same time has a client of its own, so
+      // the task opens as many connections as it uploads files at once. One
+      // client for all of them opens many more: while an upload waits for a
+      // new connection, a connection that another upload has finished on is
+      // handed to it, the new connection is still set up and kept, and the
+      // upload that finished sets up another one for its next file. A
+      // receiver accepts only a few connections from one device.
+      final clients = <RsHttpClient>[];
+      final idleClients = <RsHttpClient>[];
+
+      // Whether a file is sent again after its connection broke. Not while
+      // the receiver cannot be reached at all (from a file that used up its
+      // attempts until the receiver answers again): every attempt then waits
+      // for the connection timeout, for each of the remaining files.
+      var resendAfterBrokenConnection = true;
 
       final cancelToken = createCancellationToken();
       ref.read(_cancelTokenProvider).putIfAbsent(task.id, () => cancelToken);
       try {
-        await Pool(_concurrency).forEach<HttpUploadFile, void>(uploadTask.files, (file) async {
+        await Pool(uploadsAtOnce(uploadTask.parallelUploads)).forEach<HttpUploadFile, void>(uploadTask.files, (file) async {
           if (!ref.read(_cancelTokenProvider).containsKey(task.id)) {
             // the task was canceled, do not upload the remaining files
             return;
@@ -156,10 +182,20 @@ Future<void> setupHttpUploadIsolate(
             ),
           );
 
+          final RsHttpClient client;
+          if (idleClients.isNotEmpty) {
+            client = idleClients.removeLast();
+          } else {
+            client = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+            clients.add(client);
+          }
+
           try {
             final filePath = file.filePath;
             final isContentUri = filePath?.startsWith('content://') ?? false;
 
+            RsHttpClientError_Unreachable? brokenConnection;
+            var brokenConnections = 0;
             for (var attempt = 1; ; attempt++) {
               // The file descriptor is consumed by the upload, so a fresh one
               // is needed for every attempt.
@@ -191,13 +227,39 @@ Future<void> setupHttpUploadIsolate(
                       },
                       cancelToken: cancelToken,
                     );
+                resendAfterBrokenConnection = true;
                 break;
               } on RsHttpClientError_StatusCode catch (e) {
-                if (e.status != 422 || attempt >= _maxUploadAttempts) {
+                resendAfterBrokenConnection = true;
+                if (e.status == 403 && brokenConnection != null) {
+                  // The receiver had started the file when the connection
+                  // broke, so it does not take it again.
+                  throw brokenConnection;
+                }
+                if (e.status != 422 || attempt - brokenConnections >= _maxUploadAttempts) {
                   rethrow;
                 }
                 // The receiver discarded the file because its checksum did not
                 // match (e.g. the file changed while being read). Send it again.
+              } on RsHttpClientError_Unreachable catch (e) {
+                brokenConnections++;
+                if (!resendAfterBrokenConnection || brokenConnections >= _maxBrokenConnections) {
+                  resendAfterBrokenConnection = false;
+                  rethrow;
+                }
+                // The connection broke before the receiver answered. A receiver
+                // closes a connection that waits for its next request when the
+                // sender has too many, which can hit a connection this upload
+                // has just started on: the receiver has not seen the file then
+                // and takes it when it is sent again.
+                _logger.info('Sending file ${file.fileId} again: its connection broke before the receiver answered');
+                brokenConnection = e;
+                // Gives the receiver a moment, e.g. to free a connection.
+                await Future<void>.delayed(Duration(milliseconds: 200 * brokenConnections));
+                if (!ref.read(_cancelTokenProvider).containsKey(task.id)) {
+                  // The task was canceled meanwhile.
+                  rethrow;
+                }
               }
             }
 
@@ -217,6 +279,8 @@ Future<void> setupHttpUploadIsolate(
                 ),
               ),
             );
+          } finally {
+            idleClients.add(client);
           }
         }).drain<void>();
 
@@ -227,6 +291,12 @@ Future<void> setupHttpUploadIsolate(
         );
       } finally {
         ref.read(_cancelTokenProvider).remove(task.id);
+        // Closes the connections to the receiver. Without this they stay open
+        // until the garbage collector frees the clients, and the receiver
+        // counts them against the connections it accepts from this device.
+        for (final client in clients) {
+          client.dispose();
+        }
       }
     },
   );

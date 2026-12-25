@@ -108,6 +108,12 @@ pub struct PrepareUploadResponseDtoV2 {
     /// Map of file ID to file token.
     /// Only contains files that were accepted by the receiver.
     pub files: HashMap<String, String>,
+
+    /// How many files the sender may upload in parallel. A LocalSend
+    /// extension: absent in the responses of receivers without it, which
+    /// serve fewer connections per sender.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parallel_uploads: Option<u32>,
 }
 
 pub struct PrepareUploadResultV2 {
@@ -191,6 +197,29 @@ mod tests {
         assert_eq!(dto.port, 53317);
         assert_eq!(dto.protocol, ProtocolType::Https);
         assert!(dto.download);
+    }
+
+    #[test]
+    fn prepare_upload_response_of_a_receiver_that_names_no_parallel_uploads() {
+        let json = r#"{"sessionId": "session", "files": {"file": "token"}}"#;
+
+        let dto: PrepareUploadResponseDtoV2 = serde_json::from_str(json).unwrap();
+        assert_eq!(dto.parallel_uploads, None);
+        // Such a receiver's response is also what this field's absence serializes to.
+        assert!(!serde_json::to_string(&dto)
+            .unwrap()
+            .contains("parallelUploads"));
+    }
+
+    #[test]
+    fn prepare_upload_response_names_the_parallel_uploads() {
+        let json = r#"{"sessionId": "session", "files": {}, "parallelUploads": 12}"#;
+
+        let dto: PrepareUploadResponseDtoV2 = serde_json::from_str(json).unwrap();
+        assert_eq!(dto.parallel_uploads, Some(12));
+        assert!(serde_json::to_string(&dto)
+            .unwrap()
+            .contains(r#""parallelUploads":12"#));
     }
 
     #[test]

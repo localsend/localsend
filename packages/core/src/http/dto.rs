@@ -95,6 +95,10 @@ pub struct PrepareUploadRequestDto {
 pub struct PrepareUploadResponseDto {
     pub session_id: String,
     pub files: HashMap<String, String>,
+
+    /// How many files the sender may upload in parallel, if the receiver says so.
+    #[serde(default)]
+    pub parallel_uploads: Option<u32>,
 }
 
 impl From<PrepareUploadRequestDto> for PrepareUploadRequestDtoV2 {
@@ -116,6 +120,7 @@ impl From<PrepareUploadResponseDtoV2> for PrepareUploadResponseDto {
         PrepareUploadResponseDto {
             session_id: v2.session_id,
             files: v2.files,
+            parallel_uploads: v2.parallel_uploads,
         }
     }
 }

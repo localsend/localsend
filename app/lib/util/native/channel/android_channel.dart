@@ -64,6 +64,20 @@ Future<bool> requestLocalNetworkPermissionAndroid() async {
   }
 }
 
+/// Whether Android allows direct access to shared storage.
+Future<bool> hasAllFilesAccessAndroid() async {
+  return await _methodChannel.invokeMethod<bool>('hasAllFilesAccess') ?? false;
+}
+
+/// Opens the system page where the user grants or revokes all files access.
+Future<void> openAllFilesAccessSettingsAndroid() async {
+  try {
+    await _methodChannel.invokeMethod('openAllFilesAccessSettings');
+  } on PlatformException catch (e, st) {
+    _logger.warning('Could not open all files access settings', e, st);
+  }
+}
+
 Future<void> openContentUri({
   required String uri,
 }) async {
@@ -75,11 +89,15 @@ Future<void> openContentUri({
 
 /// Tells MainActivity that the Dart side is now subscribed to the share_handler media stream,
 /// so share intents that were held back during app start can be replayed.
-Future<void> flushPendingShareIntentsAndroid() async {
+///
+/// Returns whether any share intent was replayed or waits for the media location dialog.
+/// The replayed shared files are already copied to the cache when this returns.
+Future<bool> flushPendingShareIntentsAndroid() async {
   try {
-    await _methodChannel.invokeMethod('shareIntentReady');
+    return await _methodChannel.invokeMethod<bool>('shareIntentReady') ?? false;
   } catch (e) {
     _logger.warning('Could not flush pending share intents', e);
+    return false;
   }
 }
 

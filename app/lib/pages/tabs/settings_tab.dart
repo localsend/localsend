@@ -15,6 +15,7 @@ import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_app/util/i18n.dart';
+import 'package:localsend_app/util/native/channel/android_channel.dart';
 import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
@@ -265,6 +266,7 @@ class SettingsTab extends StatelessWidget {
                       await ref.notifier(settingsProvider).setSaveToGallery(b);
                     },
                   ),
+                if (defaultTargetPlatform == TargetPlatform.android && (vm.deviceInfo.androidSdkInt ?? 0) >= 30) const _AllFilesAccessEntry(),
                 _BooleanEntry(
                   label: t.settingsTab.receive.autoFinish,
                   value: vm.settings.autoFinish,
@@ -661,6 +663,55 @@ class _SettingsEntry extends StatelessWidget {
             child: child,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Android manages this permission outside the app.
+class _AllFilesAccessEntry extends StatefulWidget {
+  const _AllFilesAccessEntry();
+
+  @override
+  State<_AllFilesAccessEntry> createState() => _AllFilesAccessEntryState();
+}
+
+class _AllFilesAccessEntryState extends State<_AllFilesAccessEntry> {
+  late final AppLifecycleListener _lifecycle;
+  Future<bool> _granted = hasAllFilesAccessAndroid();
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        setState(() => _granted = hasAllFilesAccessAndroid());
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsEntry(
+      label: t.settingsTab.receive.allFilesAccess,
+      description: t.settingsTab.receive.allFilesAccessDescription,
+      child: FutureBuilder<bool>(
+        future: _granted,
+        builder: (context, snapshot) => TextButton.icon(
+          onPressed: openAllFilesAccessSettingsAndroid,
+          icon: const Icon(Icons.open_in_new),
+          label: Text(switch (snapshot.data) {
+            true => t.general.on,
+            false => t.general.off,
+            null => t.general.settings,
+          }),
+        ),
       ),
     );
   }

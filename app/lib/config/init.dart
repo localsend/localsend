@@ -278,7 +278,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     }
   }
 
-  bool hasInitialShare = false;
+  bool hasShareOnStart = false;
 
   if (checkPlatformCanReceiveShareIntent()) {
     final shareHandler = ShareHandlerPlatform.instance;
@@ -286,7 +286,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     if (appStart) {
       final initialSharedPayload = await shareHandler.getInitialSharedMedia();
       if (initialSharedPayload != null) {
-        hasInitialShare = true;
+        hasShareOnStart = true;
         // ignore: unawaited_futures
         ref.global.dispatchAsync(
           _HandleShareIntentAction(
@@ -308,13 +308,18 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     if (checkPlatform([TargetPlatform.android])) {
       // Both messages above travel through the same messenger in order, so the stream is
       // guaranteed to be attached natively before MainActivity replays held-back intents.
-      await flushPendingShareIntentsAndroid();
+      // A held-back intent is a share that arrived while the app was starting,
+      // e.g. when Android had killed the app but kept its task in the recent apps.
+      final replayedShare = await flushPendingShareIntentsAndroid();
+      if (replayedShare) {
+        hasShareOnStart = true;
+      }
     }
   }
 
-  if (appStart && !hasInitialShare && (checkPlatformWithGallery() || checkPlatformCanReceiveShareIntent())) {
+  if (appStart && !hasShareOnStart && (checkPlatformWithGallery() || checkPlatformCanReceiveShareIntent())) {
     // Clear cache on every app start.
-    // If we received a share intent, then don't clear it, otherwise the shared file will be lost.
+    // If we received a share intent (initial or held back), then don't clear it, otherwise the shared file will be lost.
     ref.global.dispatchAsync(ClearCacheAction()); // ignore: unawaited_futures
   }
 

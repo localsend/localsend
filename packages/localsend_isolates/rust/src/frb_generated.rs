@@ -3478,6 +3478,7 @@ const _: fn() = || {
         let PrepareUploadResponseDto = None::<crate::api::model::PrepareUploadResponseDto>.unwrap();
         let _: String = PrepareUploadResponseDto.session_id;
         let _: std::collections::HashMap<String, String> = PrepareUploadResponseDto.files;
+        let _: Option<u32> = PrepareUploadResponseDto.parallel_uploads;
     }
     {
         let PrepareUploadResult = None::<crate::api::http::PrepareUploadResult>.unwrap();
@@ -4494,9 +4495,11 @@ impl SseDecode for crate::api::model::PrepareUploadResponseDto {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_sessionId = <String>::sse_decode(deserializer);
         let mut var_files = <std::collections::HashMap<String, String>>::sse_decode(deserializer);
+        let mut var_parallelUploads = <Option<u32>>::sse_decode(deserializer);
         return crate::api::model::PrepareUploadResponseDto {
             session_id: var_sessionId,
             files: var_files,
+            parallel_uploads: var_parallelUploads,
         };
     }
 }
@@ -5980,6 +5983,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::model::PrepareUplo
         [
             self.0.session_id.into_into_dart().into_dart(),
             self.0.files.into_into_dart().into_dart(),
+            self.0.parallel_uploads.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -7597,6 +7601,7 @@ impl SseEncode for crate::api::model::PrepareUploadResponseDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.session_id, serializer);
         <std::collections::HashMap<String, String>>::sse_encode(self.files, serializer);
+        <Option<u32>>::sse_encode(self.parallel_uploads, serializer);
     }
 }
 

@@ -326,6 +326,8 @@ async fn test_full_upload_flow() {
     assert_eq!(result.status_code, 200);
     let response = result.response.unwrap();
     assert_eq!(response.files.len(), 2);
+    // The server says how many files it lets this sender upload in parallel.
+    assert_eq!(response.parallel_uploads, Some(12));
 
     let bytes_a: Vec<u8> = (0..100_000u32).map(|i| i as u8).collect();
     let bytes_b = b"hello".to_vec();

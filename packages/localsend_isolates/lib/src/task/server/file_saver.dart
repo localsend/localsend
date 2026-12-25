@@ -45,7 +45,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
   required String cacheDirectory,
   required String fileName,
   required bool saveToGallery,
-  required Set<String> createdDirectories,
+  required SaveDirectories directories,
   int? androidSdkInt,
 }) async {
   final parentDirectory = saveToGallery ? cacheDirectory : destinationDirectory;
@@ -53,7 +53,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
   final (destinationPath, documentUri, finalName) = await digestFilePathAndPrepareDirectory(
     parentDirectory: parentDirectory,
     fileName: fileName,
-    createdDirectories: createdDirectories,
+    directories: directories,
   );
 
   // When saveToGallery is enabled, the cache directory is used so SAF is not needed
@@ -128,7 +128,7 @@ Future<(bool, String?)> saveCachedFileToGallery({
   required String destinationDirectory,
   required String fileName,
   required bool isImage,
-  required Set<String> createdDirectories,
+  required SaveDirectories directories,
 }) async {
   try {
     isImage ? await Gal.putImage(cachedPath) : await Gal.putVideo(cachedPath);
@@ -138,7 +138,7 @@ Future<(bool, String?)> saveCachedFileToGallery({
     final (fallbackPath, _, _) = await digestFilePathAndPrepareDirectory(
       parentDirectory: destinationDirectory,
       fileName: fileName,
-      createdDirectories: createdDirectories,
+      directories: directories,
     );
 
     _logger.info('Moving file from $cachedPath to $fallbackPath');
@@ -197,7 +197,7 @@ List<String> sanitizeRelativeName(String fileName) {
 Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   required String parentDirectory,
   required String fileName,
-  required Set<String> createdDirectories,
+  required SaveDirectories directories,
 }) async {
   final components = sanitizeRelativeName(fileName);
   fileName = components.join('/');
@@ -206,7 +206,11 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
     final String documentUri;
     if (fileName.contains('/')) {
       try {
-        await android_channel.createMissingDirectoriesAndroid(parentUri: parentDirectory, fileName: fileName, createdDirectories: createdDirectories);
+        await android_channel.createMissingDirectoriesAndroid(
+          parentUri: parentDirectory,
+          fileName: fileName,
+          createdDirectories: directories.createdDocuments,
+        );
       } catch (e) {
         _logger.warning('Could not create missing directories', e);
       }
@@ -233,19 +237,66 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
     }
   }
 
-  // The destination directory may not exist anymore, e.g. because it was deleted
-  // or is on a drive that is no longer mounted. This also creates the
-  // sub-directories of a folder transfer. Errors are propagated so that the
-  // caller fails the upload instead of writing to a path that cannot be opened.
-  Directory(dir).createSync(recursive: true);
+  directories.prepare(parentDirectory, dir);
+  final path = await directories.reserve(dir, actualFileName);
+  return (path, null, p.basename(path));
+}
 
-  String destinationPath;
-  int counter = 1;
-  do {
-    destinationPath = counter == 1 ? p.join(dir, actualFileName) : p.join(dir, actualFileName.withCount(counter));
-    counter++;
-  } while (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound);
-  return (destinationPath, null, p.basename(destinationPath));
+/// Whether names that differ only in upper and lower case are the same file
+/// on the usual file systems of this platform.
+final _ignoresCase = Platform.isMacOS || Platform.isWindows || Platform.isAndroid;
+
+/// Per-session directory cache and names reserved before the writer starts.
+class SaveDirectories {
+  final Set<String> createdDocuments = {};
+  final _reserved = <String>{};
+  final bool trackScanFolders;
+
+  // Prepared directory -> outermost new folder to scan, or null for per-file scans.
+  final _prepared = <String, String?>{};
+
+  SaveDirectories({this.trackScanFolders = false});
+
+  String? scanFolderFor(String path) => _prepared[p.dirname(path)];
+
+  void prepare(String root, String dir) {
+    // The folder may have been deleted or moved since an earlier file.
+    if (_prepared.containsKey(dir) && Directory(dir).existsSync()) {
+      return;
+    }
+    final missing = <String>[];
+    var ancestor = dir;
+    if (trackScanFolders) {
+      while (p.isWithin(root, ancestor) && !_prepared.containsKey(ancestor) && !Directory(ancestor).existsSync()) {
+        missing.add(ancestor);
+        ancestor = p.dirname(ancestor);
+      }
+    }
+    // The destination directory may not exist anymore, e.g. because it was deleted
+    // or is on a drive that is no longer mounted. This also creates the
+    // sub-directories of a folder transfer. Errors are propagated so that the
+    // caller fails the upload instead of writing to a path that cannot be opened.
+    Directory(dir).createSync(recursive: true);
+    final folder = _prepared[ancestor] ?? (missing.isEmpty ? null : missing.last);
+    for (final created in missing) {
+      _prepared[created] = folder;
+    }
+    _prepared[dir] = folder;
+  }
+
+  Future<String> reserve(String dir, String name) async {
+    for (var counter = 1; ; counter++) {
+      final path = p.join(dir, counter == 1 ? name : name.withCount(counter));
+      // Even in a new directory another app may have created the file.
+      if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.notFound) {
+        continue;
+      }
+      // Concurrent uploads can finish the same check before either opens its file.
+      if (_reserved.add(_ignoresCase ? path.toLowerCase() : path)) {
+        return path;
+      }
+    }
+  }
 }
 
 final _sdCardPathRegex = RegExp(r'^/storage/([A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})/(.*)$');

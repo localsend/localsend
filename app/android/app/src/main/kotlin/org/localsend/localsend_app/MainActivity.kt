@@ -1,5 +1,6 @@
 package org.localsend.localsend_app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ContentResolver
@@ -10,8 +11,11 @@ import android.database.Cursor
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
@@ -23,6 +27,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 
 private const val CHANNEL = "org.localsend.localsend_app/localsend"
@@ -30,6 +35,10 @@ private const val REQUEST_CODE_PICK_DIRECTORY = 1
 private const val REQUEST_CODE_PICK_DIRECTORY_PATH = 2
 private const val REQUEST_CODE_PICK_FILE = 3
 private const val REQUEST_CODE_LOCAL_NETWORK = 4
+private const val REQUEST_CODE_MEDIA_LOCATION = 5
+
+/// Folder in the cache for the copies of shared documents. Dart clears it with the cache (cache_helper.dart).
+private const val SHARED_DOCUMENTS_FOLDER = "shared_documents"
 
 // Not available as a constant in compileSdk 36.
 private const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -47,21 +56,158 @@ class MainActivity : FlutterActivity() {
     private val pendingShareIntents = mutableListOf<Intent>()
     private var shareIntentReady = false
 
+    /// MediaProvider zero-fills the GPS location of photos and videos for apps that do not hold the runtime
+    /// permission ACCESS_MEDIA_LOCATION, and share_handler copies the shared files as soon as it sees the
+    /// intent. So a share of such files is held back until the user has answered the permission dialog.
+    private val pendingMediaLocationIntents = mutableListOf<Intent>()
+
+    /// Android answers a permission request that is made while another one is open as if it was denied. So the
+    /// request for the media location and the one for the local network wait for each other.
+    private var mediaLocationDialogOpen = false
+    private var mediaLocationRequestWaiting = false
+    private var localNetworkRequestWaiting = false
+
+    /// Android keeps the intent that started the task, and hands it back to the activity when it
+    /// restores it after the process was killed (savedInstanceState != null). For a share, that
+    /// intent is a share that was already handled; share_handler would copy and select it again,
+    /// next to the new share that arrives through onNewIntent. A new share starts the activity
+    /// with savedInstanceState == null, or arrives through onNewIntent, so none is lost here.
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val launchIntent = intent
+        // An intent flagged as launched from history is skipped by share_handler anyway.
+        val fromHistory = launchIntent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState != null && (launchIntent.action == Intent.ACTION_SEND || launchIntent.action == Intent.ACTION_SEND_MULTIPLE)) {
+            intent = Intent(Intent.ACTION_MAIN)
+        } else if (savedInstanceState == null && !fromHistory) {
+            if (needsMediaLocation(launchIntent)) {
+                pendingMediaLocationIntents.add(launchIntent)
+                // Nothing to copy for share_handler, which reads the launch intent when it attaches.
+                intent = Intent(Intent.ACTION_MAIN)
+            } else {
+                copyDocumentsToCache(launchIntent)
+            }
+        }
+        super.onCreate(savedInstanceState)
+        if (pendingMediaLocationIntents.isNotEmpty()) {
+            requestMediaLocationPermission()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
+        if (needsMediaLocation(intent)) {
+            pendingMediaLocationIntents.add(intent)
+            if (pendingMediaLocationIntents.size == 1) {
+                requestMediaLocationPermission()
+            }
+            return
+        }
+        deliverIntent(intent)
+    }
+
+    private fun deliverIntent(intent: Intent) {
         if (!shareIntentReady && (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)) {
             pendingShareIntents.add(intent)
             return
         }
+        copyDocumentsToCache(intent)
         super.onNewIntent(intent)
     }
 
-    private fun onShareIntentReady() {
+    private fun requestMediaLocationPermission() {
+        if (pendingPermissionResult != null) {
+            // The dialog for the local network is open.
+            mediaLocationRequestWaiting = true
+            return
+        }
+        mediaLocationDialogOpen = true
+        requestPermissions(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION), REQUEST_CODE_MEDIA_LOCATION)
+    }
+
+    /// share_handler does not copy a document of the Storage Access Framework (shared from the Files app) like
+    /// other content URIs, but turns it into a path: for a file on the internal storage that is a path inside
+    /// the app's own external files folder, which does not exist, so nothing is selected. So copy such documents
+    /// into the cache here and hand share_handler the copy as a file:// URI, which it uses as it is.
+    @Suppress("DEPRECATION")
+    private fun copyDocumentsToCache(intent: Intent) {
+        try {
+            when (intent.action) {
+                Intent.ACTION_SEND -> {
+                    val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+                    intent.putExtra(Intent.EXTRA_STREAM, copyDocumentToCache(uri))
+                }
+
+                Intent.ACTION_SEND_MULTIPLE -> {
+                    val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+                    intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris.map { copyDocumentToCache(it) }))
+                }
+            }
+        } catch (e: Exception) {
+            // Another app sent something else than file addresses: share_handler deals with it.
+        }
+    }
+
+    /// Returns the copy of the document [uri] in the cache, or [uri] itself when it is no document or the copy fails.
+    private fun copyDocumentToCache(uri: Uri): Uri {
+        if (!DocumentsContract.isDocumentUri(this, uri)) {
+            return uri
+        }
+        var folder: File? = null
+        try {
+            val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+            // share_handler copies a document without extension itself and keeps its name, but would call a file:// copy "file_<time>".
+            if (name.isNullOrEmpty() || File(name).extension.isEmpty()) {
+                return uri
+            }
+            val input = contentResolver.openInputStream(uri) ?: return uri
+            // Every copy gets a folder of its own, so that two documents of the same name do not overwrite each other.
+            val newFolder = File(File(cacheDir, SHARED_DOCUMENTS_FOLDER), UUID.randomUUID().toString())
+            folder = newFolder
+            newFolder.mkdirs()
+            // The name comes from another app: only its last part is used, so the copy stays inside the folder.
+            val file = File(newFolder, File(name).name)
+            input.use { source -> file.outputStream().use { source.copyTo(it) } }
+            return Uri.fromFile(file)
+        } catch (e: Exception) {
+            folder?.deleteRecursively()
+            return uri
+        }
+    }
+
+    /// Whether [intent] shares a file from the media store while ACCESS_MEDIA_LOCATION is not granted.
+    @Suppress("DEPRECATION")
+    private fun needsMediaLocation(intent: Intent): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        return try {
+            val uris = when (intent.action) {
+                Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+                Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList<Uri>()
+                else -> emptyList<Uri>()
+            }
+            uris.any { it.authority == MediaStore.AUTHORITY }
+        } catch (e: Exception) {
+            // Another app sent something else than file addresses: share_handler deals with it.
+            false
+        }
+    }
+
+    /// Returns whether held-back share intents were replayed or still wait for the media location
+    /// dialog. The files of the former are already in the cache when this returns, and those of the
+    /// latter are copied there when the user answers, so Dart must not clear the cache on this app start.
+    private fun onShareIntentReady(): Boolean {
         shareIntentReady = true
         val pending = pendingShareIntents.toList()
         pendingShareIntents.clear()
         for (intent in pending) {
+            copyDocumentsToCache(intent)
             super.onNewIntent(intent)
         }
+        return pending.isNotEmpty() || pendingMediaLocationIntents.isNotEmpty()
     }
 
     // Overriding the static methods we need from the Java class, as described
@@ -119,12 +265,29 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "shareIntentReady" -> {
-                    onShareIntentReady()
-                    result.success(null)
+                    result.success(onShareIntentReady())
                 }
 
                 "isAnimationsEnabled" -> {
                     result.success(isAnimationsEnabled())
+                }
+
+                "hasAllFilesAccess" -> {
+                    result.success(
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+                    )
+                }
+
+                "openAllFilesAccessSettings" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    }
+                    result.success(null)
                 }
 
                 "getDownloadsDirectory" -> {
@@ -136,7 +299,11 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } else {
                         pendingPermissionResult = result
-                        requestPermissions(arrayOf(PERMISSION_ACCESS_LOCAL_NETWORK), REQUEST_CODE_LOCAL_NETWORK)
+                        if (mediaLocationDialogOpen) {
+                            localNetworkRequestWaiting = true
+                        } else {
+                            requestPermissions(arrayOf(PERMISSION_ACCESS_LOCAL_NETWORK), REQUEST_CODE_LOCAL_NETWORK)
+                        }
                     }
                 }
 
@@ -155,9 +322,24 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CODE_MEDIA_LOCATION) {
+            // Share the files whatever the answer was: without the permission their location is lost, nothing else.
+            val intents = pendingMediaLocationIntents.toList()
+            pendingMediaLocationIntents.clear()
+            intents.forEach { deliverIntent(it) }
+            mediaLocationDialogOpen = false
+            if (localNetworkRequestWaiting) {
+                localNetworkRequestWaiting = false
+                requestPermissions(arrayOf(PERMISSION_ACCESS_LOCAL_NETWORK), REQUEST_CODE_LOCAL_NETWORK)
+            }
+        }
         if (requestCode == REQUEST_CODE_LOCAL_NETWORK) {
             pendingPermissionResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
             pendingPermissionResult = null
+            if (mediaLocationRequestWaiting) {
+                mediaLocationRequestWaiting = false
+                requestMediaLocationPermission()
+            }
         }
     }
 

@@ -13,6 +13,7 @@ use crate::http::server::common::save::{FileTimestamps, FileUploadTarget, SaveRe
 use crate::http::server::common::session::{
     FileStatusV2, PendingSessionV2, SessionFileV2, SessionStateV2, UploadSessionV2,
 };
+use crate::http::server::connection_limit::PARALLEL_UPLOADS;
 use crate::http::server::PeerIp;
 use crate::http::server::{common, AppState, RequestClientInfo, V2State};
 use crate::model::discovery::PROTOCOL_VERSION_V2;
@@ -391,6 +392,7 @@ pub(crate) async fn prepare_upload(
         body: PrepareUploadResponseDtoV2 {
             session_id,
             files: tokens,
+            parallel_uploads: Some(PARALLEL_UPLOADS),
         },
     }
     .into_response())

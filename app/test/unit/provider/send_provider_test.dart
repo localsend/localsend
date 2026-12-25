@@ -53,6 +53,9 @@ class _HttpClient extends Fake implements RsHttpClient {
   final canceledSessions = <String>[];
   PrepareUploadRequestDto? payload;
 
+  /// How often the client was closed.
+  int disposed = 0;
+
   @override
   Future<PrepareUploadResult> prepareUpload({
     required ProtocolType protocol,
@@ -71,6 +74,11 @@ class _HttpClient extends Fake implements RsHttpClient {
   @override
   Future<void> cancel({required ProtocolType protocol, required String ip, required int port, required String sessionId}) async {
     canceledSessions.add(sessionId);
+  }
+
+  @override
+  void dispose() {
+    disposed++;
   }
 }
 
@@ -141,6 +149,11 @@ void main() {
     expect(ref.read(sendProvider), isEmpty);
     expect(ref.read(fileTransferProvider).getData(), isEmpty);
     expect(client.canceledSessions, ['remote-session']);
+
+    // Both requests closed their connections: the prepare-upload request and,
+    // once it was answered, the cancel request.
+    await Future<void>.delayed(Duration.zero);
+    expect(client.disposed, 2);
   });
 
   for (final text in ['Hello, 你好 👋', 'a' * 16384, 'a' * 105000, '中' * 6000]) {

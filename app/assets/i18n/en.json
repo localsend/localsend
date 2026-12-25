@@ -126,7 +126,9 @@
       "downloads": "(Downloads)",
       "saveToGallery": "Save media to gallery",
       "saveToHistory": "Save to history",
-      "verifyChecksums": "Verify checksums when receiving files"
+      "verifyChecksums": "Verify checksums when receiving files",
+      "allFilesAccess": "All files access",
+      "allFilesAccessDescription": "Allow LocalSend to access all files in shared storage. This can speed up receiving many small files."
     },
     "send": {
       "title": "Send",

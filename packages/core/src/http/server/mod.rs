@@ -18,7 +18,10 @@ use common::error::AppError;
 use common::response;
 use common::response::BoxedBody;
 use common::session::SessionStateV2;
-use connection_limit::{ConnectionLimiter, LimitReached, MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP};
+use connection_limit::{
+    ConnectionLimiter, ConnectionPermit, LimitReached, MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP,
+};
+use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -342,6 +345,10 @@ const TCP_KEEPALIVE: socket2::TcpKeepalive = socket2::TcpKeepalive::new()
     .with_time(std::time::Duration::from_secs(60))
     .with_interval(std::time::Duration::from_secs(10));
 
+/// How long a replaced connection may take to send the rest of its last
+/// response before it is closed anyway.
+const REPLACED_CONNECTION_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Whether the failed accept concerned only the connection being accepted, so
 /// the next one can be attempted right away.
 fn is_transient_accept_error(err: &std::io::Error) -> bool {
@@ -473,8 +480,7 @@ async fn start_server_with_listener(
         let app_state = app_state.clone();
         let cancel = cancel.clone();
         connections.spawn(async move {
-            let _permit = permit;
-            let serve = serve_connection(tcp_stream, remote_addr, tls_acceptor, app_state);
+            let serve = serve_connection(tcp_stream, remote_addr, tls_acceptor, app_state, &permit);
             tokio::select! {
                 _ = serve => {}
                 // Hard-drop the connection when the server is stopped.
@@ -489,6 +495,7 @@ async fn serve_connection(
     remote_addr: SocketAddr,
     tls_acceptor: Option<tokio_rustls::TlsAcceptor>,
     app_state: AppState,
+    permit: &ConnectionPermit,
 ) {
     let res = match tls_acceptor {
         Some(tls_acceptor) => {
@@ -515,7 +522,7 @@ async fn serve_connection(
                 }
             };
 
-            serve_http(tls_stream, client_info, app_state).await
+            serve_http(tls_stream, client_info, app_state, permit).await
         }
         None => {
             let client_info = RequestClientInfo {
@@ -523,7 +530,7 @@ async fn serve_connection(
                 tls: false,
                 cert: None,
             };
-            serve_http(tcp_stream, client_info, app_state).await
+            serve_http(tcp_stream, client_info, app_state, permit).await
         }
     };
 
@@ -538,21 +545,54 @@ async fn serve_http<I>(
     io: I,
     client_info: RequestClientInfo,
     app_state: AppState,
+    permit: &ConnectionPermit,
 ) -> hyper::Result<()>
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    hyper::server::conn::http1::Builder::new()
-        .serve_connection(
-            TokioIo::new(io),
-            hyper::service::service_fn(move |mut req: Request<Incoming>| {
-                req.extensions_mut()
-                    .insert::<RequestClientInfo>(client_info.clone());
-                req.extensions_mut().insert::<AppState>(app_state.clone());
-                handle_request(req)
-            }),
-        )
+    let connection = hyper::server::conn::http1::Builder::new().serve_connection(
+        TokioIo::new(io),
+        hyper::service::service_fn(move |mut req: Request<Incoming>| {
+            req.extensions_mut()
+                .insert::<RequestClientInfo>(client_info.clone());
+            req.extensions_mut().insert::<AppState>(app_state.clone());
+            // The request is served until hyper drops its response body,
+            // which can be before hyper has written the last bytes.
+            let serving = permit.begin_request();
+            async move {
+                let Some(serving) = serving else {
+                    // A newer connection has taken this one's slot and
+                    // this one is being closed, so the request must not
+                    // reach a handler.
+                    return std::future::pending().await;
+                };
+                let response = handle_request(req).await?;
+                Ok::<_, hyper::Error>(response.map(|body| {
+                    body.map_frame(move |frame| {
+                        let _serving = &serving;
+                        frame
+                    })
+                    .boxed()
+                }))
+            }
+        }),
+    );
+    tokio::pin!(connection);
+    tokio::select! {
+        res = connection.as_mut() => return res,
+        // A newer connection has taken this one's slot.
+        _ = permit.replaced() => {}
+    }
+    // No request is being served, but the last response may not have been
+    // written completely: hyper writes it before it closes the connection, unless
+    // too many replaced connections are doing so already.
+    let Some(_finishing) = permit.begin_finishing() else {
+        return Ok(());
+    };
+    connection.as_mut().graceful_shutdown();
+    tokio::time::timeout(REPLACED_CONNECTION_FLUSH_TIMEOUT, connection)
         .await
+        .unwrap_or(Ok(()))
 }
 
 fn create_tls_config(
