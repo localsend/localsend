@@ -71,7 +71,7 @@ void main() {
     declined = 0;
   });
 
-  Future<void> pumpReceivePage(WidgetTester tester, {bool fileSelected = true}) async {
+  Future<void> pumpReceivePage(WidgetTester tester, {bool fileSelected = true, String? message}) async {
     final persistence = MockPersistenceService();
     when(persistence.getFavorites()).thenReturn([]);
 
@@ -90,7 +90,7 @@ void main() {
                 sender: _sender,
                 showSenderInfo: true,
                 files: const [_file],
-                message: null,
+                message: message,
                 onAccept: () => accepted++,
                 onDecline: () => declined++,
                 onClose: () {},
@@ -123,11 +123,25 @@ void main() {
     });
   }
 
-  testWidgets('Escape declines', (tester) async {
+  testWidgets('Escape declines a pending file transfer', (tester) async {
     await pumpReceivePage(tester);
     await press(tester, LogicalKeyboardKey.escape);
     expect(declined, 1);
     expect(accepted, 0);
+  });
+
+  testWidgets('Escape acknowledges an inline message like Close', (tester) async {
+    await pumpReceivePage(tester, message: 'Review complete');
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(accepted, 1);
+    expect(declined, 0);
+  });
+
+  testWidgets('Enter does not acknowledge an inline message when no button is focused', (tester) async {
+    await pumpReceivePage(tester, message: 'Review complete');
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(accepted, 0);
+    expect(declined, 0);
   });
 
   testWidgets('D-pad reaches the buttons and OK presses the focused one', (tester) async {
