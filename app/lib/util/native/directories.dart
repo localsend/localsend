@@ -30,12 +30,18 @@ Future<String> getDefaultDestinationDirectory() async {
       }
       try {
         // Downloads may be a link, including the macOS sandbox Downloads folder.
-        return (await downloadDir.resolveSymbolicLinks()).replaceAll('\\', '/');
+        return normalizeDirectoryPath(await downloadDir.resolveSymbolicLinks());
       } on FileSystemException {
         // Keep the path from the platform provider if it cannot be resolved.
       }
-      return downloadDir.path.replaceAll('\\', '/');
+      return normalizeDirectoryPath(downloadDir.path);
   }
+}
+
+/// Uses forward slashes on Windows.
+/// Elsewhere a backslash is a normal character in a folder name, so it is kept.
+String normalizeDirectoryPath(String path) {
+  return defaultTargetPlatform == TargetPlatform.windows ? path.replaceAll('\\', '/') : path;
 }
 
 Future<String> getCacheDirectory() async {

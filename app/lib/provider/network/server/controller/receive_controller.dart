@@ -626,7 +626,7 @@ class ReceiveController {
     server.setState(
       (oldState) => oldState?.copyWith(
         session: oldState.session?.copyWith(
-          destinationDirectory: destinationDirectory.replaceAll('\\', '/'),
+          destinationDirectory: normalizeDirectoryPath(destinationDirectory),
         ),
       ),
     );
