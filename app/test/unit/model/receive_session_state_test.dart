@@ -24,6 +24,7 @@ ReceiveSessionState _session(List<FileDto> files) => ReceiveSessionState(
   destinationDirectory: '/downloads',
   cacheDirectory: '/cache',
   saveToGallery: false,
+  saveAsLivePhoto: false,
   createdDirectories: {},
 );
 
