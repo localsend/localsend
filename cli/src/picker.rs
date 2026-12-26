@@ -430,15 +430,21 @@ fn truncate(name: &str, width: usize) -> (String, usize) {
 }
 
 /// Case-insensitive subsequence match, so `myrep` finds `My Report.pdf`
-/// even though Space cannot be typed into the query. Both sides are
-/// decomposed, so the two Unicode spellings of `é` find each other.
+/// even though Space cannot be typed into the query. A query that does not
+/// match as typed is compared again with both sides decomposed, so the two
+/// Unicode spellings of `é` find each other. Decomposing also reorders
+/// combining marks, so it can only add matches, never replace the first try.
 fn matches_query(query: &str, name: &str) -> bool {
+    let query = query.to_lowercase();
     let name = name.to_lowercase();
-    let mut name = name.nfd();
-    query
-        .to_lowercase()
-        .nfd()
-        .all(|needle| name.any(|c| c == needle))
+    is_subsequence(query.chars(), name.chars()) || is_subsequence(query.nfd(), name.nfd())
+}
+
+fn is_subsequence(
+    mut needles: impl Iterator<Item = char>,
+    mut haystack: impl Iterator<Item = char>,
+) -> bool {
+    needles.all(|needle| haystack.any(|c| c == needle))
 }
 
 #[cfg(test)]
@@ -463,5 +469,11 @@ mod tests {
             assert!(!matches_query("caf\u{e8}", name));
         }
         assert!(matches_query("A\u{30a}ng", "\u{c5}ngstr\u{f6}m.txt"));
+    }
+
+    #[test]
+    fn keeps_matches_that_decomposing_would_reorder() {
+        // Decomposed, the query is `e`, U+0323, U+0301: the marks swap places.
+        assert!(matches_query("\u{e9}\u{323}", "\u{e9}x\u{323}.txt"));
     }
 }
