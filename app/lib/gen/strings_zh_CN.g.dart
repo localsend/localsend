@@ -906,6 +906,8 @@ class Translations$sendTab$picker$zh_CN extends Translations$sendTab$picker$en {
   String get app => '应用';
   @override
   String get clipboard => '剪贴板';
+  @override
+  String get camera => '相机';
 }
 
 // Path: sendTab.sendModes

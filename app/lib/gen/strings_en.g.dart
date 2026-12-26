@@ -1027,6 +1027,9 @@ class Translations$sendTab$picker$en {
 
   /// en: 'Paste'
   String get clipboard => 'Paste';
+
+  /// en: 'Camera'
+  String get camera => 'Camera';
 }
 
 // Path: sendTab.sendModes
