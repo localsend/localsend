@@ -29,6 +29,7 @@ import 'package:localsend_app/widget/dialogs/text_field_with_actions.dart';
 import 'package:localsend_app/widget/labeled_checkbox.dart';
 import 'package:localsend_app/widget/local_send_logo.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
+import 'package:localsend_app/widget/settings_entry.dart';
 import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -45,18 +46,24 @@ class SettingsTab extends StatelessWidget {
       provider: (ref) => settingsTabControllerProvider,
       builder: (context, vm) {
         final ref = context.ref;
+        final fieldSemantics = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS && !context.watch(tvProvider)
+            ? SettingsSemantics.nativeField
+            : SettingsSemantics.merged;
         return ResponsiveListView(
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 40),
           children: [
             Padding(
               padding: const EdgeInsets.only(left: 8),
-              child: Text(t.settingsTab.title, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
+              child: Semantics(
+                header: true,
+                child: Text(t.settingsTab.title, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
+              ),
             ),
             const SizedBox(height: 30),
             _SettingsSection(
               title: t.settingsTab.general.title,
               children: [
-                _SettingsEntry(
+                SettingsEntry(
                   label: t.settingsTab.general.brightness,
                   child: CustomDropdownButton<ThemeMode>(
                     value: vm.settings.theme,
@@ -70,7 +77,7 @@ class SettingsTab extends StatelessWidget {
                     onChanged: (theme) => vm.onChangeTheme(context, theme),
                   ),
                 ),
-                _SettingsEntry(
+                SettingsEntry(
                   label: t.settingsTab.general.color,
                   child: CustomDropdownButton<ColorMode>(
                     value: vm.settings.colorMode,
@@ -226,7 +233,7 @@ class SettingsTab extends StatelessWidget {
                   },
                 ),
                 if (checkPlatformWithFileSystem())
-                  _SettingsEntry(
+                  SettingsEntry(
                     label: t.settingsTab.receive.destination,
                     child: TextButton(
                       style: TextButton.styleFrom(
@@ -333,47 +340,22 @@ class SettingsTab extends StatelessWidget {
                     child: Text(t.settingsTab.network.needRestart, style: TextStyle(color: Theme.of(context).colorScheme.warning)),
                   ),
                 ),
-                _SettingsEntry(
+                SettingsEntry(
                   label: '${t.settingsTab.network.server}${vm.serverState == null ? ' (${t.general.offline})' : ''}',
+                  semantics: SettingsSemantics.group,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: Theme.of(context).inputDecorationTheme.fillColor,
                       borderRadius: Theme.of(context).inputDecorationTheme.borderRadius,
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        if (vm.serverState == null)
-                          Tooltip(
-                            message: t.general.start,
-                            child: TextButton(
-                              style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface, iconSize: 24),
-                              onPressed: () => vm.onTapStartServer(context),
-                              child: const Icon(Icons.play_arrow),
-                            ),
-                          )
-                        else
-                          Tooltip(
-                            message: t.general.restart,
-                            child: TextButton(
-                              style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface, iconSize: 24),
-                              onPressed: () => vm.onTapRestartServer(context),
-                              child: const Icon(Icons.refresh),
-                            ),
-                          ),
-                        Tooltip(
-                          message: t.general.stop,
-                          child: TextButton(
-                            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface, iconSize: 24),
-                            onPressed: vm.serverState == null ? null : vm.onTapStopServer,
-                            child: const Icon(Icons.stop),
-                          ),
-                        ),
-                      ],
+                    child: ServerActions(
+                      onStart: () => vm.onTapStartServer(context),
+                      onRestart: () => vm.onTapRestartServer(context),
+                      onStop: vm.serverState == null ? null : vm.onTapStopServer,
                     ),
                   ),
                 ),
-                _SettingsEntry(
+                SettingsEntry(
                   label: t.settingsTab.network.alias,
                   child: TextFieldWithActions(
                     name: t.settingsTab.network.alias,
@@ -420,7 +402,7 @@ class SettingsTab extends StatelessWidget {
                   ),
                 ),
                 if (vm.advanced)
-                  _SettingsEntry(
+                  SettingsEntry(
                     label: t.settingsTab.network.deviceType,
                     child: CustomDropdownButton<DeviceType>(
                       value: vm.deviceInfo.deviceType,
@@ -428,7 +410,7 @@ class SettingsTab extends StatelessWidget {
                         return DropdownMenuItem(
                           value: type,
                           alignment: Alignment.center,
-                          child: Icon(type.icon),
+                          child: Icon(type.icon, semanticLabel: type.accessibleName),
                         );
                       }).toList(),
                       onChanged: (type) async {
@@ -437,10 +419,12 @@ class SettingsTab extends StatelessWidget {
                     ),
                   ),
                 if (vm.advanced)
-                  _SettingsEntry(
+                  SettingsEntry(
                     label: t.settingsTab.network.deviceModel,
+                    semantics: fieldSemantics,
                     child: TextFieldTv(
                       name: t.settingsTab.network.deviceModel,
+                      macosFieldId: 'deviceModel',
                       controller: vm.deviceModelController,
                       onChanged: (s) async {
                         await ref.notifier(settingsProvider).setDeviceModel(s);
@@ -448,10 +432,12 @@ class SettingsTab extends StatelessWidget {
                     ),
                   ),
                 if (vm.advanced)
-                  _SettingsEntry(
+                  SettingsEntry(
                     label: t.settingsTab.network.port,
+                    semantics: fieldSemantics,
                     child: TextFieldTv(
                       name: t.settingsTab.network.port,
+                      macosFieldId: 'port',
                       controller: vm.portController,
                       onChanged: (s) async {
                         final port = int.tryParse(s);
@@ -473,10 +459,12 @@ class SettingsTab extends StatelessWidget {
                     },
                   ),
                 if (vm.advanced)
-                  _SettingsEntry(
+                  SettingsEntry(
                     label: t.settingsTab.network.discoveryTimeout,
+                    semantics: fieldSemantics,
                     child: TextFieldTv(
                       name: t.settingsTab.network.discoveryTimeout,
+                      macosFieldId: 'discoveryTimeout',
                       controller: vm.timeoutController,
                       onChanged: (s) async {
                         final timeout = int.tryParse(s);
@@ -499,10 +487,12 @@ class SettingsTab extends StatelessWidget {
                     },
                   ),
                 if (vm.advanced)
-                  _SettingsEntry(
+                  SettingsEntry(
                     label: t.settingsTab.network.multicastGroup,
+                    semantics: fieldSemantics,
                     child: TextFieldTv(
                       name: t.settingsTab.network.multicastGroup,
+                      macosFieldId: 'multicastGroup',
                       controller: vm.multicastController,
                       onChanged: (s) async {
                         await ref.notifier(settingsProvider).setMulticastGroup(s);
@@ -629,44 +619,7 @@ class SettingsTab extends StatelessWidget {
   }
 }
 
-class _SettingsEntry extends StatelessWidget {
-  final String label;
-  final Widget child;
-  final String? description;
-
-  const _SettingsEntry({required this.label, required this.child, this.description});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 15),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label),
-                if (description != null)
-                  Text(
-                    description!,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 150,
-            child: child,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A specialized version of [_SettingsEntry].
+/// A specialized version of [SettingsEntry].
 class _BooleanEntry extends StatelessWidget {
   final String label;
   final bool value;
@@ -694,7 +647,7 @@ class _BooleanEntry extends StatelessWidget {
     );
 
     if (!context.watch(tvProvider)) {
-      return _SettingsEntry(
+      return SettingsEntry(
         label: label,
         description: description,
         child: Stack(
@@ -718,7 +671,7 @@ class _BooleanEntry extends StatelessWidget {
     // On TV the whole box takes focus and OK toggles it, not the narrow switch:
     // directional focus measures from the focused control, and from the switch, buttons beside the box
     // (such as the Server row's Stop) counted as being to its right or closer than the side menu.
-    return _SettingsEntry(
+    return SettingsEntry(
       label: label,
       description: description,
       child: InkWell(
@@ -740,7 +693,7 @@ class _BooleanEntry extends StatelessWidget {
   }
 }
 
-/// A specialized version of [_SettingsEntry].
+/// A specialized version of [SettingsEntry].
 class _ButtonEntry extends StatelessWidget {
   final String label;
   final String buttonLabel;
@@ -754,7 +707,7 @@ class _ButtonEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _SettingsEntry(
+    return SettingsEntry(
       label: label,
       child: TextButton(
         style: TextButton.styleFrom(
@@ -797,7 +750,10 @@ class _SettingsSection extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: Theme.of(context).textTheme.titleMedium),
+              Semantics(
+                header: true,
+                child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+              ),
               const SizedBox(height: 10),
               ...children,
             ],

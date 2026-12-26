@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
+import 'package:localsend_app/widget/macos_settings_text_field.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
@@ -9,6 +11,7 @@ import 'package:routerino/routerino.dart';
 /// A button which opens a dialog on Android TV
 class TextFieldTv extends StatefulWidget {
   final String name;
+  final String? macosFieldId;
   final TextEditingController controller;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onDelete;
@@ -16,6 +19,7 @@ class TextFieldTv extends StatefulWidget {
   const TextFieldTv({
     required this.name,
     required this.controller,
+    this.macosFieldId,
     this.onChanged,
     this.onDelete,
   });
@@ -69,6 +73,15 @@ class _TextFieldTvState extends State<TextFieldTv> with Refena {
         ),
       );
     } else {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS && widget.macosFieldId != null) {
+        return MacosSettingsTextField(
+          key: ValueKey(widget.macosFieldId),
+          fieldId: widget.macosFieldId!,
+          name: widget.name,
+          controller: widget.controller,
+          onChanged: widget.onChanged,
+        );
+      }
       return TextFormField(
         controller: widget.controller,
         textAlign: TextAlign.center,

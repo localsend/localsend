@@ -1191,6 +1191,18 @@ class Translations$settingsTab$network$en {
   /// en: 'Device type'
   String get deviceType => 'Device type';
 
+  /// en: 'Mobile device'
+  String get mobileDevice => 'Mobile device';
+
+  /// en: 'Desktop computer'
+  String get desktopComputer => 'Desktop computer';
+
+  /// en: 'Web browser'
+  String get webBrowser => 'Web browser';
+
+  /// en: 'Device without a display'
+  String get headlessDevice => 'Device without a display';
+
   /// en: 'Device model'
   String get deviceModel => 'Device model';
 

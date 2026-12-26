@@ -16,24 +16,16 @@ class LabeledCheckbox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: labelFirst
-          ? [
-              Text(label),
-              const SizedBox(width: 5),
-              CustomCheckbox(
-                value: value,
-                onChanged: onChanged,
-              ),
-            ]
-          : [
-              CustomCheckbox(
-                value: value,
-                onChanged: onChanged,
-              ),
-              const SizedBox(width: 5),
-              Text(label),
-            ],
+    final checkbox = CustomCheckbox(value: value, onChanged: onChanged);
+    final text = Text(label);
+    return MergeSemantics(
+      child: Row(
+        children: [
+          labelFirst ? text : checkbox,
+          const SizedBox(width: 5),
+          labelFirst ? checkbox : text,
+        ],
+      ),
     );
   }
 }

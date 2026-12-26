@@ -950,6 +950,14 @@ class Translations$settingsTab$network$zh_TW extends Translations$settingsTab$ne
   @override
   String get deviceType => '裝置類型';
   @override
+  String get mobileDevice => '行動裝置';
+  @override
+  String get desktopComputer => '桌上型電腦';
+  @override
+  String get webBrowser => '網頁瀏覽器';
+  @override
+  String get headlessDevice => '無螢幕裝置';
+  @override
   String get deviceModel => '裝置型號';
   @override
   String get port => '通訊埠';

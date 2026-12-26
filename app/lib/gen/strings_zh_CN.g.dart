@@ -1033,6 +1033,14 @@ class Translations$settingsTab$network$zh_CN extends Translations$settingsTab$ne
   @override
   String get deviceType => '设备类型';
   @override
+  String get mobileDevice => '移动设备';
+  @override
+  String get desktopComputer => '桌面电脑';
+  @override
+  String get webBrowser => '网页浏览器';
+  @override
+  String get headlessDevice => '无显示器设备';
+  @override
   String get deviceModel => '设备型号';
   @override
   String get port => '端口';
