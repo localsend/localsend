@@ -339,6 +339,8 @@ class ReceiveController {
     final error = event.error;
 
     if (error == null) {
+      // Set progress to 100% only when successfully finished: a failed file keeps the progress it reached.
+      server.ref.notifier(fileTransferProvider).setProgress(sessionId: event.sessionId, fileId: fileId, progress: 1);
       server.ref.notifier(fileTransferProvider).setStatus(sessionId: event.sessionId, fileId: fileId, status: FileStatus.finished);
       server.setState(
         (oldState) => oldState?.copyWith(
@@ -380,14 +382,6 @@ class ReceiveController {
         ),
       );
     }
-
-    server.ref
-        .notifier(fileTransferProvider)
-        .setProgress(
-          sessionId: receiveState.sessionId,
-          fileId: fileId,
-          progress: 1,
-        );
 
     final session = server.getStateOrNull()?.session;
     if (session == null) {
