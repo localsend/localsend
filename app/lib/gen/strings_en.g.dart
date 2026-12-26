@@ -53,6 +53,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
   late final Translations$troubleshootPage$en troubleshootPage = Translations$troubleshootPage$en.internal(_root);
   late final Translations$networkInterfacesPage$en networkInterfacesPage = Translations$networkInterfacesPage$en.internal(_root);
   late final Translations$receiveHistoryPage$en receiveHistoryPage = Translations$receiveHistoryPage$en.internal(_root);
+  late final Translations$copyReceived$en copyReceived = Translations$copyReceived$en.internal(_root);
   late final Translations$apkPickerPage$en apkPickerPage = Translations$apkPickerPage$en.internal(_root);
   late final Translations$selectedFilesPage$en selectedFilesPage = Translations$selectedFilesPage$en.internal(_root);
   late final Translations$deviceDetailsPage$en deviceDetailsPage = Translations$deviceDetailsPage$en.internal(_root);
@@ -352,6 +353,42 @@ class Translations$receiveHistoryPage$en {
   String get empty => 'The history is empty.';
 
   late final Translations$receiveHistoryPage$entryActions$en entryActions = Translations$receiveHistoryPage$entryActions$en.internal(_root);
+}
+
+// Path: copyReceived
+class Translations$copyReceived$en {
+  Translations$copyReceived$en.internal(this._root);
+
+  final Translations _root; // ignore: unused_field
+
+  // Translations
+
+  /// en: 'Copy text'
+  String get copyText => 'Copy text';
+
+  /// en: 'Copy image'
+  String get copyImage => 'Copy image';
+
+  /// en: 'Copy file'
+  String get copyFile => 'Copy file';
+
+  /// en: 'Copying'
+  String get copying => 'Copying';
+
+  /// en: 'Copied'
+  String get copied => 'Copied';
+
+  /// en: 'Failed'
+  String get failed => 'Failed';
+
+  /// en: 'Copy failed. Check the file or try again.'
+  String get failedMessage => 'Copy failed. Check the file or try again.';
+
+  /// en: 'Left-click to open. Right-click the thumbnail or text to copy.'
+  String get hintHistory => 'Left-click to open. Right-click the thumbnail or text to copy.';
+
+  /// en: 'Once a file is received, left-click to open or right-click to copy.'
+  String get hintReceiving => 'Once a file is received, left-click to open or right-click to copy.';
 }
 
 // Path: apkPickerPage

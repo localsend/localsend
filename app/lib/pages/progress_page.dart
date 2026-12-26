@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -21,6 +22,7 @@ import 'package:localsend_app/widget/custom_progress_bar.dart';
 import 'package:localsend_app/widget/dialogs/cancel_session_dialog.dart';
 import 'package:localsend_app/widget/dialogs/error_dialog.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
+import 'package:localsend_app/widget/received_item_copy.dart';
 import 'package:localsend_isolates/model/dto/file_dto.dart';
 import 'package:localsend_isolates/model/file_status.dart';
 import 'package:localsend_isolates/model/session_status.dart';
@@ -50,7 +52,7 @@ class ProgressPage extends StatefulWidget {
   State<ProgressPage> createState() => _ProgressPageState();
 }
 
-class _ProgressPageState extends State<ProgressPage> with Refena {
+class _ProgressPageState extends State<ProgressPage> with Refena, ReceivedItemCopy<ProgressPage> {
   int _totalBytes = double.maxFinite.toInt();
   int _lastRemainingTimeUpdate = 0; // millis since epoch
   String? _remainingTime;
@@ -100,7 +102,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
         _finishTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
           // an empty iterable (session already removed) also counts as finished
           final finished = ref.read(fileTransferProvider).getStatuses(widget.sessionId).isFinishedOrSkipped;
-          if (finished) {
+          // Don't dispose the page while a user-initiated copy is in flight.
+          if (finished && !copyInProgress) {
             if (_finishCounter == 1) {
               timer.cancel();
               _exit(closeSession: true);
@@ -235,6 +238,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
       TaskbarHelper.visualizeStatus(status);
     }
 
+    final receivingHere = Platform.isWindows && receiveSession?.sessionId == widget.sessionId && sendSession == null;
     final title = receiveSession != null ? t.progressPage.titleReceiving : t.progressPage.titleSending;
     final startTime = commonSessionState.startTime;
     final endTime = commonSessionState.endTime;
@@ -314,6 +318,11 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                               ),
                             ),
                           ),
+                        if (receivingHere)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: copyHint(progressPage: true),
+                          ),
                       ],
                     ),
                   );
@@ -363,13 +372,17 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                   asset = null;
                 }
 
+                // A batch can still be running when one file is ready. Only
+                // use the destination that the receiver actually saved.
+                final canCopy = receivingHere && fileStatus == FileStatus.finished && !savedToGallery && errorMessage == null;
                 return Padding(
+                  key: ValueKey(file.id),
                   padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: InkWell(
-                    splashColor: Colors.transparent,
-                    splashFactory: NoSplash.splashFactory,
-                    highlightColor: Colors.transparent,
-                    hoverColor: Colors.transparent,
+                  child: copyableRow(
+                    id: file.id,
+                    fileName: fileName,
+                    fileType: file.fileType,
+                    filePath: canCopy ? filePath : null,
                     onTap: filePath != null && receiveSession != null ? () async => openFile(context, file.fileType, filePath!) : null,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
