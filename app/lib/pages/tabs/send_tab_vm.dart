@@ -138,9 +138,6 @@ final sendTabVmProvider = ViewProvider((ref) {
       }
 
       await ref.notifier(settingsProvider).setSendMode(mode);
-      if (mode != SendMode.multiple) {
-        ref.notifier(sendProvider).clearAllSessions();
-      }
     },
     onTapDevice: (context, device) async {
       var files = selectedFiles;
