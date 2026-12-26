@@ -466,7 +466,8 @@
       "auto": "(auto)",
       "ip": "IP Address",
       "port": "Port",
-      "invalidPort": "Enter a whole number between 1 and 65535."
+      "invalidPort": "Enter a whole number between 1 and 65535.",
+      "nameUnavailable": "This device is not nearby. The current name stays until it is found again."
     },
     "fileInfo": {
       "title": "File information",

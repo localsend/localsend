@@ -1627,6 +1627,9 @@ class Translations$dialogs$favoriteEditDialog$en {
 
   /// en: 'Enter a whole number between 1 and 65535.'
   String get invalidPort => 'Enter a whole number between 1 and 65535.';
+
+  /// en: 'This device is not nearby. The current name stays until it is found again.'
+  String get nameUnavailable => 'This device is not nearby. The current name stays until it is found again.';
 }
 
 // Path: dialogs.fileInfo
