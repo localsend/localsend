@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:localsend_isolates/rust/api/model.dart';
 import 'package:localsend_isolates/rust/api/server.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -8,6 +10,8 @@ final httpServerProvider = Provider((ref) => HttpServerService());
 /// Only one server can run at a time.
 class HttpServerService {
   RsHttpServer? _server;
+  int _startGeneration = 0;
+  Future<void>? _pendingStart;
 
   bool get running => _server != null;
 
@@ -26,25 +30,39 @@ class HttpServerService {
     required WebParams web,
     required String? showToken,
   }) async {
-    if (_server != null) {
+    if (_server != null || _pendingStart != null) {
       throw StateError('Server already running');
     }
 
-    final server = await startServer(
-      port: port,
-      tls: tls,
-      alias: alias,
-      version: version,
-      deviceModel: deviceModel,
-      deviceType: deviceType,
-      fingerprint: fingerprint,
-      pin: pin,
-      verifyChecksums: verifyChecksums,
-      web: web,
-      showToken: showToken,
-    );
-    _server = server;
-    return server.listen();
+    final generation = ++_startGeneration;
+    final pending = Completer<void>();
+    _pendingStart = pending.future;
+    try {
+      final server = await startServer(
+        port: port,
+        tls: tls,
+        alias: alias,
+        version: version,
+        deviceModel: deviceModel,
+        deviceType: deviceType,
+        fingerprint: fingerprint,
+        pin: pin,
+        verifyChecksums: verifyChecksums,
+        web: web,
+        showToken: showToken,
+      );
+      if (generation != _startGeneration) {
+        await server.stop();
+        throw StateError('Server start was cancelled');
+      }
+      _server = server;
+      return server.listen();
+    } finally {
+      if (identical(_pendingStart, pending.future)) {
+        _pendingStart = null;
+      }
+      pending.complete();
+    }
   }
 
   /// Answers a pending prepare-upload request.
@@ -125,6 +143,8 @@ class HttpServerService {
   /// Stops the server. The event stream returned by [start] will end.
   /// Completes once the port is released and can be bound again.
   Future<void> stop() async {
+    _startGeneration++;
+    await _pendingStart;
     final server = _server;
     _server = null;
     await server?.stop();

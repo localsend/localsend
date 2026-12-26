@@ -25,12 +25,15 @@ class DiscoveryService {
 
   final Ref _ref;
   RsDiscovery? _discovery;
-  Completer<void> _retryCompleter = Completer();
+  Completer<void>? _retryCompleter;
   bool _listening = false;
 
   /// Whether the current discovery was stopped by [restartListener], as
   /// opposed to stopping itself because the multicast sockets failed.
   bool _restartRequested = false;
+
+  /// Whether [restartListener] arrived while [startDiscovery] was still in flight.
+  bool _restartDuringInit = false;
 
   /// Starts the discovery and emits its events on this one stream.
   ///
@@ -62,6 +65,7 @@ class DiscoveryService {
     });
 
     while (true) {
+      _restartDuringInit = false;
       final syncState = _ref.read(syncProvider);
 
       final RsDiscovery discovery;
@@ -84,9 +88,15 @@ class DiscoveryService {
         );
       } catch (e) {
         _logger.warning('Could not start discovery (group: ${syncState.multicastGroup}, port: ${syncState.port})', e);
+        if (_restartDuringInit) {
+          _restartDuringInit = false;
+          continue;
+        }
         // Wait for the next restart request instead of hot-looping
-        _retryCompleter = Completer();
-        await _retryCompleter.future;
+        final retry = Completer<void>();
+        _retryCompleter = retry;
+        await retry.future;
+        _retryCompleter = null;
         continue;
       }
 
@@ -97,6 +107,12 @@ class DiscoveryService {
 
       if (!_ref.read(syncProvider).serverRunning) {
         await discovery.setAnswerAnnouncements(answer: false);
+      }
+
+      if (_restartDuringInit) {
+        _restartDuringInit = false;
+        await discovery.stop();
+        continue;
       }
 
       _discovery = discovery;
@@ -129,13 +145,17 @@ class DiscoveryService {
   /// Restarts the discovery, e.g. after the port or the network settings changed.
   void restartListener() {
     final discovery = _discovery;
+    final retry = _retryCompleter;
     if (discovery != null) {
       // Ends the listen stream, which makes [startListener] rebind.
       _restartRequested = true;
       unawaited(discovery.stop());
-    } else if (!_retryCompleter.isCompleted) {
+    } else if (retry != null && !retry.isCompleted) {
       // Starting failed previously; let [startListener] try again.
-      _retryCompleter.complete();
+      retry.complete();
+    } else if (_listening) {
+      // Discovery is still initializing; rebind once [startDiscovery] completes.
+      _restartDuringInit = true;
     }
   }
 
