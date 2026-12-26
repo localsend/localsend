@@ -70,14 +70,15 @@ class AddHistoryEntryAction extends AsyncReduxAction<ReceiveHistoryService, List
 }
 
 /// Removes a history entry.
+/// The whole entry is compared because histories saved by older versions may contain duplicate ids.
 class RemoveHistoryEntryAction extends AsyncReduxAction<ReceiveHistoryService, List<ReceiveHistoryEntry>> {
-  final String entryId;
+  final ReceiveHistoryEntry entry;
 
-  RemoveHistoryEntryAction(this.entryId);
+  RemoveHistoryEntryAction(this.entry);
 
   @override
   Future<List<ReceiveHistoryEntry>> reduce() async {
-    final index = state.indexWhere((e) => e.id == entryId);
+    final index = state.indexOf(entry);
     if (index == -1) {
       return state;
     }

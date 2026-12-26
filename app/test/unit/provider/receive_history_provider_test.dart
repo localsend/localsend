@@ -117,7 +117,7 @@ void main() {
 
     expect(service.state.length, 3);
 
-    await service.dispatchAsync(RemoveHistoryEntryAction('2'));
+    await service.dispatchAsync(RemoveHistoryEntryAction(_createEntry('2')));
 
     expect(service.state.length, 2);
     expect(service.state, [
@@ -132,6 +132,23 @@ void main() {
     );
   });
 
+  test('Should remove the selected entry when ids are not unique', () async {
+    // Histories saved by older versions may contain multiple entries with the same id
+    // because the file ids of browser uploads start from "0" in each request.
+    final newer = _createEntry('0', fileName: 'second.txt');
+    final older = _createEntry('0', fileName: 'first.txt');
+
+    final service = ReduxNotifier.test(
+      redux: ReceiveHistoryService(persistenceService),
+      initialState: [newer, older],
+    );
+
+    await service.dispatchAsync(RemoveHistoryEntryAction(older));
+
+    expect(service.state, [newer]);
+    verify(persistenceService.setReceiveHistory([newer]));
+  });
+
   test('Should not remove an entry if not found', () async {
     final service = ReduxNotifier.test(
       redux: ReceiveHistoryService(persistenceService),
@@ -144,7 +161,7 @@ void main() {
 
     expect(service.state.length, 3);
 
-    await service.dispatchAsync(RemoveHistoryEntryAction('4'));
+    await service.dispatchAsync(RemoveHistoryEntryAction(_createEntry('4')));
 
     expect(service.state.length, 3);
     expect(service.state, [
@@ -174,10 +191,10 @@ void main() {
   });
 }
 
-ReceiveHistoryEntry _createEntry(String id) {
+ReceiveHistoryEntry _createEntry(String id, {String fileName = 'fileName'}) {
   return ReceiveHistoryEntry(
     id: id,
-    fileName: 'fileName',
+    fileName: fileName,
     fileType: FileType.image,
     path: 'path',
     savedToGallery: true,
