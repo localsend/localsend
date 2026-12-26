@@ -441,6 +441,7 @@ class SettingsTab extends StatelessWidget {
                     label: t.settingsTab.network.deviceModel,
                     child: TextFieldTv(
                       name: t.settingsTab.network.deviceModel,
+                      macosFieldId: 'deviceModel',
                       controller: vm.deviceModelController,
                       onChanged: (s) async {
                         await ref.notifier(settingsProvider).setDeviceModel(s);
@@ -452,6 +453,7 @@ class SettingsTab extends StatelessWidget {
                     label: t.settingsTab.network.port,
                     child: TextFieldTv(
                       name: t.settingsTab.network.port,
+                      macosFieldId: 'port',
                       controller: vm.portController,
                       onChanged: (s) async {
                         final port = int.tryParse(s);
@@ -477,6 +479,7 @@ class SettingsTab extends StatelessWidget {
                     label: t.settingsTab.network.discoveryTimeout,
                     child: TextFieldTv(
                       name: t.settingsTab.network.discoveryTimeout,
+                      macosFieldId: 'discoveryTimeout',
                       controller: vm.timeoutController,
                       onChanged: (s) async {
                         final timeout = int.tryParse(s);
@@ -503,6 +506,7 @@ class SettingsTab extends StatelessWidget {
                     label: t.settingsTab.network.multicastGroup,
                     child: TextFieldTv(
                       name: t.settingsTab.network.multicastGroup,
+                      macosFieldId: 'multicastGroup',
                       controller: vm.multicastController,
                       onChanged: (s) async {
                         await ref.notifier(settingsProvider).setMulticastGroup(s);
