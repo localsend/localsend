@@ -1,3 +1,5 @@
+import 'package:localsend_app/model/persistence/favorite_device.dart';
+import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
@@ -14,10 +16,13 @@ class _SyncState extends Fake implements SyncState {}
 
 void main() {
   /// A container whose discovery emits the given [events] and then ends.
-  RefenaContainer createContainer(List<DiscoveryEvent> events) {
+  RefenaContainer createContainer(List<DiscoveryEvent> events, {List<FavoriteDevice> favorites = const []}) {
+    final persistence = MockPersistenceService();
+    when(persistence.getFavorites()).thenReturn(favorites);
+    when(persistence.setFavorites(any)).thenAnswer((_) async {});
     return RefenaContainer(
       overrides: [
-        persistenceProvider.overrideWithValue(MockPersistenceService()),
+        persistenceProvider.overrideWithValue(persistence),
         parentIsolateProvider.overrideWithReducer(
           notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
           reducer: {
@@ -73,6 +78,75 @@ void main() {
 
     expect(ref.read(nearbyDevicesProvider).devices, {'111': device});
   });
+
+  test('Should update every automatic favorite of the device', () async {
+    final custom = _createFavorite(id: 'a', fingerprint: '111', alias: 'Nickname', customAlias: true);
+    final first = _createFavorite(id: 'b', fingerprint: '111', alias: 'Old Nickname');
+    final second = _createFavorite(id: 'c', fingerprint: '111');
+    final other = _createFavorite(id: 'd', fingerprint: '222');
+    final ref = createContainer(
+      [
+        DiscoveryDeviceEvent(
+          device: _createDevice(fingerprint: '111', alias: 'Nice Banana'),
+        ),
+      ],
+      favorites: [custom, first, second, other],
+    );
+
+    await ref.redux(nearbyDevicesProvider).dispatchAsync(StartDiscoveryListener());
+
+    expect(ref.read(favoritesProvider), [custom, first.copyWith(alias: 'Nice Banana'), second.copyWith(alias: 'Nice Banana'), other]);
+  });
+
+  // Guards against updating the favorites one by one from an outdated list.
+  test('Should not overwrite a favorite that was edited right after the update', () async {
+    final first = _createFavorite(id: 'a', fingerprint: '111');
+    final second = _createFavorite(id: 'b', fingerprint: '111');
+    final edited = second.copyWith(alias: 'Nickname', customAlias: true);
+    final ref = createContainer(
+      [
+        DiscoveryDeviceEvent(
+          device: _createDevice(fingerprint: '111', alias: 'Nice Banana'),
+        ),
+      ],
+      favorites: [first, second],
+    );
+    final updatedFirst = first.copyWith(alias: 'Nice Banana');
+    final edit = ref.stream(favoritesProvider).first.then((_) {
+      ref.redux(favoritesProvider).dispatch(_SetFavoritesAction([updatedFirst, edited]));
+    });
+
+    await ref.redux(nearbyDevicesProvider).dispatchAsync(StartDiscoveryListener());
+    await edit;
+
+    expect(ref.read(favoritesProvider), [updatedFirst, edited]);
+  });
+}
+
+/// Replaces the favorites at once, without the delay of saving them.
+class _SetFavoritesAction extends ReduxAction<FavoritesService, List<FavoriteDevice>> {
+  final List<FavoriteDevice> favorites;
+
+  _SetFavoritesAction(this.favorites);
+
+  @override
+  List<FavoriteDevice> reduce() => favorites;
+}
+
+FavoriteDevice _createFavorite({
+  required String id,
+  required String fingerprint,
+  String alias = 'Old Banana',
+  bool customAlias = false,
+}) {
+  return FavoriteDevice(
+    id: id,
+    fingerprint: fingerprint,
+    ip: '192.168.1.2',
+    port: 53317,
+    alias: alias,
+    customAlias: customAlias,
+  );
 }
 
 Device _createDevice({

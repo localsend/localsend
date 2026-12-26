@@ -380,7 +380,7 @@ void main() {
   }
 
   group('adding a favorite', () {
-    Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice, String? name}) async {
+    Future<void> openAddDialog(WidgetTester tester, _Http http, {Device? prefilledDevice}) async {
       when(persistence.getFavorites()).thenReturn([]);
       await tester.pumpWidget(
         RefenaScope(
@@ -404,6 +404,10 @@ void main() {
         ),
       );
       await openEditor(tester);
+    }
+
+    Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice, String? name}) async {
+      await openAddDialog(tester, http, prefilledDevice: prefilledDevice);
       if (name != null) {
         await tester.enterText(find.byType(TextFormField).first, name);
       }
@@ -440,10 +444,26 @@ void main() {
       expect(find.text(t.general.error), findsOneWidget);
     });
 
+    testWidgets('the name of a picked device is only shown as a hint', (tester) async {
+      final http = _Http(_AnsweringClient(certFingerprint: 'KNOWN', claimedFingerprint: 'KNOWN'));
+
+      await openAddDialog(tester, http, prefilledDevice: _device('KNOWN'));
+
+      expect(tester.widget<TextFormField>(find.byType(TextFormField).first).controller!.text, '');
+      expect(find.text('Nearby device ${t.dialogs.favoriteEditDialog.auto}'), findsOneWidget);
+    });
+
     for (final (description, prefilledDevice, name, alias, customAlias) in [
       ('a typed name is kept as a custom name', null, 'Nickname', 'Nickname', true),
       ('an empty name follows the device', null, '', 'Answering device', false),
-      ('an untouched name of a picked device follows the device', _device('KNOWN').copyWith(alias: 'Picked device '), null, 'Picked device', false),
+      (
+        'an untouched name of a picked device follows the device',
+        _device('KNOWN').copyWith(alias: 'Picked device '),
+        null,
+        'Answering device',
+        false,
+      ),
+      ('the exact name of a picked device typed again is kept', _device('KNOWN'), 'Nearby device', 'Nearby device', true),
     ]) {
       testWidgets(description, (tester) async {
         final http = _Http(_AnsweringClient(certFingerprint: 'KNOWN', claimedFingerprint: 'KNOWN'));

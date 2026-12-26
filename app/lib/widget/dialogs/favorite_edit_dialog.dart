@@ -42,8 +42,8 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
     super.initState();
 
     _ipController.text = widget.prefilledDevice?.ip ?? widget.favorite?.ip ?? '';
-    // The automatic name of a favorite is only shown as a hint, so any text in the field is a custom name.
-    _aliasController.text = widget.prefilledDevice?.alias ?? (widget.favorite?.customAlias == true ? widget.favorite!.alias : '');
+    // An automatic name is only shown as a hint, so any text in the field is a custom name.
+    _aliasController.text = widget.favorite?.customAlias == true ? widget.favorite!.alias : '';
 
     ensureRef((ref) {
       _portController.text =
@@ -64,7 +64,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
     final favorite = widget.favorite;
     final nearbyAlias = favorite == null ? null : ref.watch(nearbyDevicesProvider).devices[favorite.fingerprint]?.alias;
     // The name used if the field is empty. If the device is not around, its name is updated once it shows up.
-    final automaticAlias = nearbyAlias ?? favorite?.alias;
+    final automaticAlias = nearbyAlias ?? favorite?.alias ?? widget.prefilledDevice?.alias;
     final customAliasCleared = favorite != null && favorite.customAlias && _aliasController.text.trim().isEmpty;
 
     return AlertDialog(
@@ -235,7 +235,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                                 ip: _ipController.text,
                                 port: port,
                                 alias: name.isEmpty ? response.body.alias : name,
-                                customAlias: name.isNotEmpty && name != widget.prefilledDevice?.alias.trim(),
+                                customAlias: name.isNotEmpty,
                               ),
                             ),
                           );

@@ -58,6 +58,27 @@ class UpdateFavoriteAction extends AsyncReduxAction<FavoritesService, List<Favor
   }
 }
 
+/// Updates the alias of all favorites of a device that have no custom alias.
+/// This is done in one step, so an edit between separate updates is not lost.
+class UpdateAutomaticAliasAction extends AsyncReduxAction<FavoritesService, List<FavoriteDevice>> {
+  final String deviceFingerprint;
+  final String alias;
+
+  UpdateAutomaticAliasAction({
+    required this.deviceFingerprint,
+    required this.alias,
+  });
+
+  @override
+  Future<List<FavoriteDevice>> reduce() async {
+    final updated = List<FavoriteDevice>.unmodifiable([
+      for (final e in state) e.fingerprint == deviceFingerprint && !e.customAlias ? e.copyWith(alias: alias) : e,
+    ]);
+    await notifier._persistence.setFavorites(updated);
+    return updated;
+  }
+}
+
 /// Removes a favorite device.
 class RemoveFavoriteAction extends AsyncReduxAction<FavoritesService, List<FavoriteDevice>> {
   final String deviceFingerprint;
