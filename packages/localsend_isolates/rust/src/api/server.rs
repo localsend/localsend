@@ -539,25 +539,36 @@ impl RsHttpServer {
 
             let (progress_tx, mut progress_rx) = mpsc::channel::<u64>(16);
             let progress_sink = sink.clone();
-            tokio::spawn(async move {
-                let mut last_emit = None::<std::time::Instant>;
-                while let Some(written) = progress_rx.recv().await {
-                    let now = std::time::Instant::now();
-                    let is_final = written >= file_size;
-                    if !is_final {
-                        if let Some(last) = last_emit {
-                            if now.duration_since(last) < std::time::Duration::from_millis(20) {
-                                continue;
-                            }
-                        }
-                    }
-                    last_emit = Some(now);
+            let progress_task = tokio::spawn(async move {
+                let emit = |written: u64| {
                     let progress = if file_size == 0 {
                         1.0
                     } else {
                         (written as f64 / file_size as f64).min(1.0)
                     };
                     let _ = progress_sink.add(progress);
+                };
+                let mut last_emit = None::<std::time::Instant>;
+                let mut skipped = None::<u64>;
+                while let Some(written) = progress_rx.recv().await {
+                    let now = std::time::Instant::now();
+                    let is_final = written >= file_size;
+                    if !is_final {
+                        if let Some(last) = last_emit {
+                            if now.duration_since(last) < std::time::Duration::from_millis(20) {
+                                skipped = Some(written);
+                                continue;
+                            }
+                        }
+                    }
+                    last_emit = Some(now);
+                    skipped = None;
+                    emit(written);
+                }
+                // An incomplete file never reaches the final event above,
+                // so its last bytes may still be held back by the throttle.
+                if let Some(written) = skipped {
+                    emit(written);
                 }
             });
 
@@ -568,7 +579,13 @@ impl RsHttpServer {
                 .send(target)
                 .map_err(|_| anyhow::anyhow!("Upload request already ended"))?;
 
-            match result_rx.await {
+            let result = result_rx.await;
+
+            // An error ends the stream on the Dart side, so the last progress
+            // has to be emitted before it.
+            let _ = progress_task.await;
+
+            match result {
                 Ok(Ok(())) => Ok(()),
                 Ok(Err(err)) => Err(anyhow::anyhow!(err)),
                 Err(_) => Err(anyhow::anyhow!("Upload request aborted")),
