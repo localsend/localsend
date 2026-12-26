@@ -9,6 +9,7 @@ import 'package:localsend_app/pages/tabs/send_tab_vm.dart';
 import 'package:localsend_app/pages/troubleshoot_page.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
+import 'package:localsend_app/provider/hidden_devices_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
@@ -41,6 +42,28 @@ final pickerOptions = FilePickerOption.getOptionsForPlatform();
 
 class SendTab extends StatelessWidget {
   const SendTab();
+
+  /// Long-press on a non-favorite nearby device: ask to hide it, then drop it
+  /// from the list and remember the fingerprint so discovery keeps ignoring it.
+  Future<void> _hideDevice(BuildContext context, Device device) async {
+    final ref = context.ref;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(t.general.hide),
+        content: Text(t.sendTab.hideDeviceConfirm(name: device.alias)),
+        actions: [
+          TextButton(onPressed: () => context.pop(false), child: Text(t.general.cancel)),
+          FilledButton(onPressed: () => context.pop(true), child: Text(t.general.hide)),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) {
+      return;
+    }
+    ref.redux(nearbyDevicesProvider).dispatch(RemoveFoundDeviceAction(device.fingerprint));
+    await ref.redux(hiddenDevicesProvider).dispatchAsync(HideDeviceAction(device.fingerprint));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -210,6 +233,9 @@ class SendTab extends StatelessWidget {
               ),
             ...vm.nearbyDevices.map((device) {
               final favoriteEntry = vm.favoriteDevices.findDevice(device);
+              // Favorites are managed through the favorites dialog; only plain
+              // discovered devices can be hidden from the list.
+              final onLongPress = favoriteEntry == null ? () async => _hideDevice(context, device) : null;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10, left: _horizontalPadding, right: _horizontalPadding),
                 child: Hero(
@@ -220,6 +246,7 @@ class SendTab extends StatelessWidget {
                           isFavorite: favoriteEntry != null,
                           nameOverride: favoriteEntry?.alias,
                           vm: vm,
+                          onLongDevicePress: onLongPress,
                         )
                       : DeviceListTile(
                           device: device,
@@ -227,6 +254,7 @@ class SendTab extends StatelessWidget {
                           nameOverride: favoriteEntry?.alias,
                           onDetailsTap: () async => await context.push(() => DeviceDetailsPage(device: device)),
                           onTap: () async => await vm.onTapDevice(context, device),
+                          onLongPress: onLongPress,
                         ),
                 ),
               );
@@ -522,12 +550,14 @@ class _MultiSendDeviceListTile extends StatelessWidget {
   final bool isFavorite;
   final String? nameOverride;
   final SendTabVm vm;
+  final VoidCallback? onLongDevicePress;
 
   const _MultiSendDeviceListTile({
     required this.device,
     required this.isFavorite,
     required this.nameOverride,
     required this.vm,
+    this.onLongDevicePress,
   });
 
   @override
@@ -560,6 +590,7 @@ class _MultiSendDeviceListTile extends StatelessWidget {
       nameOverride: nameOverride,
       onDetailsTap: () async => await context.push(() => DeviceDetailsPage(device: device)),
       onTap: () async => await vm.onTapDeviceMultiSend(context, device),
+      onLongPress: onLongDevicePress,
     );
   }
 }

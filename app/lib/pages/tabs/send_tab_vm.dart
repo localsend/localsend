@@ -8,6 +8,7 @@ import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/pages/tabs/send_tab.dart';
 import 'package:localsend_app/pages/web_share_page.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
+import 'package:localsend_app/provider/hidden_devices_provider.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
@@ -52,7 +53,8 @@ final sendTabVmProvider = ViewProvider((ref) {
   final sendMode = ref.watch(settingsProvider.select((s) => s.sendMode));
   final selectedFiles = ref.watch(selectedSendingFilesProvider);
   final localIps = ref.watch(localIpProvider).localIps;
-  final nearbyDevices = ref.watch(nearbyDevicesProvider).allDevices.values;
+  final hiddenDevices = ref.watch(hiddenDevicesProvider);
+  final nearbyDevices = ref.watch(nearbyDevicesProvider).allDevices.values.where((d) => !hiddenDevices.contains(d.fingerprint));
   final favoriteDevices = ref.watch(favoritesProvider);
 
   return SendTabVm(

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/provider/hidden_devices_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/cmd_helper.dart';
 import 'package:localsend_app/util/native/macos_channel.dart' as macos_channel;
@@ -18,6 +19,7 @@ class TroubleshootPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.ref.watch(settingsProvider);
+    final hiddenDevices = context.ref.watch(hiddenDevicesProvider);
     return Scaffold(
       appBar: AppBar(
         title: Text(t.troubleshootPage.title),
@@ -62,6 +64,34 @@ class TroubleshootPage extends StatelessWidget {
             symptomText: t.troubleshootPage.noConnection.symptom,
             solutionText: t.troubleshootPage.noConnection.solution,
           ),
+          if (hiddenDevices.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 15),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(15),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.troubleshootPage.restoreHiddenDevices, style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 10),
+                      Text(t.sendTab.hiddenDevicesRestored),
+                      const SizedBox(height: 10),
+                      ElevatedButton.icon(
+                        onPressed: () async {
+                          await context.ref.redux(hiddenDevicesProvider).dispatchAsync(ClearHiddenDevicesAction());
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.sendTab.hiddenDevicesRestored)));
+                          }
+                        },
+                        icon: const Icon(Icons.restore),
+                        label: Text(t.troubleshootPage.restoreHiddenDevices),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
