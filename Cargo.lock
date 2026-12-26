@@ -2242,6 +2242,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
+ "unicode-normalization",
  "unicode-width",
  "uuid",
  "walkdir",

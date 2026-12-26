@@ -9,6 +9,7 @@ use ratatui::widgets::{Block, Borders, HighlightSpacing, List, ListState, Paragr
 use ratatui_explorer::{File, FileExplorer};
 use std::io::Stdout;
 use std::path::PathBuf;
+use unicode_normalization::UnicodeNormalization;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// How far `PageUp` / `PageDown` jump, matching `ratatui_explorer`.
@@ -429,12 +430,50 @@ fn truncate(name: &str, width: usize) -> (String, usize) {
 }
 
 /// Case-insensitive subsequence match, so `myrep` finds `My Report.pdf`
-/// even though Space cannot be typed into the query.
+/// even though Space cannot be typed into the query. A query that does not
+/// match as typed is compared again with both sides decomposed, so the two
+/// Unicode spellings of `é` find each other. Decomposing also reorders
+/// combining marks, so it can only add matches, never replace the first try.
 fn matches_query(query: &str, name: &str) -> bool {
+    let query = query.to_lowercase();
     let name = name.to_lowercase();
-    let mut name = name.chars();
-    query
-        .to_lowercase()
-        .chars()
-        .all(|needle| name.any(|c| c == needle))
+    is_subsequence(query.chars(), name.chars()) || is_subsequence(query.nfd(), name.nfd())
+}
+
+fn is_subsequence(
+    mut needles: impl Iterator<Item = char>,
+    mut haystack: impl Iterator<Item = char>,
+) -> bool {
+    needles.all(|needle| haystack.any(|c| c == needle))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches_query;
+
+    #[test]
+    fn matches_a_case_insensitive_subsequence() {
+        assert!(matches_query("", "My Report.pdf"));
+        assert!(matches_query("myrep", "My Report.pdf"));
+        assert!(!matches_query("repmy", "My Report.pdf"));
+    }
+
+    #[test]
+    fn matches_canonically_equivalent_names() {
+        let composed = "Caf\u{e9}.txt";
+        let decomposed = "Cafe\u{301}.txt";
+        for name in [composed, decomposed] {
+            assert!(matches_query("caf\u{e9}", name));
+            assert!(matches_query("CaFe\u{301}", name));
+            assert!(matches_query("cafe", name));
+            assert!(!matches_query("caf\u{e8}", name));
+        }
+        assert!(matches_query("A\u{30a}ng", "\u{c5}ngstr\u{f6}m.txt"));
+    }
+
+    #[test]
+    fn keeps_matches_that_decomposing_would_reorder() {
+        // Decomposed, the query is `e`, U+0323, U+0301: the marks swap places.
+        assert!(matches_query("\u{e9}\u{323}", "\u{e9}x\u{323}.txt"));
+    }
 }
