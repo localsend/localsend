@@ -324,7 +324,7 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
       if (nextText) {
         nextText = false;
         if (arg.trim().isNotEmpty) {
-          dispatch(AddMessageAction(message: arg.trim()));
+          dispatch(AddMessageAction(message: arg));
           filesAdded = true;
         }
         continue;
