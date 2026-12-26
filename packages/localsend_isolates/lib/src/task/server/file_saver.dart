@@ -46,6 +46,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
   required String fileName,
   required bool saveToGallery,
   required Set<String> createdDirectories,
+  Set<String>? reservedPaths,
   int? androidSdkInt,
 }) async {
   final parentDirectory = saveToGallery ? cacheDirectory : destinationDirectory;
@@ -54,6 +55,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
     parentDirectory: parentDirectory,
     fileName: fileName,
     createdDirectories: createdDirectories,
+    reservedPaths: reservedPaths,
   );
 
   // When saveToGallery is enabled, the cache directory is used so SAF is not needed
@@ -129,6 +131,7 @@ Future<(bool, String?)> saveCachedFileToGallery({
   required String fileName,
   required bool isImage,
   required Set<String> createdDirectories,
+  Set<String>? reservedPaths,
 }) async {
   try {
     isImage ? await Gal.putImage(cachedPath) : await Gal.putVideo(cachedPath);
@@ -139,6 +142,7 @@ Future<(bool, String?)> saveCachedFileToGallery({
       parentDirectory: destinationDirectory,
       fileName: fileName,
       createdDirectories: createdDirectories,
+      reservedPaths: reservedPaths,
     );
 
     _logger.info('Moving file from $cachedPath to $fallbackPath');
@@ -193,11 +197,38 @@ List<String> sanitizeRelativeName(String fileName) {
   return components;
 }
 
-/// If the name is already occupied, appends a number to the file name.
+/// Save paths claimed by receive sessions, including those not yet created.
+///
+/// A session can end while one of its files is still being saved, e.g. moved to
+/// the fallback folder. The next session must not pick the same path meanwhile.
+class SavePathReservations {
+  final Set<String> paths = {};
+  int _pending = 0;
+
+  /// Runs [save] and keeps [paths] reserved for later sessions until it completes.
+  Future<void> track(Future<void> Function() save) async {
+    _pending++;
+    try {
+      await save();
+    } finally {
+      _pending--;
+    }
+  }
+
+  /// The reservations for the next session: shared while files are still being
+  /// saved, otherwise empty so that the names of removed files can be reused.
+  SavePathReservations forNextSession() => _pending > 0 ? this : SavePathReservations();
+}
+
+/// If the name is already occupied or reserved, appends a number to the file name.
+///
+/// [reservedPaths] is shared by callers allocating paths concurrently, including
+/// paths that have been selected but have not yet been created on disk.
 Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   required String parentDirectory,
   required String fileName,
   required Set<String> createdDirectories,
+  Set<String>? reservedPaths,
 }) async {
   final components = sanitizeRelativeName(fileName);
   fileName = components.join('/');
@@ -244,7 +275,10 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   do {
     destinationPath = counter == 1 ? p.join(dir, actualFileName) : p.join(dir, actualFileName.withCount(counter));
     counter++;
-  } while (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound);
+    // Claim after the asynchronous check: another allocation may have selected
+    // the same missing path while this one was waiting for the filesystem.
+  } while (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound ||
+      (reservedPaths != null && !reservedPaths.add(destinationPath)));
   return (destinationPath, null, p.basename(destinationPath));
 }
 
