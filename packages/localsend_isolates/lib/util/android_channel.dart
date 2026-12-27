@@ -39,38 +39,125 @@ Future<int> getFileDescriptorAndroid({required String uri}) async {
   return fileDescriptor;
 }
 
-Future<void> createDirectory({
+/// Closes a detached Linux [fileDescriptor] that was not consumed natively.
+Future<void> closeFileDescriptorAndroid({required int fileDescriptor}) async {
+  try {
+    await _methodChannel.invokeMethod<void>('closeFileDescriptor', {
+      'fileDescriptor': fileDescriptor,
+    });
+  } catch (e, st) {
+    _logger.warning('Failed to close unused file descriptor $fileDescriptor', e, st);
+  }
+}
+
+Future<String?> createDirectory({
   required String documentUri,
   required String directoryName,
+  bool allowExisting = true,
 }) async {
   _logger.info('Creating directory "$directoryName" in $documentUri');
-  await _methodChannel.invokeMethod('createDirectory', {
+  return await _methodChannel.invokeMethod<String>('createDirectory', {
     'documentUri': documentUri,
     'directoryName': directoryName,
+    'allowExisting': allowExisting,
   });
 }
 
-Future<void> createMissingDirectoriesAndroid({
+Future<String> createMissingDirectoriesAndroid({
   required String parentUri,
   required String fileName,
   required Set<String> createdDirectories,
+  Map<String, String>? resolvedDirectoryUris,
+  Map<String, Future<String>>? inFlightDirectories,
+  Map<String, String>? directoryOwners,
+  String? rootOwner,
+  bool allowExistingRoot = true,
 }) async {
   final parts = fileName.split('/');
+  if (parts.length <= 1) {
+    return ContentUriHelper.convertTreeUriToDocumentUri(
+      treeUri: parentUri,
+      suffix: null,
+    );
+  }
+
+  final uriCache = resolvedDirectoryUris ?? <String, String>{};
+  final inFlight = inFlightDirectories ?? <String, Future<String>>{};
+  final owners = directoryOwners ?? <String, String>{};
+  final effectiveOwner = rootOwner ?? parts.first;
+
+  var currentParentUri = ContentUriHelper.convertTreeUriToDocumentUri(
+    treeUri: parentUri,
+    suffix: null,
+  );
+
   for (int i = 0; i < parts.length - 1; i++) {
     final subDirPath = parts.sublist(0, i + 1).join('/');
-    if (createdDirectories.contains(subDirPath)) {
+    if (i == 0) {
+      final existingOwner = owners[subDirPath.toLowerCase()];
+      if (existingOwner != null && existingOwner != effectiveOwner) {
+        throw PlatformException(
+          code: 'ALREADY_EXISTS',
+          message: 'Directory $subDirPath is already owned by $existingOwner',
+        );
+      }
+    }
+
+    final cachedUri = uriCache[subDirPath];
+    if (cachedUri != null && createdDirectories.contains(subDirPath)) {
+      currentParentUri = cachedUri;
       continue;
     }
 
-    await createDirectory(
-      documentUri: ContentUriHelper.convertTreeUriToDocumentUri(
-        treeUri: parentUri,
-        suffix: i == 0 ? null : parts.sublist(0, i).join('/'),
-      ),
-      directoryName: parts[i],
+    final existingFuture = inFlight[subDirPath];
+    if (existingFuture != null) {
+      currentParentUri = await existingFuture;
+      if (i == 0) {
+        final ownerAfterAwait = owners[subDirPath.toLowerCase()];
+        if (ownerAfterAwait != null && ownerAfterAwait != effectiveOwner) {
+          throw PlatformException(
+            code: 'ALREADY_EXISTS',
+            message: 'Directory $subDirPath is already owned by $ownerAfterAwait',
+          );
+        }
+      }
+      continue;
+    }
+
+    final parentForStep = currentParentUri;
+    final allowExisting = i == 0 ? allowExistingRoot : true;
+    final stepFuture = () async {
+      final createdUri = await createDirectory(
+        documentUri: parentForStep,
+        directoryName: parts[i],
+        allowExisting: allowExisting,
+      );
+      final resolvedUri =
+          createdUri ??
+          ContentUriHelper.convertTreeUriToDocumentUri(
+            treeUri: parentUri,
+            suffix: subDirPath,
+          );
+      uriCache[subDirPath] = resolvedUri;
+      createdDirectories.add(subDirPath);
+      if (i == 0) {
+        owners[subDirPath.toLowerCase()] = effectiveOwner;
+      }
+      return resolvedUri;
+    }();
+    inFlight[subDirPath] = stepFuture;
+    unawaited(
+      stepFuture.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+        if (identical(inFlight[subDirPath], stepFuture)) {
+          unawaited(inFlight.remove(subDirPath));
+        }
+      }),
     );
-    createdDirectories.add(subDirPath);
+
+    currentParentUri = await stepFuture;
   }
+
+  return currentParentUri;
 }
 
 class CreatedFileAndroid {
