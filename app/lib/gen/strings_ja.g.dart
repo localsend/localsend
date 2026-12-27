@@ -84,6 +84,8 @@ class TranslationsJa extends Translations with BaseTranslations<AppLocale, Trans
   @override
   late final _Translations$whatsNewPage$ja whatsNewPage = _Translations$whatsNewPage$ja._(_root);
   @override
+  late final _Translations$aliasGenerator$ja aliasGenerator = _Translations$aliasGenerator$ja._(_root);
+  @override
   late final _Translations$dialogs$ja dialogs = _Translations$dialogs$ja._(_root);
   @override
   late final _Translations$sanitization$ja sanitization = _Translations$sanitization$ja._(_root);
@@ -103,9 +105,9 @@ class _Translations$general$ja extends Translations$general$en {
 
   // Translations
   @override
-  String get accept => '承諾';
+  String get accept => '承認';
   @override
-  String get accepted => '承諾済み';
+  String get accepted => '承認済み';
   @override
   String get add => '追加';
   @override
@@ -115,7 +117,7 @@ class _Translations$general$ja extends Translations$general$en {
   @override
   String get close => '閉じる';
   @override
-  String get confirm => '確認';
+  String get confirm => '確定';
   @override
   String get continueStr => '続行';
   @override
@@ -137,9 +139,9 @@ class _Translations$general$ja extends Translations$general$en {
   @override
   String get files => 'ファイル';
   @override
-  String get finished => '完了しました';
+  String get finished => '完了';
   @override
-  String get hide => '隠す';
+  String get hide => '非表示';
   @override
   String get off => 'オフ';
   @override
@@ -151,15 +153,15 @@ class _Translations$general$ja extends Translations$general$en {
   @override
   String get open => '開く';
   @override
-  String get queue => '順番待ち';
+  String get queue => '待機中';
   @override
-  String get quickSave => 'クイックセーブ';
+  String get quickSave => 'クイック保存';
   @override
-  String get quickSaveFromFavorites => '「お気に入り」からクイックセーブ';
+  String get quickSaveFromFavorites => 'お気に入りからのクイック保存';
   @override
-  String get renamed => '改名済み';
+  String get renamed => '名前変更済み';
   @override
-  String get reset => 'リセット';
+  String get reset => '変更を元に戻す';
   @override
   String get restart => '再起動';
   @override
@@ -177,7 +179,7 @@ class _Translations$general$ja extends Translations$general$en {
   @override
   String get unknown => '不明';
   @override
-  String get noItemInClipboard => 'クリップボードにアイテムがありません';
+  String get noItemInClipboard => 'クリップボードにアイテムがありません。';
 }
 
 // Path: receiveTab
@@ -211,7 +213,7 @@ class _Translations$sendTab$ja extends Translations$sendTab$en {
   @override
   late final _Translations$sendTab$picker$ja picker = _Translations$sendTab$picker$ja._(_root);
   @override
-  String get shareIntentInfo => 'モバイルデバイスの「共有」機能を使うと、より簡単にファイルを選択できます。';
+  String get shareIntentInfo => 'モバイルデバイスの「共有」機能からも、より簡単にファイルを選択できます。';
   @override
   String get nearbyDevices => '近くのデバイス';
   @override
@@ -227,9 +229,9 @@ class _Translations$sendTab$ja extends Translations$sendTab$en {
   @override
   String get sendModeHelp => '説明';
   @override
-  String get help => '目標のデバイスが同じWi-Fiネットワーク内にあることを確認してください。';
+  String get help => '送信先のデバイスも同じWi-Fiネットワークに接続されていることを確認してください。';
   @override
-  String get placeItems => '共有するアイテムを配置してください。';
+  String get placeItems => '共有するアイテムをここにドロップしてください。';
 }
 
 // Path: settingsTab
@@ -265,11 +267,11 @@ class _Translations$troubleshootPage$ja extends Translations$troubleshootPage$en
   @override
   String get title => 'トラブルシューティング';
   @override
-  String get subTitle => 'アプリが期待通りに動作しませんか？ここでは一般的な解決策を紹介します。';
+  String get subTitle => 'アプリが正常に動作しませんか？よくある問題の解決策をこちらで確認できます。';
   @override
-  String get solution => '解決策:';
+  String get solution => '解決策：';
   @override
-  String get fixButton => '自動で修正する';
+  String get fixButton => '自動で修正';
   @override
   late final _Translations$troubleshootPage$firewall$ja firewall = _Translations$troubleshootPage$firewall$ja._(_root);
   @override
@@ -288,7 +290,7 @@ class _Translations$networkInterfacesPage$ja extends Translations$networkInterfa
   @override
   String get title => 'ネットワークインターフェース';
   @override
-  String get info => 'デフォルトでは、LocalSend は利用可能なすべてのネットワークインターフェースを使用します。不要なネットワークを除外するには、ここで設定できます。変更を適用するには、サーバーを再起動する必要があります。';
+  String get info => 'デフォルトでは、LocalSendは利用可能なすべてのネットワークインターフェースを使用します。ここでは不要なネットワークを除外できます。変更を適用するにはサーバーを再起動する必要があります。';
   @override
   String get preview => 'プレビュー';
   @override
@@ -309,9 +311,9 @@ class _Translations$receiveHistoryPage$ja extends Translations$receiveHistoryPag
   @override
   String get openFolder => 'フォルダを開く';
   @override
-  String get deleteHistory => '履歴を消去';
+  String get deleteHistory => '履歴を削除';
   @override
-  String get empty => '履歴には何もありません。';
+  String get empty => '履歴はありません。';
   @override
   late final _Translations$receiveHistoryPage$entryActions$ja entryActions = _Translations$receiveHistoryPage$entryActions$ja._(_root);
 }
@@ -324,13 +326,13 @@ class _Translations$apkPickerPage$ja extends Translations$apkPickerPage$en {
 
   // Translations
   @override
-  String get title => 'アプリ (APK)';
+  String get title => 'アプリ（APK）';
   @override
   String get excludeSystemApps => 'システムアプリを除外';
   @override
   String get excludeAppsWithoutLaunchIntent => '起動できないアプリを除外';
   @override
-  String apps({required Object n}) => '${n} 個';
+  String apps({required Object n}) => '${n}個のアプリ';
 }
 
 // Path: selectedFilesPage
@@ -352,7 +354,7 @@ class _Translations$deviceDetailsPage$ja extends Translations$deviceDetailsPage$
 
   // Translations
   @override
-  String get title => 'デバイスの詳細';
+  String get title => 'デバイス詳細';
   @override
   String get favorite => 'お気に入り';
   @override
@@ -379,7 +381,7 @@ class _Translations$verifyPage$ja extends Translations$verifyPage$en {
   @override
   String get text => 'テキスト';
   @override
-  String get question => 'もう一方のデバイスでも同じように見えますか？';
+  String get question => '相手のデバイスでも同じように表示されていますか？';
 }
 
 // Path: receivePage
@@ -392,13 +394,13 @@ class _Translations$receivePage$ja extends Translations$receivePage$en {
   @override
   String subTitle({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ja'))(
     n,
-    one: 'がファイルを送信しようとしています。',
-    other: 'が ${n} 件のファイルを送信しようとしています。',
+    one: 'ファイルを送信しようとしています',
+    other: '${n}個のファイルを送信しようとしています',
   );
   @override
-  String get subTitleMessage => 'がメッセージを送信しました:';
+  String get subTitleMessage => 'メッセージを送信しました';
   @override
-  String get subTitleLink => 'がリンクを送信しました:';
+  String get subTitleLink => 'リンクを送信しました';
   @override
   String get canceled => '送信者がリクエストをキャンセルしました。';
 }
@@ -415,11 +417,11 @@ class _Translations$receiveOptionsPage$ja extends Translations$receiveOptionsPag
   @override
   String get destination => _root.settingsTab.receive.destination;
   @override
-  String get appDirectory => '(LocalSend フォルダー)';
+  String get appDirectory => '（LocalSendフォルダ）';
   @override
   String get saveToGallery => _root.settingsTab.receive.saveToGallery;
   @override
-  String get saveToGalleryOff => 'ディレクトリーがあるため自動で無効になっています。';
+  String get saveToGalleryOff => 'フォルダが含まれているため、自動的にオフになりました。';
 }
 
 // Path: sendPage
@@ -430,15 +432,15 @@ class _Translations$sendPage$ja extends Translations$sendPage$en {
 
   // Translations
   @override
-  String calculatingChecksum({required Object curr, required Object n}) => 'チェックサムを計算中 (${curr} / ${n})';
+  String calculatingChecksum({required Object curr, required Object n}) => 'チェックサムを計算中（${curr} / ${n}）';
   @override
-  String get waiting => '返答を待っています...';
+  String get waiting => '応答を待機しています…';
   @override
   String get rejected => '受信者がリクエストを拒否しました。';
   @override
   String get tooManyAttempts => _root.web.tooManyAttempts;
   @override
-  String get busy => '受信者は他のリクエストの処理中です。';
+  String get busy => '受信者は別のリクエストを処理中です。';
 }
 
 // Path: progressPage
@@ -453,7 +455,7 @@ class _Translations$progressPage$ja extends Translations$progressPage$en {
   @override
   String get titleReceiving => 'ファイルを受信中';
   @override
-  String get savedToGallery => '写真に保存しました';
+  String get savedToGallery => 'ギャラリーに保存しました';
   @override
   late final _Translations$progressPage$total$ja total = _Translations$progressPage$total$ja._(_root);
   @override
@@ -470,33 +472,33 @@ class _Translations$webSharePage$ja extends Translations$webSharePage$en {
   @override
   String get title => 'リンク経由で共有';
   @override
-  String get loading => 'サーバーを起動中...';
+  String get loading => 'サーバーを起動しています…';
   @override
-  String get stopping => 'サーバーを停止中...';
+  String get stopping => 'サーバーを停止しています…';
   @override
   String get error => 'サーバーの起動中にエラーが発生しました。';
   @override
   String openLink({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('ja'))(
     n,
-    one: 'このリンクをブラウザーで開いてください:',
-    other: 'これらのリンクのいずれかをブラウザーで開いてください:',
+    one: 'このリンクをブラウザで開いてください',
+    other: 'いずれかのリンクをブラウザで開いてください',
   );
   @override
   String get requests => 'リクエスト';
   @override
-  String get noRequests => 'リクエストはまだありません。';
+  String get noRequests => 'まだリクエストはありません。';
   @override
   String get encryption => _root.settingsTab.network.encryption;
   @override
-  String get autoAccept => '自動でリクエストを承諾する';
+  String get autoAccept => 'リクエストを自動承認';
   @override
-  String get requirePin => 'PINコードを要求';
+  String get requirePin => 'PINを必須にする';
   @override
-  String pinHint({required Object pin}) => 'PINコードは "${pin}" です';
+  String pinHint({required Object pin}) => 'PINは「${pin}」です';
   @override
-  String get encryptionHint => 'LocalSendは自己署名証明書を使用しているため、ブラウザーで証明書を許可する必要があります。';
+  String get encryptionHint => 'LocalSendは自己署名証明書を使用しています。ブラウザでこの証明書を許可する必要があります。';
   @override
-  String pendingRequests({required Object n}) => '保留中のリクエスト数: ${n}';
+  String pendingRequests({required Object n}) => '承認待ちのリクエスト：${n}';
 }
 
 // Path: webReceivePage
@@ -521,15 +523,15 @@ class _Translations$aboutPage$ja extends Translations$aboutPage$en {
   String get title => 'LocalSendについて';
   @override
   List<String> get description => [
-    'LocalSendは無料のオープンソースアプリで、インターネットに接続することなく、ローカルネットワーク経由で近くにあるデバイスとファイルやメッセージを安全に共有することができます。',
-    '本アプリはAndroid、iOS、macOS、Windows、Linuxで利用でき、公式ホームページからダウンロードすることができます。',
+    'LocalSendは、インターネット接続を必要とせず、ローカルネットワーク経由で近くのデバイスとファイルやメッセージを安全に共有できる、無料のオープンソースアプリです。',
+    'このアプリはAndroid、iOS、macOS、Windows、Linuxに対応しています。すべてのダウンロード方法は公式サイトで確認できます。',
   ];
   @override
-  String get author => '制作者';
+  String get author => '作者';
   @override
   String get contributors => '貢献者';
   @override
-  String get packagers => 'パッケージ協力者';
+  String get packagers => 'パッケージ作成者';
   @override
   String get translators => '翻訳者';
 }
@@ -544,13 +546,13 @@ class _Translations$donationPage$ja extends Translations$donationPage$en {
   @override
   String get title => '寄付';
   @override
-  String get info => 'LocalSendは無料かつオープンソースで、広告を一切含みません。もしアプリを気に入っていただけたら、寄付で開発を支援することができます。';
+  String get info => 'LocalSendは無料のオープンソースアプリで、広告も一切ありません。このアプリを気に入っていただけたら、寄付で開発を支援できます。';
   @override
-  String donate({required Object amount}) => '${amount} 寄付する';
+  String donate({required Object amount}) => '${amount}を寄付';
   @override
-  String get thanks => 'ありがとうございます！';
+  String get thanks => '本当にありがとうございます！';
   @override
-  String get restore => '購入を復元する';
+  String get restore => '購入を復元';
 }
 
 // Path: changelogPage
@@ -572,9 +574,92 @@ class _Translations$whatsNewPage$ja extends Translations$whatsNewPage$en {
 
   // Translations
   @override
-  String title({required Object version}) => '${version} の新機能';
+  String title({required Object version}) => '${version}の新機能';
   @override
   late final _Translations$whatsNewPage$changes$ja changes = _Translations$whatsNewPage$changes$ja._(_root);
+}
+
+// Path: aliasGenerator
+class _Translations$aliasGenerator$ja extends Translations$aliasGenerator$en {
+  _Translations$aliasGenerator$ja._(TranslationsJa root) : this._root = root, super.internal(root);
+
+  final TranslationsJa _root; // ignore: unused_field
+
+  // Translations
+  @override
+  List<String> get adjectives => [
+    '愛らしい',
+    '美しい',
+    '大きな',
+    '明るい',
+    'クリーンな',
+    '賢い',
+    'クールな',
+    'かわいい',
+    'ずる賢い',
+    '粘り強い',
+    '元気な',
+    'てきぱきした',
+    '素晴らしい',
+    '素早い',
+    '上品な',
+    '新鮮な',
+    '優秀な',
+    'ゴージャスな',
+    '偉大な',
+    'ハンサムな',
+    'ホットな',
+    '親切な',
+    '素敵な',
+    '神秘的な',
+    '小粋な',
+    'ナイスな',
+    '忍耐強い',
+    'きれいな',
+    'パワフルな',
+    'リッチな',
+    '秘密の',
+    'スマートな',
+    '頼もしい',
+    '特別な',
+    '戦略的な',
+    '強い',
+    'きちんとした',
+    '賢明な',
+  ];
+  @override
+  List<String> get fruits => [
+    'リンゴ',
+    'アボカド',
+    'バナナ',
+    'ブラックベリー',
+    'ブルーベリー',
+    'ブロッコリー',
+    'ニンジン',
+    'サクランボ',
+    'ココナッツ',
+    'ブドウ',
+    'レモン',
+    'レタス',
+    'マンゴー',
+    'メロン',
+    'キノコ',
+    'タマネギ',
+    'オレンジ',
+    'パパイヤ',
+    'モモ',
+    'ナシ',
+    'パイナップル',
+    'ジャガイモ',
+    'カボチャ',
+    'ラズベリー',
+    'イチゴ',
+    'トマト',
+  ];
+
+  /// In some languages, the adjective must be last.
+  @override
+  String combination({required Object adjective, required Object fruit}) => '${adjective}${fruit}';
 }
 
 // Path: dialogs
@@ -675,13 +760,13 @@ class _Translations$web$ja extends Translations$web$en {
   @override
   String get waiting => _root.sendPage.waiting;
   @override
-  String get enterPin => 'PINコードを入力';
+  String get enterPin => 'PINを入力';
   @override
-  String get invalidPin => 'PINコードが無効です';
+  String get invalidPin => 'PINが正しくありません';
   @override
   String get tooManyAttempts => '試行回数が多すぎます';
   @override
-  String get rejected => '拒否済み';
+  String get rejected => '拒否されました';
   @override
   String get files => 'ファイル';
   @override
@@ -698,7 +783,7 @@ class _Translations$assetPicker$ja extends Translations$assetPicker$en {
 
   // Translations
   @override
-  String get confirm => '確認';
+  String get confirm => '確定';
   @override
   String get cancel => 'キャンセル';
   @override
@@ -706,29 +791,29 @@ class _Translations$assetPicker$ja extends Translations$assetPicker$en {
   @override
   String get gifIndicator => 'GIF';
   @override
-  String get loadFailed => '読み込みに失敗しました';
+  String get loadFailed => '読み込み失敗';
   @override
-  String get original => '元の画像';
+  String get original => 'オリジナル';
   @override
   String get preview => 'プレビュー';
   @override
   String get select => '選択';
   @override
-  String get emptyList => 'リストが空です';
+  String get emptyList => '項目がありません';
   @override
-  String get unSupportedAssetType => '未対応のファイル形式です。';
+  String get unSupportedAssetType => 'サポートされていないファイル形式です。';
   @override
   String get unableToAccessAll => 'デバイス上のすべてのファイルにアクセスできません';
   @override
-  String get viewingLimitedAssetsTip => 'アプリからアクセス可能なファイルやアルバムのみを表示します。';
+  String get viewingLimitedAssetsTip => 'アプリからアクセス可能なファイルとアルバムのみ表示されます。';
   @override
-  String get changeAccessibleLimitedAssets => 'クリックしてアクセス可能なファイルを設定する';
+  String get changeAccessibleLimitedAssets => 'タップしてアクセス可能なファイルを更新';
   @override
-  String get accessAllTip => 'アプリが端末の一部のファイルにしかアクセスできません。システム設定を開き、アプリがデバイス上のすべてのメディアにアクセスすることを許可してください。';
+  String get accessAllTip => 'アクセスできるのはデバイス上の一部のファイルのみです。システム設定から、すべてのメディアへのアクセスを許可してください。';
   @override
-  String get goToSystemSettings => 'システム設定に移動';
+  String get goToSystemSettings => 'システム設定を開く';
   @override
-  String get accessLimitedAssets => '限定されたアクセスで続ける';
+  String get accessLimitedAssets => '制限付きアクセスで続行';
   @override
   String get accessiblePathName => 'アクセス可能なファイル';
   @override
@@ -746,13 +831,13 @@ class _Translations$assetPicker$ja extends Translations$assetPicker$en {
   @override
   String get sActionSelectHint => '選択';
   @override
-  String get sActionSwitchPathLabel => 'パスを切り替え';
+  String get sActionSwitchPathLabel => 'パスを変更';
   @override
-  String get sActionUseCameraHint => 'カメラを使う';
+  String get sActionUseCameraHint => 'カメラを使用';
   @override
-  String get sNameDurationLabel => '長さ';
+  String get sNameDurationLabel => '再生時間';
   @override
-  String get sUnitAssetCountLabel => '個数';
+  String get sUnitAssetCountLabel => '件数';
 }
 
 // Path: receiveTab.infoBox
@@ -763,11 +848,11 @@ class _Translations$receiveTab$infoBox$ja extends Translations$receiveTab$infoBo
 
   // Translations
   @override
-  String get ip => 'IP:';
+  String get ip => 'IP：';
   @override
-  String get port => 'ポート:';
+  String get port => 'ポート：';
   @override
-  String get alias => '別名:';
+  String get alias => 'デバイス名：';
 }
 
 // Path: receiveTab.quickSave
@@ -793,11 +878,11 @@ class _Translations$sendTab$selection$ja extends Translations$sendTab$selection$
 
   // Translations
   @override
-  String get title => '選択';
+  String get title => '選択項目';
   @override
-  String files({required Object files}) => 'ファイル数: ${files}';
+  String files({required Object files}) => 'ファイル数：${files}';
   @override
-  String size({required Object size}) => 'サイズ: ${size}';
+  String size({required Object size}) => 'サイズ：${size}';
 }
 
 // Path: sendTab.picker
@@ -810,7 +895,7 @@ class _Translations$sendTab$picker$ja extends Translations$sendTab$picker$en {
   @override
   String get file => 'ファイル';
   @override
-  String get folder => 'フォルダー';
+  String get folder => 'フォルダ';
   @override
   String get media => 'メディア';
   @override
@@ -818,7 +903,7 @@ class _Translations$sendTab$picker$ja extends Translations$sendTab$picker$en {
   @override
   String get app => 'アプリ';
   @override
-  String get clipboard => 'ペースト';
+  String get clipboard => '貼り付け';
 }
 
 // Path: sendTab.sendModes
@@ -829,9 +914,9 @@ class _Translations$sendTab$sendModes$ja extends Translations$sendTab$sendModes$
 
   // Translations
   @override
-  String get single => '一対一送信';
+  String get single => '単一の送信先';
   @override
-  String get multiple => '一対多送信';
+  String get multiple => '複数の送信先';
   @override
   String get link => 'リンク経由で共有';
 }
@@ -846,7 +931,7 @@ class _Translations$settingsTab$general$ja extends Translations$settingsTab$gene
   @override
   String get title => '一般';
   @override
-  String get brightness => '明るさ';
+  String get brightness => 'テーマ';
   @override
   late final _Translations$settingsTab$general$brightnessOptions$ja brightnessOptions = _Translations$settingsTab$general$brightnessOptions$ja._(
     _root,
@@ -860,25 +945,25 @@ class _Translations$settingsTab$general$ja extends Translations$settingsTab$gene
   @override
   late final _Translations$settingsTab$general$languageOptions$ja languageOptions = _Translations$settingsTab$general$languageOptions$ja._(_root);
   @override
-  String get saveWindowPlacement => '終了時: ウィンドウ配置を記憶';
+  String get saveWindowPlacement => '終了時にウィンドウの位置を保存';
   @override
-  String get saveWindowPlacementWindows => '終了時にウィンドウ配置を記憶';
+  String get saveWindowPlacementWindows => '終了時にウィンドウの位置を保存';
   @override
   String get alwaysOnTop => '常に最前面に表示';
   @override
   String get alwaysOnTopUnavailable => 'Waylandではサポートされていません';
   @override
-  String get minimizeToTray => '終了時: トレイに最小化';
+  String get minimizeToTray => '閉じるときにシステムトレイ／メニューバーに最小化';
   @override
-  String get launchAtStartup => 'ログイン時に自動で起動';
+  String get launchAtStartup => 'ログイン時に自動起動';
   @override
-  String get launchMinimized => '自動起動時: 隠れた状態で開始';
+  String get launchMinimized => '自動起動：非表示で起動';
   @override
   String get showInContextMenu => 'コンテキストメニューにLocalSendを表示';
   @override
   String get softwareRendering => 'ソフトウェアレンダリング';
   @override
-  String get softwareRenderingDescription => 'ウィンドウが真っ白のまま、表示が乱れる、または起動時に閉じる場合に使用します。再起動後に反映されます。';
+  String get softwareRenderingDescription => 'ウィンドウに何も表示されない、表示が乱れる、または起動時に閉じてしまう場合に使用します。再起動後に有効になります。';
   @override
   String get animations => 'アニメーション';
 }
@@ -899,17 +984,17 @@ class _Translations$settingsTab$receive$ja extends Translations$settingsTab$rece
   @override
   String get requirePin => _root.webSharePage.requirePin;
   @override
-  String get autoFinish => '自動で完了';
+  String get autoFinish => '自動完了';
   @override
-  String get destination => '保存先';
+  String get destination => '保存先フォルダ';
   @override
-  String get downloads => '(ダウンロード)';
+  String get downloads => '（ダウンロード）';
   @override
   String get saveToGallery => 'メディアをギャラリーに保存';
   @override
   String get saveToHistory => '履歴に保存';
   @override
-  String get verifyChecksums => 'ファイル受信時にチェックサムを検証する';
+  String get verifyChecksums => 'ファイル受信時にチェックサムを検証';
 }
 
 // Path: settingsTab.send
@@ -922,9 +1007,9 @@ class _Translations$settingsTab$send$ja extends Translations$settingsTab$send$en
   @override
   String get title => '送信';
   @override
-  String get shareViaLinkAutoAccept => 'リンク経由で共有時: 自動で承諾';
+  String get shareViaLinkAutoAccept => '「リンク経由で共有」モードでリクエストを自動承認';
   @override
-  String get createChecksums => 'ファイル送信時にチェックサムを作成する';
+  String get createChecksums => 'ファイル送信時にチェックサムを作成';
 }
 
 // Path: settingsTab.network
@@ -937,11 +1022,11 @@ class _Translations$settingsTab$network$ja extends Translations$settingsTab$netw
   @override
   String get title => 'ネットワーク';
   @override
-  String get needRestart => '設定を反映するにはサーバーを再起動してください！';
+  String get needRestart => '設定を適用するにはサーバーを再起動してください。';
   @override
   String get server => 'サーバー';
   @override
-  String get alias => '別名';
+  String get alias => 'デバイス名';
   @override
   String get deviceType => 'デバイスタイプ';
   @override
@@ -953,19 +1038,19 @@ class _Translations$settingsTab$network$ja extends Translations$settingsTab$netw
   @override
   late final _Translations$settingsTab$network$networkOptions$ja networkOptions = _Translations$settingsTab$network$networkOptions$ja._(_root);
   @override
-  String get discoveryTimeout => '探索がタイムアウトしました';
+  String get discoveryTimeout => '検出タイムアウト';
   @override
   String get useSystemName => 'システム名を使用';
   @override
-  String get generateRandomAlias => 'ランダムな別名を生成';
+  String get generateRandomAlias => 'ランダムな名前を生成';
   @override
-  String portWarning({required Object defaultPort}) => 'ポートが変更されているため、このデバイスが他のデバイスから検出されなくなる場合があります。(デフォルト: ${defaultPort})';
+  String portWarning({required Object defaultPort}) => 'カスタムポートを使用しているため、他のデバイスから検出されない場合があります。（デフォルト：${defaultPort}）';
   @override
   String get encryption => '暗号化';
   @override
-  String get multicastGroup => 'マルチキャスト';
+  String get multicastGroup => 'マルチキャストアドレス';
   @override
-  String multicastGroupWarning({required Object defaultMulticast}) => 'マルチキャストアドレスが変更されているため、他のデバイスから検出されなくなる場合があります。(デフォルト: ${defaultMulticast})';
+  String multicastGroupWarning({required Object defaultMulticast}) => 'カスタムマルチキャストアドレスを使用しているため、他のデバイスから検出されない場合があります。（デフォルト：${defaultMulticast}）';
 }
 
 // Path: settingsTab.other
@@ -995,9 +1080,9 @@ class _Translations$troubleshootPage$firewall$ja extends Translations$troublesho
 
   // Translations
   @override
-  String get symptom => 'このアプリから他のデバイスへはファイルを送信できるのに、他のデバイスからこのデバイスへはファイルが送信できない。';
+  String get symptom => 'このデバイスから他のデバイスへはファイルを送信できますが、他のデバイスからこのデバイスへは送信できません。';
   @override
-  String solution({required Object port}) => 'ファイアウォールに問題があると思われます。ポート ${port} の受け入れ (UDPとTCP) を許可することでこの問題を解決できます。';
+  String solution({required Object port}) => 'ファイアウォールが原因である可能性が高いです。ポート${port}への受信接続（UDPおよびTCP）を許可することで解決できます。';
   @override
   String get openFirewall => 'ファイアウォールを開く';
 }
@@ -1010,10 +1095,10 @@ class _Translations$troubleshootPage$noDiscovery$ja extends Translations$trouble
 
   // Translations
   @override
-  String get symptom => 'このデバイスで他のデバイスを見つけられない。';
+  String get symptom => 'このデバイスから他のデバイスを検出できません。';
   @override
   String get solution =>
-      'すべてのデバイスが同じWi-Fiネットワーク上にあり、各種設定(ポート、マルチキャストアドレス、暗号化)が一致していることを確認してください。もしくは、送信先デバイスのIPアドレスを手動で入力することもできます。これでうまくいく場合は、そのデバイスをお気に入りに追加して、今後自動的に検出できるようにすることもご検討ください。';
+      'すべてのデバイスが同じWi-Fiネットワークに接続されており、同じ設定（ポート、マルチキャストアドレス、暗号化）になっていることを確認してください。対象デバイスのIPアドレスを手動で入力してみてください。これでうまくいく場合は、次回以降に自動で検出されるよう、そのデバイスをお気に入りに追加することをおすすめします。';
 }
 
 // Path: troubleshootPage.noConnection
@@ -1024,10 +1109,10 @@ class _Translations$troubleshootPage$noConnection$ja extends Translations$troubl
 
   // Translations
   @override
-  String get symptom => 'どちらのデバイスも互いに表示されず、ファイルも共有できない。';
+  String get symptom => 'どちらのデバイスも互いを検出できず、ファイルの共有もできません。';
   @override
   String get solution =>
-      '双方で問題が発生している場合は、両方のデバイスが同じWi-Fiネットワーク上にあり、ポート・マルチキャストアドレス・暗号化の設定が一致していることを確認してください。Wi-Fiネットワークが接続者同士の通信を許可していない可能性もあります。その場合は、ルーターの設定でそれを許可する必要があります。';
+      '両方のデバイスで問題が発生していますか？その場合は、両方のデバイスが同じWi-Fiネットワークに接続されており、同じ設定（ポート、マルチキャストアドレス、暗号化）になっていることを確認してください。また、アクセスポイント（AP）分離により、Wi-Fiネットワーク上でデバイス間の通信が制限されている可能性があります。この場合は、ルーター側でこのオプションを無効にしてください。';
 }
 
 // Path: receiveHistoryPage.entryActions
@@ -1040,7 +1125,7 @@ class _Translations$receiveHistoryPage$entryActions$ja extends Translations$rece
   @override
   String get open => 'ファイルを開く';
   @override
-  String get showInFolder => 'フォルダーに表示';
+  String get showInFolder => 'フォルダで表示';
   @override
   String get info => '情報';
   @override
@@ -1059,7 +1144,7 @@ class _Translations$deviceDetailsPage$info$ja extends Translations$deviceDetails
   @override
   String get version => 'バージョン';
   @override
-  String protocol({required Object version}) => 'プロトコル v${version}';
+  String protocol({required Object version}) => 'プロトコルv${version}';
 }
 
 // Path: deviceDetailsPage.channels
@@ -1070,13 +1155,13 @@ class _Translations$deviceDetailsPage$channels$ja extends Translations$deviceDet
 
   // Translations
   @override
-  String get title => 'チャネル';
+  String get title => '通信経路';
   @override
-  String get you => 'あなた';
+  String get you => '自分';
   @override
-  String get outgoing => 'アウトバウンド';
+  String get outgoing => '送信方向';
   @override
-  String get incoming => 'インバウンド';
+  String get incoming => '受信方向';
   @override
   String get works => '正常';
   @override
@@ -1084,7 +1169,7 @@ class _Translations$deviceDetailsPage$channels$ja extends Translations$deviceDet
   @override
   String get failed => '失敗';
   @override
-  String get notSeen => '未検出';
+  String get notSeen => '未確認';
 }
 
 // Path: deviceDetailsPage.logs
@@ -1099,13 +1184,13 @@ class _Translations$deviceDetailsPage$logs$ja extends Translations$deviceDetails
   @override
   String get empty => 'ログはありません。';
   @override
-  String outbound({required Object protocol, required Object host}) => '${protocol} (${host}) で接続しました';
+  String outbound({required Object protocol, required Object host}) => '${protocol}で到達（${host}）';
   @override
-  String outboundFailed({required Object protocol, required Object host, required Object error}) => '${protocol} (${host}) で接続できませんでした: ${error}';
+  String outboundFailed({required Object protocol, required Object host, required Object error}) => '${protocol}での到達に失敗（${host}）：${error}';
   @override
-  String inbound({required Object protocol, required Object host}) => '${protocol} (${host}) で接続されました';
+  String inbound({required Object protocol, required Object host}) => '${protocol}でこちらに到達（${host}）';
   @override
-  String multicastInbound({required Object host}) => 'アナウンスを受信しました (${host})';
+  String multicastInbound({required Object host}) => 'アナウンスを受信（${host}）';
 }
 
 // Path: progressPage.total
@@ -1118,11 +1203,11 @@ class _Translations$progressPage$total$ja extends Translations$progressPage$tota
   @override
   late final _Translations$progressPage$total$title$ja title = _Translations$progressPage$total$title$ja._(_root);
   @override
-  String count({required Object curr, required Object n}) => 'ファイル: ${curr} / ${n}';
+  String count({required Object curr, required Object n}) => 'ファイル数：${curr} / ${n}';
   @override
-  String size({required Object curr, required Object n}) => 'サイズ: ${curr} / ${n}';
+  String size({required Object curr, required Object n}) => 'サイズ：${curr} / ${n}';
   @override
-  String speed({required Object speed}) => '速度: ${speed}/s';
+  String speed({required Object speed}) => '速度：${speed}/s';
 }
 
 // Path: progressPage.remainingTime
@@ -1168,7 +1253,7 @@ class _Translations$dialogs$addFile$ja extends Translations$dialogs$addFile$en {
 
   // Translations
   @override
-  String get title => '選択に追加';
+  String get title => '選択項目に追加';
   @override
   String get content => '何を追加しますか？';
 }
@@ -1200,7 +1285,7 @@ class _Translations$dialogs$addressInput$ja extends Translations$dialogs$address
   @override
   String get ip => 'IPアドレス';
   @override
-  String get recentlyUsed => '最近使用したアドレス: ';
+  String get recentlyUsed => '最近使用したアドレス：';
 }
 
 // Path: dialogs.cancelSession
@@ -1213,7 +1298,7 @@ class _Translations$dialogs$cancelSession$ja extends Translations$dialogs$cancel
   @override
   String get title => 'ファイル転送をキャンセル';
   @override
-  String get content => '本当にファイル転送をキャンセルしますか？';
+  String get content => 'ファイル転送をキャンセルしますか？';
 }
 
 // Path: dialogs.cannotOpenFile
@@ -1226,7 +1311,7 @@ class _Translations$dialogs$cannotOpenFile$ja extends Translations$dialogs$canno
   @override
   String get title => 'ファイルを開けません';
   @override
-  String content({required Object file}) => '"${file}"を開けませんでした。ファイルが移動、改名、削除された可能性があります。';
+  String content({required Object file}) => '「${file}」を開けませんでした。移動、名前変更、または削除された可能性があります。';
 }
 
 // Path: dialogs.encryptionDisabledNotice
@@ -1237,9 +1322,9 @@ class _Translations$dialogs$encryptionDisabledNotice$ja extends Translations$dia
 
   // Translations
   @override
-  String get title => '暗号化は無効です';
+  String get title => '暗号化が無効になりました';
   @override
-  String get content => 'これより、通信は暗号化されていないHTTPプロトコルで行われます。HTTPSを使用するには、暗号化を再度有効にしてください。';
+  String get content => '通信は暗号化されていないHTTPで行われます。HTTPSを使用するには、暗号化を再度有効にしてください。';
 }
 
 // Path: dialogs.errorDialog
@@ -1263,7 +1348,7 @@ class _Translations$dialogs$favoriteDialog$ja extends Translations$dialogs$favor
   @override
   String get title => 'お気に入り';
   @override
-  String get noFavorites => 'お気に入りしたデバイスがありません。';
+  String get noFavorites => 'まだお気に入りのデバイスはありません。';
   @override
   String get addFavorite => '追加';
 }
@@ -1278,7 +1363,7 @@ class _Translations$dialogs$favoriteDeleteDialog$ja extends Translations$dialogs
   @override
   String get title => 'お気に入りから削除';
   @override
-  String content({required Object name}) => '本当に"${name}"をお気に入りから削除しますか？';
+  String content({required Object name}) => '「${name}」をお気に入りから削除しますか？';
 }
 
 // Path: dialogs.favoriteEditDialog
@@ -1291,11 +1376,11 @@ class _Translations$dialogs$favoriteEditDialog$ja extends Translations$dialogs$f
   @override
   String get titleAdd => 'お気に入りに追加';
   @override
-  String get titleEdit => '編集';
+  String get titleEdit => 'お気に入りを編集';
   @override
-  String get name => '別名';
+  String get name => 'デバイス名';
   @override
-  String get auto => '(自動)';
+  String get auto => '（自動）';
   @override
   String get ip => 'IPアドレス';
   @override
@@ -1312,17 +1397,17 @@ class _Translations$dialogs$fileInfo$ja extends Translations$dialogs$fileInfo$en
 
   // Translations
   @override
-  String get title => 'ファイルの情報';
+  String get title => 'ファイル情報';
   @override
-  String get fileName => 'ファイル名:';
+  String get fileName => 'ファイル名：';
   @override
-  String get path => 'ファイルパス:';
+  String get path => 'パス：';
   @override
-  String get size => 'サイズ:';
+  String get size => 'サイズ：';
   @override
-  String get sender => '送信者:';
+  String get sender => '送信者：';
   @override
-  String get time => '時間:';
+  String get time => '時刻：';
 }
 
 // Path: dialogs.fileNameInput
@@ -1335,7 +1420,7 @@ class _Translations$dialogs$fileNameInput$ja extends Translations$dialogs$fileNa
   @override
   String get title => 'ファイル名を入力';
   @override
-  String original({required Object original}) => '元の名前: ${original}';
+  String original({required Object original}) => '元のファイル名：${original}';
 }
 
 // Path: dialogs.historyClearDialog
@@ -1348,7 +1433,7 @@ class _Translations$dialogs$historyClearDialog$ja extends Translations$dialogs$h
   @override
   String get title => '履歴をクリア';
   @override
-  String get content => '本当にすべての履歴を削除しますか？';
+  String get content => '履歴をすべて削除しますか？';
 }
 
 // Path: dialogs.localNetworkUnauthorized
@@ -1361,9 +1446,9 @@ class _Translations$dialogs$localNetworkUnauthorized$ja extends Translations$dia
   @override
   String get title => _root.dialogs.noPermission.title;
   @override
-  String get description => 'ローカルネットワークをスキャンする権限がないと、LocalSendは他のデバイスを見つけることができません。設定よりこの権限を付与してください。';
+  String get description => '他のデバイスを検出するには、ローカルネットワークをスキャンする権限が必要です。設定でこの権限を許可してください。';
   @override
-  String get gotoSettings => '設定';
+  String get gotoSettings => '設定を開く';
 }
 
 // Path: dialogs.messageInput
@@ -1389,7 +1474,7 @@ class _Translations$dialogs$noFiles$ja extends Translations$dialogs$noFiles$en {
   @override
   String get title => 'ファイルが選択されていません';
   @override
-  String get content => '少なくとも1つのファイルを選択してください。';
+  String get content => 'ファイルを1つ以上選択してください。';
 }
 
 // Path: dialogs.noPermission
@@ -1402,7 +1487,7 @@ class _Translations$dialogs$noPermission$ja extends Translations$dialogs$noPermi
   @override
   String get title => '権限がありません';
   @override
-  String get content => '必要な権限を許可していません。設定で許可してください。';
+  String get content => '必要な権限が許可されていません。設定で許可してください。';
 }
 
 // Path: dialogs.notAvailableOnPlatform
@@ -1413,9 +1498,9 @@ class _Translations$dialogs$notAvailableOnPlatform$ja extends Translations$dialo
 
   // Translations
   @override
-  String get title => '利用不可';
+  String get title => '利用できません';
   @override
-  String get content => 'この機能は次のプラットフォームでのみ利用できます:';
+  String get content => 'この機能は以下のプラットフォームでのみ利用できます';
 }
 
 // Path: dialogs.qr
@@ -1439,13 +1524,13 @@ class _Translations$dialogs$quickActions$ja extends Translations$dialogs$quickAc
   @override
   String get title => 'クイックアクション';
   @override
-  String get counter => 'カウンター';
+  String get counter => '連番';
   @override
   String get prefix => '接頭辞';
   @override
-  String get padZero => '先頭をゼロで埋める';
+  String get padZero => 'ゼロ埋め';
   @override
-  String get sortBeforeCount => '事前にアルファベット順で並べる';
+  String get sortBeforeCount => '事前にアルファベット順（A-Z）に並べ替え';
   @override
   String get random => 'ランダム';
 }
@@ -1460,7 +1545,7 @@ class _Translations$dialogs$quickSaveNotice$ja extends Translations$dialogs$quic
   @override
   String get title => _root.general.quickSave;
   @override
-  String get content => 'ファイルリクエストが自動で承諾されます。ローカルネットワーク内の全員がファイルを送信できるので注意してください。';
+  String get content => 'ファイル転送リクエストが自動的に承認されるようになりました。ローカルネットワーク上の誰でもファイルを送信できるようになりますので、ご注意ください。';
 }
 
 // Path: dialogs.quickSaveFromFavoritesNotice
@@ -1474,7 +1559,7 @@ class _Translations$dialogs$quickSaveFromFavoritesNotice$ja extends Translations
   String get title => _root.general.quickSaveFromFavorites;
   @override
   List<String> get content => [
-    'お気に入りリストにあるデバイスからのファイルリクエストを自動的に受け入れます。',
+    'お気に入りリストにあるデバイスからのファイル転送リクエストが自動的に承認されるようになりました。',
   ];
 }
 
@@ -1486,7 +1571,7 @@ class _Translations$dialogs$pin$ja extends Translations$dialogs$pin$en {
 
   // Translations
   @override
-  String get title => 'PINコードを入力';
+  String get title => 'PINを入力';
 }
 
 // Path: dialogs.sendModeHelp
@@ -1499,9 +1584,9 @@ class _Translations$dialogs$sendModeHelp$ja extends Translations$dialogs$sendMod
   @override
   String get title => '送信モード';
   @override
-  String get single => '単一の受信者にファイルを送信します。ファイルの転送完了後、選択は解除されます。';
+  String get single => '1つの送信先にファイルを送信します。転送完了後、選択項目はクリアされます。';
   @override
-  String get multiple => '複数の受信者にファイルを送信します。ファイルの選択は解除されません。';
+  String get multiple => '複数の送信先にファイルを送信します。転送完了後、選択項目はクリアされません。';
   @override
   String get link => 'LocalSendをインストールしていない受信者でも、ブラウザでリンクを開くことで選択したファイルをダウンロードできます。';
 }
@@ -1568,7 +1653,7 @@ class _Translations$settingsTab$network$networkOptions$ja extends Translations$s
   @override
   String get all => 'すべて';
   @override
-  String get filtered => 'フィルター';
+  String get filtered => 'フィルター済み';
 }
 
 // Path: progressPage.total.title
@@ -1579,13 +1664,13 @@ class _Translations$progressPage$total$title$ja extends Translations$progressPag
 
   // Translations
   @override
-  String sending({required Object time}) => '総進捗 (${time})';
+  String sending({required Object time}) => '全体の進捗（${time}）';
   @override
-  String get finishedError => 'エラーで終了しました';
+  String get finishedError => '完了（エラーあり）';
   @override
-  String get canceledSender => '送信者によりキャンセルされました';
+  String get canceledSender => '送信者によりキャンセル';
   @override
-  String get canceledReceiver => '受信者よりキャンセルされました';
+  String get canceledReceiver => '受信者によりキャンセル';
 }
 
 // Path: whatsNewPage.changes.v1_18_0
@@ -1597,8 +1682,8 @@ class _Translations$whatsNewPage$changes$v1_18_0$ja extends Translations$whatsNe
   // Translations
   @override
   List<String> get changes => [
-    '暗号化による転送速度の低下がなくなりました。以前にオフにしていた場合、このデバイスでは再び有効になっています。',
-    'お気に入りからのリクエストは自動的に受け入れられるようになりました。これはデフォルトでオンになっており、設定で無効にできます。',
-    'Android では、アプリがバックグラウンドにあるときや画面がオフのときでも転送が継続されます。iOS では、引き続きアプリをフォアグラウンドに表示したままにする必要があります。',
+    '暗号化によって転送速度が低下することはなくなりました。以前オフにしていた場合でも、このデバイスでは暗号化が再度有効になっています。',
+    'お気に入りからのリクエストが自動的に承認されるようになりました。この機能はデフォルトでオンになっており、設定から無効にできます。',
+    'Androidでは、アプリがバックグラウンドにあるときや画面がオフのときでも転送が継続されます。iOSでは、引き続きアプリをフォアグラウンドにしておく必要があります。',
   ];
 }
