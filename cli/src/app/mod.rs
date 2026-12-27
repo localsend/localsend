@@ -14,6 +14,8 @@ use crate::slots::Slots;
 use crate::storage;
 use crate::ui::{Category, Ui};
 use crate::{Args, Command};
+use crossterm::ExecutableCommand;
+use crossterm::clipboard::CopyToClipboard;
 use crossterm::event::{Event, KeyEvent, KeyEventKind};
 use keys::{Intent, KeyDecoder};
 use localsend::discovery::{
@@ -284,6 +286,7 @@ struct App {
 
     pending: Option<PendingReceive>,
     receive: Option<ReceiveSession>,
+    last_message: String,
 
     /// The uploads being received, including those of a cancelled session that
     /// still have to remove their incomplete file.
@@ -362,6 +365,7 @@ async fn run_interactive(
         storage,
         pending: None,
         receive: None,
+        last_message: String::new(),
         uploads: TaskTracker::new(),
         send: None,
         overlay: Overlay::None,
@@ -495,6 +499,12 @@ impl App {
             Intent::ToggleWebReceive => self.toggle_web_receive().await,
             Intent::Answer(answer) => self.answer_pending(answer),
             Intent::OpenDeviceList => self.open_device_list(),
+            Intent::CopyLastMessage => {
+                if !self.last_message.is_empty() {
+                    let copy = CopyToClipboard::to_clipboard_from(&self.last_message);
+                    let _ = std::io::stdout().execute(copy);
+                }
+            }
             Intent::PickDevice(slot) => self.start_picking(slot),
         }
         false

@@ -194,12 +194,10 @@ impl App {
                     // Nothing to transfer: the text is the request. Accepting
                     // no file ends the session right away.
                     let _ = decision_tx.send(PrepareUploadDecisionV2::Accept(HashSet::new()));
+                    self.last_message = sanitize::multi_line(message);
                     self.ui.log(
                         Category::Receive,
-                        &format!(
-                            "{alias}: Message received\n{}",
-                            sanitize::multi_line(message)
-                        ),
+                        &format!("{alias}: Message received\n{}", self.last_message),
                     );
                     return;
                 }
