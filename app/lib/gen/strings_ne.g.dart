@@ -1048,14 +1048,14 @@ class _Translations$settingsTab$network$ne extends Translations$settingsTab$netw
   String get generateRandomAlias => 'अनियमित उपनाम उत्पन्न गर्नुहोस्';
   @override
   String portWarning({required Object defaultPort}) =>
-      'आपको अन्य उपकर्णों द्वारा पहचाना नहीं जा सकता है क्योंकि आप कस्टम पोर्ट का उपयोग कर रहे हैं। (डिफ़ॉल्ट: ${defaultPort})';
+      'पोर्ट फरक भएकाले अरू उपकरणहरूले यो उपकरण फेला नपार्न सक्छन्। (पूर्वनिर्धारित पोर्ट: ${defaultPort})';
   @override
   String get encryption => 'एनक्रिप्शन';
   @override
   String get multicastGroup => 'मल्टीकास्ट';
   @override
   String multicastGroupWarning({required Object defaultMulticast}) =>
-      'आप अन्य उपकर्णों द्वारा पहचाना नहीं जा सकता है क्योंकि आप कस्टम मल्टीकास्ट पता का उपयोग कर रहे हैं। (डिफ़ॉल्ट: ${defaultMulticast})';
+      'मल्टिकास्ट ठेगाना फरक भएकाले अरू उपकरणहरूले यो उपकरण फेला नपार्न सक्छन्। (पूर्वनिर्धारित ठेगाना: ${defaultMulticast})';
 }
 
 // Path: settingsTab.other
@@ -1316,10 +1316,9 @@ class _Translations$dialogs$cannotOpenFile$ne extends Translations$dialogs$canno
 
   // Translations
   @override
-  String get title => 'फ़ाइल नहीं खोल सकते';
+  String get title => 'फाइल खोल्न सकिएन';
   @override
-  String content({required Object file}) =>
-      '"${file}" फ़ाइल नहीं खोल सकती। क्या इस फ़ाइल को हटा दिया गया है, नाम बदल दिया गया है या मिटा दिया गया है?';
+  String content({required Object file}) => '"${file}" खोल्न सकिएन। कतै यो फाइल सारिएको, नाम फेरिएको वा मेटिएको त छैन?';
 }
 
 // Path: dialogs.encryptionDisabledNotice
@@ -1330,10 +1329,9 @@ class _Translations$dialogs$encryptionDisabledNotice$ne extends Translations$dia
 
   // Translations
   @override
-  String get title => 'एन्क्रिप्शन अक्षम है';
+  String get title => 'इन्क्रिप्सन बन्द छ';
   @override
-  String get content =>
-      'अब संचरण बिना एनक्रिप्टों एचटीटीपी प्रोटोकॉल के माध्यम से होता है। एचटीटीपीएस का उपयोग करने के लिए, कृपया फिर से एन्क्रिप्शन सक्षम करें।';
+  String get content => 'अब HTTP मार्फत इन्क्रिप्सनबिना डेटा आदानप्रदान हुन्छ। HTTPS प्रयोग गर्न इन्क्रिप्सन फेरि सक्रिय गर्नुहोस्।';
 }
 
 // Path: dialogs.errorDialog
@@ -1406,15 +1404,15 @@ class _Translations$dialogs$fileInfo$ne extends Translations$dialogs$fileInfo$en
 
   // Translations
   @override
-  String get title => 'फ़ाइल की जानकारी';
+  String get title => 'फाइलको विवरण';
   @override
-  String get fileName => 'फ़ाइल का नाम:';
+  String get fileName => 'फाइलको नाम:';
   @override
   String get path => 'पथ:';
   @override
   String get size => 'आकार:';
   @override
-  String get sender => 'भेजने वाला:';
+  String get sender => 'प्रेषक:';
   @override
   String get time => 'समय:';
 }
@@ -1495,7 +1493,7 @@ class _Translations$dialogs$noPermission$ne extends Translations$dialogs$noPermi
 
   // Translations
   @override
-  String get title => 'अनुमति नहीं है';
+  String get title => 'अनुमति छैन';
   @override
   String get content => 'तपाईंले आवश्यक अनुमतिहरूको प्रदान गर्न दिएको छैन। कृपया सेटिङहरूमा तिनीहरूलाई प्रदान गर्नुहोस्।';
 }
