@@ -15,6 +15,7 @@ import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/util/alias_generator.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_app/util/i18n.dart';
+import 'package:localsend_app/util/listening_port.dart';
 import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
@@ -453,8 +454,9 @@ class SettingsTab extends StatelessWidget {
                     child: TextFieldTv(
                       name: t.settingsTab.network.port,
                       controller: vm.portController,
+                      validator: (s) => parseListeningPort(s ?? '') == null ? t.dialogs.favoriteEditDialog.invalidPort : null,
                       onChanged: (s) async {
-                        final port = int.tryParse(s);
+                        final port = parseListeningPort(s);
                         if (port != null) {
                           await ref.notifier(settingsProvider).setPort(port);
                         }
