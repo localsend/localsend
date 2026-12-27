@@ -17,6 +17,7 @@ import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/favorites.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/transfer_progress_helper.dart';
 import 'package:localsend_app/widget/big_button.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
 import 'package:localsend_app/widget/dialogs/add_file_dialog.dart';
@@ -31,6 +32,7 @@ import 'package:localsend_app/widget/responsive_wrap_view.dart';
 import 'package:localsend_app/widget/rotating_widget.dart';
 import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:localsend_isolates/model/device.dart';
+import 'package:localsend_isolates/model/file_status.dart';
 import 'package:localsend_isolates/model/session_status.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -537,14 +539,23 @@ class _MultiSendDeviceListTile extends StatelessWidget {
     final String? info;
     final double? progress;
     if (session != null) {
-      final files = session.files.values.where((f) => f.token != null);
+      final files = session.files.values.where((f) => f.token != null).toList();
       final transferNotifier = ref.watch(fileTransferProvider);
       final currBytes = files.fold<int>(
         0,
         (prev, curr) => prev + ((transferNotifier.getProgress(sessionId: session.sessionId, fileId: curr.file.id) * curr.file.size).round()),
       );
       final totalBytes = files.fold<int>(0, (prev, curr) => prev + curr.file.size);
-      progress = totalBytes == 0 ? 0 : currBytes / totalBytes;
+      final finishedCount = files
+          .where((f) => transferNotifier.getStatus(sessionId: session.sessionId, fileId: f.file.id) == FileStatus.finished)
+          .length;
+      progress = calculateOverallProgress(
+        currBytes: currBytes,
+        totalBytes: totalBytes,
+        status: session.status,
+        finishedCount: finishedCount,
+        selectedFilesCount: files.length,
+      );
       info = session.hashedFileCount < session.files.length
           ? t.sendPage.calculatingChecksum(curr: session.hashedFileCount, n: session.files.length)
           : session.status.humanString;
