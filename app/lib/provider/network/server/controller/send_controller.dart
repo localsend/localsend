@@ -7,6 +7,7 @@ import 'package:localsend_app/model/state/send/web/web_download_state.dart';
 import 'package:localsend_app/provider/network/server/server_utils.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/message_preview.dart';
+import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/user_agent_analyzer.dart';
 import 'package:localsend_isolates/isolate.dart';
@@ -39,7 +40,9 @@ class SendController {
       sessions: {},
       files: Map.fromEntries(
         await Future.wait(
-          files.map((file) async {
+          files.map((originalFile) async {
+            // Refresh size/timestamps in case the file changed since selection.
+            final file = await originalFile.refreshedMetadata();
             final id = _uuid.v4();
 
             String? path = file.path;
