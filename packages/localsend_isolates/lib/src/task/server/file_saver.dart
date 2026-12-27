@@ -239,12 +239,26 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   // caller fails the upload instead of writing to a path that cannot be opened.
   Directory(dir).createSync(recursive: true);
 
+  // Files are received concurrently, so checking for existence is not enough:
+  // two files with the same name would both see the name as free and the
+  // second one would overwrite the first. The name is claimed by atomically
+  // creating the (empty) file; the server truncates and fills it afterwards.
   String destinationPath;
   int counter = 1;
-  do {
+  while (true) {
     destinationPath = counter == 1 ? p.join(dir, actualFileName) : p.join(dir, actualFileName.withCount(counter));
     counter++;
-  } while (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound);
+    if (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound) {
+      continue;
+    }
+    try {
+      await File(destinationPath).create(exclusive: true);
+      break;
+    } on PathExistsException {
+      // Claimed by a concurrent transfer in the meantime.
+      continue;
+    }
+  }
   return (destinationPath, null, p.basename(destinationPath));
 }
 
