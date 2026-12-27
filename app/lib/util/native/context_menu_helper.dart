@@ -13,8 +13,8 @@ Future<bool> enableContextMenu() async {
   try {
     final String script =
         '''
-\$TargetPath = "${Platform.resolvedExecutable}"
-\$ShortcutFile = "${_getWindowsFilePath(_windowsFileName)}"
+\$TargetPath = ${_psSingleQuoted(Platform.resolvedExecutable)}
+\$ShortcutFile = ${_psSingleQuoted(_getWindowsFilePath(_windowsFileName))}
 \$WScriptShell = New-Object -ComObject WScript.Shell
 \$Shortcut = \$WScriptShell.CreateShortcut(\$ShortcutFile)
 \$Shortcut.TargetPath = \$TargetPath
@@ -58,6 +58,12 @@ Future<bool> isContextMenuEnabled() async {
 }
 
 const _windowsFileName = 'LocalSend';
+
+/// Wraps [value] in a single-quoted PowerShell string literal, doubling any
+/// embedded single quotes, so that a path cannot terminate the literal early
+/// or be re-parsed as PowerShell code (no `$` or backtick expansion happens
+/// inside single-quoted literals).
+String _psSingleQuoted(String value) => "'${value.replaceAll("'", "''")}'";
 
 String _getWindowsFilePath(String appName) {
   final appData = Platform.environment['APPDATA'];
