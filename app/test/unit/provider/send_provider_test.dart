@@ -23,6 +23,7 @@ import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
+import 'package:localsend_app/util/native/cache_helper.dart';
 import 'package:localsend_app/util/notification_strings.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -151,6 +152,7 @@ void main() {
         httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
         deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
         tvProvider.overrideWithValue(false),
+        globalReduxProvider.overrideWithGlobalReducer(reducer: {ClearCacheAction: null}),
         serverProvider.overrideWithNotifier((_) => _TestServer()),
         parentIsolateProvider.overrideWithReducer(
           notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
