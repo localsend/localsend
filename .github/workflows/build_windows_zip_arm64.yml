@@ -108,7 +108,7 @@ jobs:
         working-directory: app
         run: echo {} > build/windows/arm64/runner/Release/settings.json
 
-      # support/build/windows only carries x64 runtime DLLs, so take the arm64 ones from the Visual Studio redist
+      # Take the arm64 CRT DLLs from the latest Visual Studio redist on the runner
       - name: Add DLL files
         working-directory: app
         run: |

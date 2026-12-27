@@ -102,10 +102,19 @@ jobs:
 
       - name: Prepare Inno Setup payload
         run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" | Where-Object { $_.Parent.Parent.Name -match '^\d' } | Sort-Object { [version]$_.Parent.Parent.Name } | Select-Object -Last 1
+          if (-not $crt) {
+            Write-Error "x64 CRT redist not found under $vs"
+            exit 1
+          }
+          Write-Host "Using CRT from $($crt.FullName)"
           New-Item -ItemType Directory -Force -Path "${{ runner.temp }}\inno" | Out-Null
           Copy-Item -Path "app\build\windows\x64\runner\Release\*" -Destination "${{ runner.temp }}\inno" -Recurse
           Copy-Item -Path "app\assets\packaging\logo.ico" -Destination "${{ runner.temp }}\inno"
-          Copy-Item -Path "support\build\windows\x64\*" -Destination "${{ runner.temp }}\inno" -Recurse
+          Copy-Item "$($crt.FullName)\msvcp140.dll" "${{ runner.temp }}\inno\"
+          Copy-Item "$($crt.FullName)\vcruntime140.dll" "${{ runner.temp }}\inno\"
+          Copy-Item "$($crt.FullName)\vcruntime140_1.dll" "${{ runner.temp }}\inno\"
           New-Item -ItemType Directory -Force -Path "${{ runner.temp }}\inno-result" | Out-Null
 
       # Inno signs the setup exe AND the embedded uninstaller at compile time via the MySignTool
