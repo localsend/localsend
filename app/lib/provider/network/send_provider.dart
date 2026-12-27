@@ -97,13 +97,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     final sessionId = _uuid.v4();
     final createChecksums = ref.read(settingsProvider).createChecksums;
 
-    // Files may have changed since they were selected, so refresh their
-    // size and timestamps before they are offered to the recipient.
-    final refreshedFiles = await Future.wait(files.map((file) => file.refreshedMetadata()));
-
     // The ids are assigned upfront, so the checksums calculated below
     // can be mapped back to the corresponding file.
-    final selectedFiles = refreshedFiles.map((file) => (id: _uuid.v4(), file: file)).toList();
+    final selectedFiles = files.map((file) => (id: _uuid.v4(), file: file)).toList();
 
     state = state.updateSession(
       sessionId: sessionId,
@@ -155,6 +151,45 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           sessionId: sessionId,
           statuses: {for (final f in selectedFiles) f.id: FileStatus.queue},
         );
+
+    // Files may have changed since they were selected, so refresh their
+    // size and timestamps before they are offered to the recipient.
+    // The session is already registered above, so bail out if it was
+    // cleared or canceled while the refresh was running.
+    final refreshedFiles = await Future.wait(selectedFiles.map((f) => f.file.refreshedMetadata()));
+    if (state[sessionId] == null) {
+      return;
+    }
+    state = state.updateSession(
+      sessionId: sessionId,
+      state: (s) => s?.copyWith(
+        files: {
+          for (var i = 0; i < selectedFiles.length; i++)
+            selectedFiles[i].id: SendingFile(
+              file: FileDto(
+                id: selectedFiles[i].id,
+                fileName: refreshedFiles[i].name,
+                size: refreshedFiles[i].size,
+                fileType: refreshedFiles[i].fileType,
+                hash: null,
+                preview: files.length == 1 && refreshedFiles[i].fileType == FileType.text ? createMessagePreview(refreshedFiles[i].bytes) : null,
+                metadata: refreshedFiles[i].lastModified != null || refreshedFiles[i].lastAccessed != null
+                    ? FileMetadata(
+                        lastModified: refreshedFiles[i].lastModified,
+                        lastAccessed: refreshedFiles[i].lastAccessed,
+                      )
+                    : null,
+              ),
+              token: null,
+              thumbnail: refreshedFiles[i].thumbnail,
+              asset: refreshedFiles[i].asset,
+              path: refreshedFiles[i].path,
+              bytes: refreshedFiles[i].bytes,
+              errorMessage: null,
+            ),
+        },
+      ),
+    );
 
     if (!background) {
       // ignore: use_build_context_synchronously, unawaited_futures
