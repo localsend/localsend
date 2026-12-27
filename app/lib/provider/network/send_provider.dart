@@ -11,6 +11,7 @@ import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
+import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/message_preview.dart';
@@ -151,12 +152,12 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           statuses: {for (final f in selectedFiles) f.id: FileStatus.queue},
         );
 
+    PageRoute<void>? waitingRoute;
     if (!background) {
-      // ignore: use_build_context_synchronously, unawaited_futures
-      Routerino.context.push(
+      waitingRoute = RouterinoTransition.fade().getRoute<void, SendPage>(
         () => SendPage(showAppBar: false, closeSessionOnClose: true, sessionId: sessionId),
-        transition: RouterinoTransition.fade(),
       );
+      unawaited(Routerino.navigatorKey.currentState!.push(waitingRoute));
     }
 
     // Calculate the checksums which are part of the request.
@@ -408,6 +409,13 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       }
     }
 
+    // An incoming request can now be above the waiting page. Retire only our
+    // own route so the user can still answer the request after the send.
+    final preserveReceive = state[sessionId]?.background == false && ref.read(serverProvider)?.session != null;
+    if (preserveReceive && waitingRoute != null && waitingRoute.isActive && !waitingRoute.isCurrent) {
+      Routerino.navigatorKey.currentState!.removeRoute(waitingRoute);
+    }
+
     if (fileMap.isEmpty) {
       // receiver has nothing selected
       state = state.updateSession(
@@ -417,7 +425,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         ),
       );
 
-      if (state[sessionId]?.background == false) {
+      if (state[sessionId]?.background == false && !preserveReceive) {
         // Pop back to the existing HomePage instead of pushing a new one:
         // a second HomePage attaches a second PageView to the shared PageController,
         // and removing routes without animation orphans a hero in flight.
@@ -449,8 +457,8 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       unawaited(
         // ignore: use_build_context_synchronously
         Routerino.context
-            .pushAndRemoveUntil(
-              removeUntil: HomePage,
+            .pushAndRemoveUntilPredicate(
+              removeUntil: (route) => route.settings.name == '$HomePage' || (preserveReceive && route != waitingRoute),
               transition: RouterinoTransition.fade(),
               // immediately is not possible: https://github.com/flutter/flutter/issues/121910
               builder: () => ProgressPage(

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/persistence/color_mode.dart';
@@ -172,7 +173,11 @@ void main() {
     await tester.pumpWidget(
       RefenaScope.withContainer(
         container: ref,
-        child: MaterialApp(navigatorKey: Routerino.navigatorKey, home: const Scaffold()),
+        child: MaterialApp(
+          navigatorKey: Routerino.navigatorKey,
+          theme: getTheme(ColorMode.system, Colors.blue, Brightness.light, null, isTv: false),
+          home: const Scaffold(),
+        ),
       ),
     );
 
@@ -235,7 +240,7 @@ void main() {
     expect(find.text(t.progressPage.titleSending), findsOneWidget);
     expect(find.text('blue.txt'), findsOneWidget);
     expect(find.text('green.txt'), findsNothing);
-    await tester.tap(find.text(t.general.done));
+    await tester.tap(find.widgetWithText(TextButton, t.general.done));
     await tester.pumpAndSettle();
     expect(ref.read(sendProvider), isEmpty);
     expect(ref.read(serverProvider)?.session?.sessionId, 'incoming');
