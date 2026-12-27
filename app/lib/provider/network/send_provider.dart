@@ -152,6 +152,14 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           statuses: {for (final f in selectedFiles) f.id: FileStatus.queue},
         );
 
+    if (!background) {
+      // ignore: use_build_context_synchronously, unawaited_futures
+      Routerino.context.push(
+        () => SendPage(showAppBar: false, closeSessionOnClose: true, sessionId: sessionId),
+        transition: RouterinoTransition.fade(),
+      );
+    }
+
     // Files may have changed since they were selected, so refresh their
     // size and timestamps before they are offered to the recipient.
     // The session is already registered above, so bail out if it was
@@ -190,14 +198,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         },
       ),
     );
-
-    if (!background) {
-      // ignore: use_build_context_synchronously, unawaited_futures
-      Routerino.context.push(
-        () => SendPage(showAppBar: false, closeSessionOnClose: true, sessionId: sessionId),
-        transition: RouterinoTransition.fade(),
-      );
-    }
 
     // Calculate the checksums which are part of the request.
     // The files are read and hashed in Rust, one file after another.
