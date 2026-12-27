@@ -26,6 +26,9 @@ pub(super) enum Intent {
     /// D: open the device list overlay.
     OpenDeviceList,
 
+    /// C: copy the most recently received text message.
+    CopyLastMessage,
+
     /// 1-9: send files to the device on that hotkey slot.
     PickDevice(u8),
 }
@@ -67,6 +70,9 @@ impl KeyDecoder {
             'n' => Some(Intent::Answer(Answer::Decline)),
             'p' => Some(Intent::Answer(Answer::AcceptAndPair)),
             'd' => Some(Intent::OpenDeviceList),
+            'c' if matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT) => {
+                Some(Intent::CopyLastMessage)
+            }
             '1'..='9' => Some(Intent::PickDevice(c as u8 - b'0')),
             _ => None,
         }
@@ -132,6 +138,14 @@ mod tests {
                 assert_eq!(decoder.decode(char_key(suffix), false), None);
             }
         }
+    }
+
+    #[test]
+    fn c_copies_the_last_message_only_outside_an_overlay() {
+        let mut decoder = KeyDecoder::new();
+        let c = char_key('c');
+        assert_eq!(decoder.decode(c, false), Some(Intent::CopyLastMessage));
+        assert_eq!(decoder.decode(c, true), Some(Intent::Overlay(c)));
     }
 
     #[test]
