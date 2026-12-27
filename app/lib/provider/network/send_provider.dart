@@ -458,7 +458,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         // ignore: use_build_context_synchronously
         Routerino.context
             .pushAndRemoveUntilPredicate(
-              removeUntil: (route) => route.settings.name == '$HomePage' || (preserveReceive && route != waitingRoute),
+              removeUntil: (route) => route.isFirst || route.settings.name == '$HomePage' || (preserveReceive && route != waitingRoute),
               transition: RouterinoTransition.fade(),
               // immediately is not possible: https://github.com/flutter/flutter/issues/121910
               builder: () => ProgressPage(

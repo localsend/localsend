@@ -13,6 +13,7 @@ import 'package:localsend_app/model/state/server/receiving_file.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
 import 'package:localsend_app/model/state/settings_state.dart';
 import 'package:localsend_app/pages/receive_page.dart';
+import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
@@ -139,11 +140,10 @@ void main() {
     RustLib.initMock(api: _RustLibApi());
   });
 
-  testWidgets('finishing a send leaves an unrelated incoming offer actionable', (tester) async {
+  Future<void> finishSend(WidgetTester tester, {required bool incoming, bool skipped = false}) async {
     final client = _HttpClient();
     final persistence = MockPersistenceService();
     when(persistence.getFavorites()).thenReturn([]);
-    final server = _TestServer();
     final ref = RefenaContainer(
       overrides: [
         persistenceProvider.overrideWithValue(persistence),
@@ -151,7 +151,7 @@ void main() {
         httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
         deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
         tvProvider.overrideWithValue(false),
-        serverProvider.overrideWithNotifier((_) => server),
+        serverProvider.overrideWithNotifier((_) => _TestServer()),
         parentIsolateProvider.overrideWithReducer(
           notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
           reducer: {
@@ -202,52 +202,66 @@ void main() {
           background: false,
         );
     await tester.pumpAndSettle();
-    final sender = _createDevice(fingerprint: 'C');
-    const file = FileDto(id: 'green', fileName: 'green.txt', size: 33, fileType: FileType.other, hash: null, preview: null, metadata: null);
-    ref.notifier(serverProvider);
-    server.offer(sender, file);
-    ref.notifier(selectedReceivingFilesProvider).setFiles([file]);
     var accepted = false;
-    unawaited(
-      Routerino.context.push(
-        () => ReceivePage(
-          ViewProvider(
-            (_) => ReceivePageVm(
-              status: SessionStatus.waiting,
-              sender: sender,
-              showSenderInfo: true,
-              files: const [file],
-              message: null,
-              onAccept: () => accepted = true,
-              onDecline: () {},
-              onClose: () {},
+    if (incoming) {
+      final sender = _createDevice(fingerprint: 'C');
+      const file = FileDto(id: 'green', fileName: 'green.txt', size: 33, fileType: FileType.other, hash: null, preview: null, metadata: null);
+      final server = ref.notifier(serverProvider) as _TestServer;
+      server.offer(sender, file);
+      ref.notifier(selectedReceivingFilesProvider).setFiles([file]);
+      unawaited(
+        Routerino.context.push(
+          () => ReceivePage(
+            ViewProvider(
+              (_) => ReceivePageVm(
+                status: SessionStatus.waiting,
+                sender: sender,
+                showSenderInfo: true,
+                files: const [file],
+                message: null,
+                onAccept: () => accepted = true,
+                onDecline: () {},
+                onClose: () {},
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text(t.general.accept), findsOneWidget);
-
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(t.general.accept), findsOneWidget);
+    }
     client.prepareUploadResponse.complete(
-      PrepareUploadResult(
-        statusCode: 200,
-        response: PrepareUploadResponseDto(sessionId: 'remote', files: {client.payload!.files.keys.single: 'token'}),
-      ),
+      skipped
+          ? const PrepareUploadResult(statusCode: 204, response: null)
+          : PrepareUploadResult(
+              statusCode: 200,
+              response: PrepareUploadResponseDto(sessionId: 'remote', files: {client.payload!.files.keys.single: 'token'}),
+            ),
     );
     await tester.pumpAndSettle();
     await send;
-    expect(find.text(t.progressPage.titleSending), findsOneWidget);
-    expect(find.text('blue.txt'), findsOneWidget);
-    expect(find.text('green.txt'), findsNothing);
-    await tester.tap(find.widgetWithText(TextButton, t.general.done));
-    await tester.pumpAndSettle();
+    if (!skipped) {
+      expect(find.text(t.progressPage.titleSending), findsOneWidget);
+      expect(find.text('blue.txt'), findsOneWidget);
+      expect(find.text('green.txt'), findsNothing);
+      await tester.tap(find.widgetWithText(TextButton, t.general.done));
+      await tester.pumpAndSettle();
+    }
+    expect(find.byType(SendPage, skipOffstage: false), findsNothing);
     expect(ref.read(sendProvider), isEmpty);
+    if (!incoming) {
+      expect(Routerino.navigatorKey.currentState!.canPop(), isFalse);
+      return;
+    }
     expect(ref.read(serverProvider)?.session?.sessionId, 'incoming');
     await tester.tap(find.text(t.general.accept));
     await tester.pump();
     expect(accepted, isTrue);
-  });
+  }
+
+  testWidgets('finishing a send leaves an unrelated incoming offer actionable', (tester) => finishSend(tester, incoming: true));
+  testWidgets('an empty selection leaves an unrelated incoming offer actionable', (tester) => finishSend(tester, incoming: true, skipped: true));
+  testWidgets('finishing a send without an incoming offer returns home', (tester) => finishSend(tester, incoming: false));
 
   test('Should cancel the remote session when the prepare-upload response arrives after a local cancel', () async {
     final client = _HttpClient();
