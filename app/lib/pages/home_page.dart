@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/config/init.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/tabs/receive_tab.dart';
 import 'package:localsend_app/pages/tabs/send_tab.dart';
 import 'package:localsend_app/pages/tabs/settings_tab.dart';
+import 'package:localsend_app/provider/network/peer_link_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
@@ -86,9 +88,38 @@ class _HomePageState extends State<HomePage> with Refena {
         });
       },
       onDragDone: (event) async {
+        final peerLink = ref.notifier(peerLinkProvider);
+        final target = ref.read(peerLinkProvider).connectedDevice;
+        final sendImmediately = peerLink.shouldSendImmediately && target != null;
+
         // the drop may contain a mix of files and directories
         final droppedDirectories = event.files.where((file) => Directory(file.path).existsSync()).toList();
         final droppedFiles = event.files.where((file) => !Directory(file.path).existsSync()).toList();
+
+        if (sendImmediately) {
+          final immediateFiles = <CrossFile>[];
+          for (final directory in droppedDirectories) {
+            immediateFiles.addAll(await collectDirectoryCrossFiles(directory.path));
+          }
+          if (droppedFiles.isNotEmpty) {
+            immediateFiles.addAll(
+              await collectCrossFiles(
+                files: droppedFiles,
+                converter: CrossFileConverters.convertXFile,
+              ),
+            );
+          }
+
+          vm.changeTab(HomeTab.send);
+          if (immediateFiles.isNotEmpty) {
+            if (peerLink.isConnectedTargetActive(target)) {
+              await peerLink.sendFilesImmediately(immediateFiles, target: target);
+            } else {
+              ref.redux(selectedSendingFilesProvider).dispatch(AddCrossFilesAction(immediateFiles));
+            }
+          }
+          return;
+        }
 
         for (final directory in droppedDirectories) {
           await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directory.path));
@@ -104,6 +135,7 @@ class _HomePageState extends State<HomePage> with Refena {
                 ),
               );
         }
+
         vm.changeTab(HomeTab.send);
       },
       child: ResponsiveBuilder(

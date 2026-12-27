@@ -114,7 +114,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
       }
 
       setState(() {
-        final receiveSession = ref.read(serverProvider)?.session;
+        final rawReceiveSession = ref.read(serverProvider)?.session;
+        final receiveSession = rawReceiveSession?.sessionId == widget.sessionId ? rawReceiveSession : null;
         if (receiveSession != null) {
           _files = receiveSession.files.values.map((f) => f.file).toList();
         } else {
@@ -137,7 +138,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
   }
 
   void _exit({required bool closeSession}) async {
-    final receiveSession = ref.read(serverProvider.select((s) => s?.session));
+    final rawReceiveSession = ref.read(serverProvider.select((s) => s?.session));
+    final receiveSession = rawReceiveSession?.sessionId == widget.sessionId ? rawReceiveSession : null;
     final sendSession = ref.read(sendProvider)[widget.sessionId];
     final SessionStatus? status = receiveSession?.status ?? sendSession?.status;
     final keepSession = !closeSession && (status == SessionStatus.sending || status == SessionStatus.finishedWithErrors);
@@ -158,7 +160,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
       false => true,
     };
     if (result) {
-      final receiveSession = ref.read(serverProvider)?.session;
+      final rawReceiveSession = ref.read(serverProvider)?.session;
+      final receiveSession = rawReceiveSession?.sessionId == widget.sessionId ? rawReceiveSession : null;
       final sendState = ref.read(sendProvider)[widget.sessionId];
 
       if (receiveSession != null) {
@@ -201,7 +204,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
     // No select: comparing the selected session runs the dart_mappable deep equality
     // over the whole files map on every state change.
-    final receiveSession = ref.watch(serverProvider)?.session;
+    final rawReceiveSession = ref.watch(serverProvider)?.session;
+    final receiveSession = rawReceiveSession?.sessionId == widget.sessionId ? rawReceiveSession : null;
     final sendSession = ref.watch(sendProvider)[widget.sessionId];
 
     final SessionState? commonSessionState = receiveSession ?? sendSession;

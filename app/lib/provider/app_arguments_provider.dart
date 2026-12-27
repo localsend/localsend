@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
+import 'package:localsend_app/provider/network/peer_link_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/widget/dialogs/loading_dialog.dart';
 import 'package:refena_flutter/addons.dart';
@@ -34,16 +36,37 @@ class HandleAppStartArgumentsAction extends AsyncGlobalAction {
         unawaited(navigator.push(route));
       }
     });
+    final peerLink = ref.notifier(peerLinkProvider);
+    final capturedTarget = ref.read(peerLinkProvider).connectedDevice;
+    final sendImmediately = peerLink.shouldSendImmediately && capturedTarget != null;
+
+    List<CrossFile> immediateFiles = const [];
+    bool filesAdded = false;
     try {
-      final filesAdded = await ref.redux(selectedSendingFilesProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsAction(args));
-      if (filesAdded) {
-        ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+      if (sendImmediately) {
+        immediateFiles = await collectSelectionFromArgs(args);
+        filesAdded = immediateFiles.isNotEmpty;
+        if (filesAdded) {
+          ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+        }
+      } else {
+        filesAdded = await ref.redux(selectedSendingFilesProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsAction(args));
+        if (filesAdded) {
+          ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+        }
       }
     } finally {
       timer.cancel();
       final route = progress;
       if (route != null && route.isActive) {
         route.navigator!.removeRoute(route);
+      }
+    }
+    if (immediateFiles.isNotEmpty) {
+      if (peerLink.isConnectedTargetActive(capturedTarget)) {
+        await peerLink.sendFilesImmediately(immediateFiles, target: capturedTarget);
+      } else {
+        ref.redux(selectedSendingFilesProvider).dispatch(AddCrossFilesAction(immediateFiles));
       }
     }
   }

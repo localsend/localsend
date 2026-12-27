@@ -199,7 +199,8 @@ fn handle_server_event(
         // rejects the requests.
         ServerEventV2::FileUpload { .. }
         | ServerEventV2::SessionEnd { .. }
-        | ServerEventV2::PrepareUploadAborted { .. } => {}
+        | ServerEventV2::PrepareUploadAborted { .. }
+        | ServerEventV2::LinkMessage { .. } => {}
     }
 }
 

@@ -184,6 +184,35 @@ impl LsHttpClient {
             LsHttpClient::V3(client) => client.cancel(protocol, ip, port, session_id).await,
         }
     }
+
+    pub async fn send_link_message(&self, params: LinkMessageParams<'_>) -> Result<(), ClientError> {
+        let dto = http::dto_v2::LinkMessageDtoV2 {
+            info: params.info.into(),
+            kind: params.kind.to_string(),
+            payload: params.payload.to_string(),
+        };
+        match self {
+            LsHttpClient::V2(client) => {
+                client
+                    .send_link_message(params.protocol, params.ip, params.port, dto, params.cancel)
+                    .await
+            }
+            LsHttpClient::V3(_) => Err(ClientError::Other(anyhow::anyhow!(
+                "Link messages require V2 client"
+            ))),
+        }
+    }
+}
+
+/// Parameters for [`LsHttpClient::send_link_message`].
+pub struct LinkMessageParams<'a> {
+    pub protocol: model::discovery::ProtocolType,
+    pub ip: &'a str,
+    pub port: u16,
+    pub info: http::dto::RegisterDto,
+    pub kind: &'a str,
+    pub payload: &'a str,
+    pub cancel: tokio_util::sync::CancellationToken,
 }
 
 /// Builds a streaming request body from the file content, invoking `progress`

@@ -306,6 +306,7 @@ impl App {
                     &format!("Server stopped, no longer receiving: {error}"),
                 );
             }
+            ServerEventV2::LinkMessage { .. } => {}
         }
     }
 

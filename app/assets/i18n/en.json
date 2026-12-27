@@ -82,7 +82,38 @@
     },
     "sendModeHelp": "Explanation",
     "help": "Please ensure that the desired target is also on the same Wi-Fi network.",
-    "placeItems": "Place items to share."
+    "placeItems": "Place items to share.",
+    "modes": {
+      "normal": "Normal File Send",
+      "connect": "Connect Device"
+    },
+    "connectMode": {
+      "introTitle": "Connect to an Available Device",
+      "introDescription": "Choose a device below to connect manually. Once connected, dropped or picked files send immediately and copied text & images sync both ways.",
+      "availableDevices": "Available Devices",
+      "connectAction": "Connect",
+      "disconnectAction": "Disconnect",
+      "connectedSubtitle": "Connected • {ip}:{port}",
+      "sendImmediatelyTitle": "Send Immediately to {alias}",
+      "sendingItems": "Sending {count} item(s)",
+      "details": "Details",
+      "clipboardTitle": "Sync Copied Text & Images",
+      "clipboardSubtitleAndroid": "Instant sync in foreground • Tip: highlight text -> \"Send to LocalSend\" or use the \"Send Clipboard\" Quick Settings tile",
+      "clipboardSubtitleDesktop": "Automatically syncs clipboard both ways",
+      "pushClipboardNow": "Push Clipboard Now",
+      "statusConnected": "Connected to {alias}",
+      "statusSending": "Sending {count} item(s) to {alias}...",
+      "statusSentText": "Sent copied text to {alias}",
+      "statusSentImage": "Sent copied image to {alias}",
+      "statusReceivedText": "Clipboard text synced from {alias}",
+      "statusReceivedImage": "Clipboard image synced from {alias}",
+      "noReachableIp": "Selected device has no reachable LAN IP.",
+      "timeout": "Connection request to {alias} timed out.",
+      "failedToReach": "Failed to reach {alias}: {error}",
+      "declined": "{alias} declined the connection.",
+      "disconnected": "{alias} disconnected.",
+      "offline": "{alias} went offline."
+    }
   },
   "settingsTab": {
     "title": "Settings",
@@ -434,6 +465,15 @@
       "hashtag": "Hashtag",
       "ip": "IP Address",
       "recentlyUsed": "Recently used: "
+    },
+    "connectRequest": {
+      "title": "Connect Request",
+      "wantsToConnect": "{alias} ({ip}) wants to connect.",
+      "unknownIp": "unknown IP",
+      "benefits": "While connected:\n• Files sent between both devices auto-accept immediately\n• Copied text and images sync automatically",
+      "addToFavorites": "Add to Favorites",
+      "decline": "Decline",
+      "connect": "Connect"
     },
     "cancelSession": {
       "title": "Cancel files transfer",

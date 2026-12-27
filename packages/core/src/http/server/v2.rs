@@ -1,6 +1,6 @@
 use crate::http::dto_v2::{
-    InfoResponseDtoV2, PrepareUploadRequestDtoV2, PrepareUploadResponseDtoV2, RegisterDtoV2,
-    RegisterResponseDtoV2,
+    InfoResponseDtoV2, LinkMessageDtoV2, PrepareUploadRequestDtoV2, PrepareUploadResponseDtoV2,
+    RegisterDtoV2, RegisterResponseDtoV2,
 };
 use crate::http::server::common::collect_to_json::{
     CollectToJson, PREPARE_UPLOAD_BODY_LIMIT, SMALL_JSON_BODY_LIMIT,
@@ -141,6 +141,24 @@ pub enum ServerEventV2 {
     ListenerFailed {
         /// Description of the failure.
         error: String,
+    },
+
+    /// An authenticated peer-link message received via `POST /api/localsend/v2/link/message`.
+    LinkMessage {
+        /// The IP address of the sender.
+        ip: PeerIp,
+
+        /// The device information of the sender.
+        info: RegisterDtoV2,
+
+        /// Verified sender fingerprint (mTLS certificate fingerprint when TLS is enabled).
+        sender_fingerprint: String,
+
+        /// Message kind (connect, disconnect, ping, clipboard).
+        kind: String,
+
+        /// JSON-encoded payload.
+        payload: String,
     },
 }
 
@@ -562,6 +580,58 @@ pub(crate) async fn cancel(
     }
 
     Ok(Response::new(empty_body()))
+}
+
+const LINK_MESSAGE_BODY_LIMIT: usize = 16 * 1024 * 1024;
+
+pub(crate) async fn link_message(
+    body: Incoming,
+    state: AppState,
+    client_info: RequestClientInfo,
+) -> Result<Response<BoxedBody>, AppError> {
+    let v2 = require_v2(&state)?;
+    let payload = body
+        .collect_to_json::<LinkMessageDtoV2>(LINK_MESSAGE_BODY_LIMIT)
+        .await?;
+
+    let Some(sender_fingerprint) = client_info.verified_cert_fingerprint() else {
+        return Err(AppError::Message(
+            StatusCode::FORBIDDEN,
+            "TLS with a client certificate is required".to_string(),
+        ));
+    };
+
+    if !payload
+        .info
+        .fingerprint
+        .eq_ignore_ascii_case(&sender_fingerprint)
+    {
+        return Err(AppError::Message(
+            StatusCode::FORBIDDEN,
+            "Fingerprint does not match the client certificate".to_string(),
+        ));
+    }
+
+    let event = ServerEventV2::LinkMessage {
+        ip: client_info.ip,
+        info: payload.info,
+        sender_fingerprint,
+        kind: payload.kind,
+        payload: payload.payload,
+    };
+
+    match tokio::time::timeout(std::time::Duration::from_secs(2), v2.event_tx.send(event)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(_)) => return Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR)),
+        Err(_) => {
+            tracing::warn!("Timed out delivering link_message event");
+            return Err(AppError::Status(StatusCode::SERVICE_UNAVAILABLE));
+        }
+    }
+
+    let mut res = Response::new(empty_body());
+    *res.status_mut() = StatusCode::NO_CONTENT;
+    Ok(res)
 }
 
 fn require_v2(state: &AppState) -> Result<Arc<V2State>, AppError> {

@@ -165,6 +165,24 @@ pub struct InfoResponseDtoV2 {
     pub download: bool,
 }
 
+/// Authenticated peer-link message DTO for `/api/localsend/v2/link/message`.
+///
+/// Carries connect/disconnect handshakes, heartbeats, and clipboard sync
+/// payloads without interfering with the single active file upload session slot.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkMessageDtoV2 {
+    /// Sender's device information.
+    pub info: RegisterDtoV2,
+
+    /// Message kind (e.g. "connect_request", "connect_response", "disconnect",
+    /// "ping", "clipboard").
+    pub kind: String,
+
+    /// JSON-encoded payload for the message kind.
+    pub payload: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

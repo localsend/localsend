@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
@@ -5,6 +7,7 @@ import 'package:logging/logging.dart';
 part 'android_channel.mapper.dart';
 
 const _methodChannel = MethodChannel('org.localsend.localsend_app/localsend');
+const _clipboardEventChannel = EventChannel('org.localsend.localsend_app/clipboard_events');
 final _logger = Logger('AndroidSaf');
 
 /// From Android 10 and above, we need to use the Storage Access Framework (SAF) to access files due to the scoped storage.
@@ -86,6 +89,89 @@ Future<void> flushPendingShareIntentsAndroid() async {
 Future<void> openGallery() async {
   _logger.info('Opening gallery');
   await _methodChannel.invokeMethod('openGallery');
+}
+
+Future<int?> writeClipboardImageAndroid(Uint8List bytes) async {
+  try {
+    if (bytes.length > 512 * 1024) {
+      final tempFile = File('${Directory.systemTemp.path}/localsend_clip_in_${DateTime.now().microsecondsSinceEpoch}.png');
+      await tempFile.writeAsBytes(bytes, flush: true);
+      try {
+        return await _methodChannel.invokeMethod<int>('writeClipboardImage', {'filePath': tempFile.path});
+      } finally {
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      }
+    }
+    return await _methodChannel.invokeMethod<int>('writeClipboardImage', {'bytes': bytes});
+  } catch (e) {
+    _logger.warning('Could not write clipboard image on Android', e);
+    return null;
+  }
+}
+
+class AndroidClipboardSnapshot {
+  final bool unchanged;
+  final int timestamp;
+  final String? text;
+  final Uint8List? imageBytes;
+
+  const AndroidClipboardSnapshot({
+    required this.unchanged,
+    required this.timestamp,
+    required this.text,
+    required this.imageBytes,
+  });
+}
+
+Future<AndroidClipboardSnapshot?> readClipboardSnapshotAndroid({int? sinceTimestamp}) async {
+  try {
+    final result = await _methodChannel.invokeMethod<Map>(
+      'readClipboardSnapshot',
+      sinceTimestamp == null ? null : {'sinceTimestamp': sinceTimestamp},
+    );
+    if (result == null) return null;
+    final rawImage = result['imageBytes'];
+    Uint8List? imageBytes = rawImage is Uint8List ? rawImage : null;
+    final imagePath = result['imagePath'] as String?;
+    if (imageBytes == null && imagePath != null) {
+      final file = File(imagePath);
+      if (await file.exists()) {
+        try {
+          imageBytes = await file.readAsBytes();
+        } finally {
+          await file.delete();
+        }
+      }
+    }
+    return AndroidClipboardSnapshot(
+      unchanged: result['unchanged'] == true,
+      timestamp: (result['timestamp'] as num?)?.toInt() ?? 0,
+      text: result['text'] as String?,
+      imageBytes: imageBytes,
+    );
+  } catch (e) {
+    _logger.warning('Could not read clipboard snapshot on Android', e);
+    return null;
+  }
+}
+
+Future<void> setPeerConnectedAndroid(bool connected, {bool clipboardSyncEnabled = true}) async {
+  try {
+    await _methodChannel.invokeMethod('setPeerConnected', {
+      'connected': connected,
+      'clipboardSyncEnabled': clipboardSyncEnabled,
+    });
+  } catch (e) {
+    _logger.warning('Could not update peer connected state', e);
+  }
+}
+
+Stream<Map<String, dynamic>> androidClipboardEventsStream() {
+  return _clipboardEventChannel.receiveBroadcastStream().map((event) {
+    return (event as Map).cast<String, dynamic>();
+  });
 }
 
 @MappableClass()

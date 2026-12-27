@@ -5,6 +5,7 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
 import 'package:localsend_app/model/state/server/web_share_state.dart';
+import 'package:localsend_app/provider/network/peer_link_provider.dart';
 import 'package:localsend_app/provider/network/server/controller/receive_controller.dart';
 import 'package:localsend_app/provider/network/server/controller/send_controller.dart';
 import 'package:localsend_app/provider/network/server/server_utils.dart';
@@ -222,6 +223,7 @@ class ServerService extends Notifier<ServerState?> {
     );
 
     state = newServerState;
+    ref.notifier(peerLinkProvider).onServerHttpsChanged(https);
     _logger.info('Server started. (Port: $port, ${https ? 'HTTPS' : 'HTTP'} only)');
     return newServerState;
   }
@@ -368,6 +370,12 @@ class ServerService extends Notifier<ServerState?> {
       case HttpServerListenerFailedEvent():
         // ignore: discarded_futures
         _restartAfterListenerFailure(event.error);
+      case HttpServerLinkMessageEvent():
+        unawaited(
+          ref.notifier(peerLinkProvider).onIncomingLinkMessage(event).catchError((Object e, StackTrace st) {
+            _logger.warning('Failed to handle link message (${event.kind})', e);
+          }),
+        );
     }
   }
 

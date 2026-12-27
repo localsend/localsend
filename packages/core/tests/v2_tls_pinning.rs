@@ -6,7 +6,7 @@
 use bytes::Bytes;
 use futures_util::StreamExt;
 use localsend::http::client::{ClientError, LsHttpClientV2};
-use localsend::http::dto_v2::{PrepareUploadRequestDtoV2, RegisterDtoV2};
+use localsend::http::dto_v2::{LinkMessageDtoV2, PrepareUploadRequestDtoV2, RegisterDtoV2};
 use localsend::http::server::common::save::FileUploadTarget;
 use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2};
 use localsend::http::server::web::{WebConfig, WebMode};
@@ -566,4 +566,160 @@ async fn test_prepare_upload_rejected_when_claim_disagrees_with_cert() {
         )
         .await
         .expect("a lowercase claim of the own fingerprint should be accepted");
+}
+
+#[tokio::test]
+async fn test_link_message_requires_matching_client_cert() {
+    let server_identity = generate_identity();
+    let sender = generate_identity();
+    let impersonated = generate_identity();
+
+    let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (_stop_tx, stop_rx) = oneshot::channel::<()>();
+    let handle = start_with_port(
+        0,
+        Some(TlsConfig {
+            cert: server_identity.cert.clone(),
+            private_key: server_identity.private_key.clone(),
+        }),
+        ClientInfo {
+            alias: "Link Server".to_string(),
+            version: "2.2".to_string(),
+            device_model: Some("Rust".to_string()),
+            device_type: None,
+            token: server_identity.fingerprint.clone(),
+        },
+        None,
+        Some(ServerConfigV2 {
+            pin: None,
+            verify_checksums: true,
+            event_tx,
+        }),
+        WebConfig::default(),
+        stop_rx,
+    )
+    .await
+    .expect("Failed to start server");
+
+    let client = client(&sender, Some(&server_identity.fingerprint));
+
+    // Spoofed fingerprint must be rejected with 403.
+    let spoofed = LinkMessageDtoV2 {
+        info: RegisterDtoV2 {
+            alias: "Spoof".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            fingerprint: impersonated.fingerprint.clone(),
+            port: 53317,
+            protocol: ProtocolType::Https,
+            download: false,
+        },
+        kind: "clipboard_text".to_string(),
+        payload: r#"{"text":"secret"}"#.to_string(),
+    };
+    let err = client
+        .send_link_message(
+            ProtocolType::Https,
+            "127.0.0.1",
+            handle.port(),
+            spoofed,
+            CancellationToken::new(),
+        )
+        .await
+        .expect_err("spoofed fingerprint must fail");
+    assert!(matches!(err, ClientError::StatusCode(e) if e.status == 403));
+
+    // Valid client certificate fingerprint must be accepted and emitted.
+    let valid = LinkMessageDtoV2 {
+        info: RegisterDtoV2 {
+            alias: "Trusted".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            fingerprint: sender.fingerprint.clone(),
+            port: 53317,
+            protocol: ProtocolType::Https,
+            download: false,
+        },
+        kind: "clipboard_text".to_string(),
+        payload: r#"{"text":"hello"}"#.to_string(),
+    };
+    client
+        .send_link_message(
+            ProtocolType::Https,
+            "127.0.0.1",
+            handle.port(),
+            valid,
+            CancellationToken::new(),
+        )
+        .await
+        .expect("valid link message should succeed");
+
+    match event_rx.recv().await {
+        Some(ServerEventV2::LinkMessage {
+            sender_fingerprint,
+            kind,
+            payload,
+            ..
+        }) => {
+            assert_eq!(sender_fingerprint, sender.fingerprint);
+            assert_eq!(kind, "clipboard_text");
+            assert_eq!(payload, r#"{"text":"hello"}"#);
+        }
+        other => panic!("expected LinkMessage event, got {other:?}"),
+    }
+}
+
+/// Plain HTTP mode has no client certificate, so `/link/message` must reject
+/// unauthenticated claims even when encryption is disabled on the server.
+#[tokio::test]
+async fn test_link_message_rejects_plain_http_without_client_cert() {
+    let server_identity = generate_identity();
+    let (event_tx, _event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (_stop_tx, stop_rx) = oneshot::channel::<()>();
+    let handle = start_with_port(
+        0,
+        None,
+        ClientInfo {
+            alias: "HTTP Server".to_string(),
+            version: "2.2".to_string(),
+            device_model: Some("Rust".to_string()),
+            device_type: None,
+            token: server_identity.fingerprint.clone(),
+        },
+        None,
+        Some(ServerConfigV2 {
+            pin: None,
+            verify_checksums: true,
+            event_tx,
+        }),
+        WebConfig::default(),
+        stop_rx,
+    )
+    .await
+    .expect("Failed to start HTTP server");
+
+    let client = localsend::reqwest::Client::new();
+    let payload = LinkMessageDtoV2 {
+        info: RegisterDtoV2 {
+            alias: "Attacker".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            fingerprint: server_identity.fingerprint.clone(),
+            port: 53317,
+            protocol: ProtocolType::Http,
+            download: false,
+        },
+        kind: "connect_response".to_string(),
+        payload: r#"{"accepted":true}"#.to_string(),
+    };
+    let res = client
+        .post(format!("http://127.0.0.1:{}/api/localsend/v2/link/message", handle.port()))
+        .json(&payload)
+        .send()
+        .await
+        .expect("HTTP request should complete");
+    assert_eq!(res.status().as_u16(), 403);
 }

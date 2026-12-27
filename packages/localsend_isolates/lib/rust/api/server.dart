@@ -264,6 +264,15 @@ sealed class RsServerEvent with _$RsServerEvent {
     /// Description of the failure.
     required String error,
   }) = RsServerEvent_ListenerFailed;
+
+  /// An authenticated peer-link message received via `POST /api/localsend/v2/link/message`.
+  const factory RsServerEvent.linkMessage({
+    required String ip,
+    required RegisterDtoV2 info,
+    required String senderFingerprint,
+    required String kind,
+    required String payload,
+  }) = RsServerEvent_LinkMessage;
 }
 
 enum SessionEndReasonV2 {

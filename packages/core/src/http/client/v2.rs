@@ -1,7 +1,7 @@
 use super::{ClientError, ResponseExt, ResultWithPublicKey};
 use crate::http::client::url::{ApiVersion, TargetUrl};
 use crate::http::dto_v2::{
-    InfoResponseDtoV2, PrepareDownloadResponseDtoV2, PrepareUploadRequestDtoV2,
+    InfoResponseDtoV2, LinkMessageDtoV2, PrepareDownloadResponseDtoV2, PrepareUploadRequestDtoV2,
     PrepareUploadResponseDtoV2, PrepareUploadResultV2, RegisterDtoV2, RegisterResponseDtoV2,
 };
 use crate::model::discovery::ProtocolType;
@@ -493,5 +493,46 @@ impl LsHttpClientV2 {
         writer.flush().await?;
 
         Ok(total_bytes)
+    }
+
+    /// Sends an authenticated peer-link message (connect, disconnect, ping, or clipboard sync).
+    ///
+    /// POST /api/localsend/v2/link/message
+    pub async fn send_link_message(
+        &self,
+        protocol: ProtocolType,
+        ip: &str,
+        port: u16,
+        payload: LinkMessageDtoV2,
+        cancel: CancellationToken,
+    ) -> Result<(), ClientError> {
+        let url = TargetUrl {
+            version: ApiVersion::V2,
+            protocol: protocol.as_str(),
+            host: ip.to_string(),
+            port,
+            path: "/link/message",
+            params: &[],
+        }
+        .to_string();
+
+        let body = serde_json::to_string(&payload)?;
+        let fut = self
+            .client
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .body(body)
+            .send();
+
+        let res = tokio::select! {
+            res = fut => res?,
+            _ = cancel.cancelled() => return Err(ClientError::Cancelled),
+        };
+
+        if !res.status().is_success() {
+            return res.into_error().await;
+        }
+
+        Ok(())
     }
 }

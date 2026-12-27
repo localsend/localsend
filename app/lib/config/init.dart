@@ -15,6 +15,7 @@ import 'package:localsend_app/provider/animation_provider.dart';
 import 'package:localsend_app/provider/app_arguments_provider.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
+import 'package:localsend_app/provider/network/peer_link_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/webrtc/signaling_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
@@ -260,7 +261,24 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
       });
 
       // handle dropped strings
-      pendingStringsStream.listen((pendingStrings) {
+      pendingStringsStream.listen((pendingStrings) async {
+        final peerLink = ref.notifier(peerLinkProvider);
+        final capturedTarget = ref.read(peerLinkProvider).connectedDevice;
+        final sendImmediately = peerLink.shouldSendImmediately && capturedTarget != null;
+
+        if (sendImmediately) {
+          final immediateFiles = [for (final s in pendingStrings) createMessageCrossFile(s)];
+          ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+          if (immediateFiles.isNotEmpty) {
+            if (peerLink.isConnectedTargetActive(capturedTarget)) {
+              await peerLink.sendFilesImmediately(immediateFiles, target: capturedTarget);
+            } else {
+              ref.redux(selectedSendingFilesProvider).dispatch(AddCrossFilesAction(immediateFiles));
+            }
+          }
+          return;
+        }
+
         for (final string in pendingStrings) {
           ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: string));
         }
@@ -354,6 +372,23 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
 
   @override
   Future<void> reduce() async {
+    final peerLink = ref.notifier(peerLinkProvider);
+    final capturedTarget = ref.read(peerLinkProvider).connectedDevice;
+    final sendImmediately = peerLink.shouldSendImmediately && capturedTarget != null;
+
+    if (sendImmediately) {
+      final immediateFiles = await collectSharedMediaCrossFiles(payload);
+      ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+      if (immediateFiles.isNotEmpty) {
+        if (peerLink.isConnectedTargetActive(capturedTarget)) {
+          await peerLink.sendFilesImmediately(immediateFiles, target: capturedTarget);
+        } else {
+          ref.redux(selectedSendingFilesProvider).dispatch(AddCrossFilesAction(immediateFiles));
+        }
+      }
+      return;
+    }
+
     final message = payload.content;
     if (message != null && message.trim().isNotEmpty) {
       ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: message));

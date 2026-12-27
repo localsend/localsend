@@ -14,6 +14,10 @@ class TransferNotification {
 
   static final _transfers = <String, _Transfer>{};
   static NotificationStrings? _strings;
+  static bool _peerLinkActive = false;
+  static String? _peerLinkChannelName;
+  static String? _peerLinkTitle;
+  static String? _peerLinkText;
 
   /// Injects the translated strings. Must be called before the first transfer starts.
   /// The locale is pinned on app start, so one call is enough.
@@ -29,6 +33,36 @@ class TransferNotification {
   /// running transfer reports progress continuously.
   static bool get shouldUpdate => ForegroundService.shouldUpdateNotification;
 
+  /// Updates foreground service lease for an active peer link without disrupting transfers.
+  static void setPeerLinkActive({
+    required bool active,
+    String? channelName,
+    String? title,
+    String? text,
+  }) {
+    _peerLinkActive = active;
+    if (active) {
+      _peerLinkChannelName = channelName ?? _peerLinkChannelName ?? 'LocalSend Connect';
+      _peerLinkTitle = title ?? _peerLinkTitle ?? 'LocalSend Connect';
+      _peerLinkText = text ?? _peerLinkText ?? '';
+      if (_transfers.isEmpty) {
+        ForegroundService.start(
+          channelName: _peerLinkChannelName!,
+          title: _peerLinkTitle!,
+          text: _peerLinkText!,
+        );
+      }
+      return;
+    }
+
+    _peerLinkChannelName = null;
+    _peerLinkTitle = null;
+    _peerLinkText = null;
+    if (_transfers.isEmpty) {
+      ForegroundService.stop();
+    }
+  }
+
   /// Registers a transfer, starting the service if it is the first one.
   ///
   /// Must be called while the app is in the foreground: Android 12+ rejects starting a foreground
@@ -38,15 +72,17 @@ class TransferNotification {
       return;
     }
 
-    final isFirst = _transfers.isEmpty;
+    final shouldStart = _transfers.isEmpty && !_peerLinkActive;
     _transfers[sessionId] = _Transfer(receiving: receiving);
 
-    if (isFirst) {
+    if (shouldStart) {
       ForegroundService.start(
         channelName: _requiredStrings.titleReceiving,
         title: _title(),
         text: _text(),
       );
+    } else if (_peerLinkActive && _transfers.length == 1) {
+      ForegroundService.updateNotification(title: _title(), text: _text());
     }
   }
 
@@ -78,7 +114,14 @@ class TransferNotification {
     }
 
     if (_transfers.isEmpty) {
-      ForegroundService.stop();
+      if (_peerLinkActive) {
+        ForegroundService.updateNotification(
+          title: _peerLinkTitle ?? 'LocalSend Connect',
+          text: _peerLinkText ?? '',
+        );
+      } else {
+        ForegroundService.stop();
+      }
     } else {
       ForegroundService.updateNotification(title: _title(), text: _text());
     }
