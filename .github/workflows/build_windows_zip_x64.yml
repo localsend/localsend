@@ -91,12 +91,21 @@ jobs:
         working-directory: app
         run: echo {} > build/windows/x64/runner/Release/settings.json
 
+      # Take the x64 CRT DLLs from the latest Visual Studio redist on the runner,
+      # like the arm64 workflow does, instead of vendored copies that go stale (14.36)
       - name: Add DLL files
         working-directory: app
         run: |
-          Copy-Item ../support/build/windows/x64/msvcp140.dll build/windows/x64/runner/Release/
-          Copy-Item ../support/build/windows/x64/vcruntime140.dll build/windows/x64/runner/Release/
-          Copy-Item ../support/build/windows/x64/vcruntime140_1.dll build/windows/x64/runner/Release/
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" | Where-Object { $_.Parent.Parent.Name -match '^\d' } | Sort-Object { [version]$_.Parent.Parent.Name } | Select-Object -Last 1
+          if (-not $crt) {
+            Write-Error "x64 CRT redist not found under $vs"
+            exit 1
+          }
+          Write-Host "Using CRT from $($crt.FullName)"
+          Copy-Item "$($crt.FullName)\msvcp140.dll" build/windows/x64/runner/Release/
+          Copy-Item "$($crt.FullName)\vcruntime140.dll" build/windows/x64/runner/Release/
+          Copy-Item "$($crt.FullName)\vcruntime140_1.dll" build/windows/x64/runner/Release/
 
       # The MSIX helper only makes sense for the installer; portable users should not register an MSIX package
       - name: Remove MSIX helper from portable bundle

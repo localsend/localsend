@@ -15,7 +15,16 @@ Copy-Item -Path "assets\packaging\logo.ico" -Destination "D:\inno"
 
 cd ..
 
-Copy-Item -Path "support\build\windows\x64\*" -Destination "D:\inno" -Recurse
+$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+$crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" | Where-Object { $_.Parent.Parent.Name -match '^\d' } | Sort-Object { [version]$_.Parent.Parent.Name } | Select-Object -Last 1
+if (-not $crt) {
+  Write-Error "x64 CRT redist not found under $vs"
+  exit 1
+}
+Write-Host "Using CRT from $($crt.FullName)"
+Copy-Item "$($crt.FullName)\msvcp140.dll" "D:\inno\"
+Copy-Item "$($crt.FullName)\vcruntime140.dll" "D:\inno\"
+Copy-Item "$($crt.FullName)\vcruntime140_1.dll" "D:\inno\"
 Remove-Item "D:\inno-result" -Force  -Recurse -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path "D:\inno-result"
 iscc .\support\scripts\compile_windows_exe-inno.iss
