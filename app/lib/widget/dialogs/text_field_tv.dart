@@ -39,19 +39,33 @@ class _TextFieldTvState extends State<TextFieldTv> with Refena {
           foregroundColor: Theme.of(context).colorScheme.onSurface,
         ),
         onPressed: () async {
+          final validator = widget.validator;
+          final formKey = GlobalKey<FormFieldState<String>>();
           await showDialog(
             context: context,
             builder: (context) {
+              void confirm() {
+                if (formKey.currentState?.validate() != true) return;
+                if (validator != null) {
+                  final value = formKey.currentState!.value!;
+                  widget.controller.text = value;
+                  widget.onChanged?.call(value);
+                }
+                context.pop();
+              }
+
               return AlertDialog(
                 title: Text(widget.name),
                 content: TextFormField(
-                  controller: widget.controller,
+                  key: formKey,
+                  controller: validator == null ? widget.controller : null,
+                  initialValue: validator == null ? null : widget.controller.text,
                   textAlign: TextAlign.center,
-                  onChanged: widget.onChanged,
+                  onChanged: validator == null ? widget.onChanged : null,
                   validator: widget.validator,
                   autovalidateMode: widget.validator == null ? null : AutovalidateMode.onUserInteraction,
                   autofocus: true,
-                  onFieldSubmitted: (_) => context.pop(),
+                  onFieldSubmitted: (_) => confirm(),
                 ),
                 actions: [
                   ElevatedButton(
@@ -59,13 +73,14 @@ class _TextFieldTvState extends State<TextFieldTv> with Refena {
                       backgroundColor: Theme.of(context).colorScheme.primary,
                       foregroundColor: Theme.of(context).colorScheme.onPrimary,
                     ),
-                    onPressed: () => context.pop(),
+                    onPressed: confirm,
                     child: Text(t.general.confirm),
                   ),
                 ],
               );
             },
           );
+          if (mounted && validator != null) setState(() {});
         },
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 5),
