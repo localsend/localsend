@@ -44,6 +44,11 @@ void main() {
     syncDeviceInfoToIsolates(ref);
 
     await ref.notifier(settingsProvider).setDeviceModel('Quartz Notebook');
+    await Future<void>.delayed(Duration.zero);
+    final modelOnly = ref.read(parentIsolateProvider).syncState.deviceInfo;
+    expect(modelOnly.deviceModel, 'Quartz Notebook');
+    expect(modelOnly.deviceType, DeviceType.desktop);
+
     await ref.notifier(settingsProvider).setDeviceType(DeviceType.mobile);
     await Future<void>.delayed(Duration.zero);
 
