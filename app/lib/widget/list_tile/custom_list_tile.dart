@@ -27,34 +27,38 @@ class CustomListTile extends StatelessWidget {
       margin: EdgeInsets.zero,
       shape: shape,
       color: Theme.of(context).colorScheme.secondaryContainerIfDark,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: borderRadius,
-        child: TvFocusRing(
-          shape: shape,
-          child: Padding(
-            padding: padding,
-            child: Row(
-              children: [
-                if (icon != null) ...[
-                  icon!,
-                  const SizedBox(width: 15),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      FittedBox(
-                        child: title,
-                      ),
-                      const SizedBox(height: 5),
-                      subTitle,
-                    ],
+      // Without the button flag, a tappable tile is announced as a plain group.
+      child: Semantics(
+        button: onTap != null,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: borderRadius,
+          child: TvFocusRing(
+            shape: shape,
+            child: Padding(
+              padding: padding,
+              child: Row(
+                children: [
+                  if (icon != null) ...[
+                    icon!,
+                    const SizedBox(width: 15),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        FittedBox(
+                          child: title,
+                        ),
+                        const SizedBox(height: 5),
+                        subTitle,
+                      ],
+                    ),
                   ),
-                ),
-                ?trailing,
-              ],
+                  ?trailing,
+                ],
+              ),
             ),
           ),
         ),
