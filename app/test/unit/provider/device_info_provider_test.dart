@@ -16,7 +16,7 @@ class _Persistence extends MockPersistenceService {
 }
 
 void main() {
-  test('Device model and type reach the isolates without a debug observer', () async {
+  test('Device model and type update the parent sync state without a debug observer', () async {
     final persistence = _Persistence();
     final raw = DeviceInfoResult(deviceType: DeviceType.desktop, deviceModel: 'Linux', androidSdkInt: null);
     final initial = SyncState(
