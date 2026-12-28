@@ -43,9 +43,12 @@ void main() {
       expect(parseDestinationArgument(['--destination=/tmp/inbox ']), '/tmp/inbox ');
     }, skip: Platform.isWindows ? 'Windows ignores trailing spaces' : false);
 
-    test('Should only remove trailing whitespace on Windows', () {
+    test('Should only remove trailing spaces on Windows', () {
       expect(parseDestinationArgument(['--destination=  inbox  ']), '  inbox');
       expect(parseDestinationArgument(['--destination=  ']), null);
+      // Other whitespace belongs to the folder name.
+      expect(parseDestinationArgument(['--destination=C:\\inbox\u3000']), 'C:\\inbox\u3000');
+      expect(parseDestinationArgument(['--destination=C:\\inbox\u00a0 ']), 'C:\\inbox\u00a0');
     }, testOn: 'windows');
 
     test('Should restore the backslash of a quoted drive root', () {
