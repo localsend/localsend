@@ -23,6 +23,18 @@ void main() {
       expect(parseDestinationArgument(['--destination=/a', '--destination=/b']), '/b');
     });
 
+    test('Should ignore values of other flags', () {
+      expect(parseDestinationArgument(['--text', '--destination=/a']), null);
+      expect(parseDestinationArgument(['-t', '--destination=/a']), null);
+      expect(parseDestinationArgument(['--share', '--destination=/a']), null);
+      expect(parseDestinationArgument(['--destination=/a', '--text', '--destination=/b']), '/a');
+      expect(parseDestinationArgument(['--text', 'message', '--destination=/a']), '/a');
+    });
+
+    test('Should keep whitespace of the folder name', () {
+      expect(parseDestinationArgument(['--destination=/tmp/inbox ']), '/tmp/inbox ');
+    }, skip: Platform.isWindows ? 'Windows ignores trailing spaces' : false);
+
     test('Should restore the backslash of a quoted drive root', () {
       expect(parseDestinationArgument(['--destination=C:"']), r'C:\');
     }, testOn: 'windows');
@@ -35,6 +47,28 @@ void main() {
         ['--hidden', '--destination=${p.join(Directory.current.path, 'sub')}', 'file.txt'],
       );
     });
+
+    test('Should not change the value of a text flag', () {
+      expect(resolveDestinationArguments(['--text', '--destination=.']), ['--text', '--destination=.']);
+    });
+
+    test('Should remove the current folder from the path', () {
+      expect(resolveDestinationArguments(['--destination=.']), ['--destination=${Directory.current.path}']);
+    });
+
+    test('Should follow links before going to the parent folder', () {
+      final root = Directory(Directory.systemTemp.createTempSync().resolveSymbolicLinksSync());
+      addTearDown(() => root.deleteSync(recursive: true));
+      Directory('${root.path}/inbox').createSync();
+      Directory('${root.path}/elsewhere/inbox').createSync(recursive: true);
+      Directory('${root.path}/elsewhere/child').createSync();
+      Link('${root.path}/link').createSync('${root.path}/elsewhere/child');
+
+      expect(
+        resolveDestinationArguments(['--destination=${root.path}/link/../inbox']),
+        ['--destination=${root.path}/elsewhere/inbox'],
+      );
+    }, skip: Platform.isWindows ? 'Windows removes ".." without following links' : false);
 
     test('Should keep an empty flag', () {
       expect(resolveDestinationArguments(['--destination=']), ['--destination=']);

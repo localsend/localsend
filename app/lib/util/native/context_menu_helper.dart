@@ -15,6 +15,9 @@ Future<bool> enableContextMenu() async {
   }
 
   try {
+    // Before the shortcut, so that a failure keeps an existing shortcut unchanged.
+    _createFolderVerbs();
+
     final String script =
         '''
 \$TargetPath = "${Platform.resolvedExecutable}"
@@ -28,11 +31,34 @@ Future<bool> enableContextMenu() async {
     if (result.stderr != null && result.stderr!.isNotEmpty) {
       throw Exception('Failed to create shortcut: ${result.stderr}');
     }
-    _createFolderVerbs();
-    return await isContextMenuEnabled();
+    if (!await isContextMenuEnabled()) {
+      throw Exception('Shortcut or folder entries are missing');
+    }
+    return true;
   } catch (e) {
     _logger.severe('Failed to enable context menu: $e');
+    try {
+      // Do not leave entries behind which cannot be removed because the setting stays disabled.
+      _deleteFolderVerbs();
+    } catch (e) {
+      _logger.warning('Failed to remove incomplete folder entries: $e');
+    }
     return false;
+  }
+}
+
+/// Updates the label of the folder entries, which is stored in the registry, to the current language.
+void updateContextMenuLanguage() {
+  if (defaultTargetPlatform != TargetPlatform.windows) {
+    return;
+  }
+
+  try {
+    if (_folderVerbsExist()) {
+      _createFolderVerbs();
+    }
+  } catch (e) {
+    _logger.warning('Failed to update the language of the context menu: $e');
   }
 }
 
@@ -108,11 +134,21 @@ void _createFolderVerbs() {
 void _deleteFolderVerbs() {
   _withCurrentUser((currentUser) {
     for (final parent in _folderVerbParents) {
-      if (_readFolderVerbCommand(currentUser, parent) != null) {
+      if (_folderVerbKeyExists(parent)) {
         currentUser.deleteKey('$parent\\$_folderVerb', recursive: true);
       }
     }
   });
+}
+
+/// Whether there is a key, even if it is incomplete.
+bool _folderVerbKeyExists(String parent) {
+  try {
+    Registry.openPath(RegistryHive.currentUser, path: '$parent\\$_folderVerb').close();
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 bool _folderVerbsExist() {

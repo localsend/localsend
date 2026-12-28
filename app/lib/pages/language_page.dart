@@ -3,6 +3,7 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/util/i18n.dart';
+import 'package:localsend_app/util/native/context_menu_helper.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -41,6 +42,7 @@ class LanguagePage extends StatelessWidget {
                   } else {
                     await LocaleSettings.setLocale(locale);
                   }
+                  updateContextMenuLanguage();
                 },
                 title: Row(
                   children: [
