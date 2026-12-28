@@ -132,6 +132,19 @@ pub fn sanitize(name: &str, rules: Rules) -> String {
     sanitize_with(name, rules, &Options::default())
 }
 
+/// Adds a collision counter to an already sanitized component. Count the
+/// suffix first so truncation can never remove it and repeat a candidate.
+pub fn with_counter(name: &str, counter: u64, rules: Rules) -> String {
+    let suffix = format!(" ({counter})");
+    let budget = MAX_LEN - suffix.len(); // ASCII in both length units
+    let (stem, ext) = match name.rfind('.') {
+        Some(dot) if dot > 0 && rules.name_len(&name[dot..]) < budget => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let end = prefix_end(stem, budget - rules.name_len(ext), rules);
+    format!("{}{suffix}{ext}", &stem[..end])
+}
+
 /// Normalizes `name` to Unicode NFC without any other rewriting.
 ///
 /// macOS (HFS+/APFS) emits NFD; Windows and most Linux desktops expect NFC.
@@ -279,6 +292,26 @@ fn prefix_end(value: &str, max: usize, rules: Rules) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counters_fit_the_destination_limit() {
+        let name = format!("{}.mp4", "あ".repeat(251));
+        for (counter, keep) in [(2, 247), (10, 246)] {
+            assert_eq!(
+                with_counter(&name, counter, Rules::Windows),
+                format!("{} ({counter}).mp4", "あ".repeat(keep))
+            );
+        }
+        let name = format!("{}.mp4", "😀".repeat(62));
+        assert_eq!(
+            with_counter(&name, 2, Rules::Posix),
+            format!("{} (2).mp4", "😀".repeat(61))
+        );
+        let name = format!("a.{}", "x".repeat(253));
+        let next = with_counter(&name, 2, Rules::Windows);
+        assert!(next.ends_with(" (2)"));
+        assert!(is_valid(&next, Rules::Windows));
+    }
 
     #[test]
     fn test_replaces_illegal_characters() {
