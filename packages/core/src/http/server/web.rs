@@ -608,7 +608,6 @@ async fn clear_pending_session(web: &WebDownloadState, session_id: &str) {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
