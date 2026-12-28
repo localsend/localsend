@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
+import 'package:localsend_app/util/native/send_path.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/rust/api/metadata.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
@@ -46,9 +47,10 @@ class CrossFileConverters {
 
   static Future<CrossFile> convertFile(File file) async {
     final metadata = await readFileMetadata(path: file.path);
+    final name = sendPath(file.path);
     return CrossFile(
-      name: file.path.fileName,
-      fileType: file.path.fileName.guessFileType(),
+      name: name,
+      fileType: name.guessFileType(),
       size: await file.length(),
       thumbnail: null,
       asset: null,
