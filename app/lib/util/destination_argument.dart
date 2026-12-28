@@ -59,7 +59,8 @@ String _readPath(String arg) {
     return path;
   }
 
-  final trimmed = path.trim();
+  // Windows ignores trailing spaces, but leading spaces belong to the folder name.
+  final trimmed = path.trimRight();
   if (trimmed.endsWith('"')) {
     // Windows parses the end of `"--destination=C:\"` as an escaped quote, so the path arrives as `C:"`.
     // Quotes are not allowed in Windows paths, so this can only be the lost backslash.

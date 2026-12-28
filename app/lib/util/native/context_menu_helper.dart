@@ -88,11 +88,17 @@ Future<bool> disableContextMenu() async {
 }
 
 /// Whether there is anything to disable, even if some of the entries are missing.
-Future<bool> isContextMenuEnabled() async {
+/// Returns `null` if the state could not be read.
+Future<bool?> isContextMenuEnabled() async {
   switch (defaultTargetPlatform) {
     case TargetPlatform.windows:
-      return await File(_getWindowsFilePath(_windowsFileName)).exists() ||
-          _withCurrentUser((currentUser) => _folderVerbParents.any((parent) => _hasRemovableFolderVerb(currentUser, parent)));
+      try {
+        return await File(_getWindowsFilePath(_windowsFileName)).exists() ||
+            _withCurrentUser((currentUser) => _folderVerbParents.any((parent) => _hasRemovableFolderVerb(currentUser, parent)));
+      } catch (e) {
+        _logger.warning('Failed to read the state of the context menu: $e');
+        return null;
+      }
     default:
       return false;
   }
@@ -160,7 +166,18 @@ bool _hasRemovableFolderVerb(RegistryKey currentUser, String parent) {
     return false;
   }
   final executable = _readFolderVerbExecutable(currentUser, parent);
-  return executable == null || p.equals(executable, Platform.resolvedExecutable) || !File(executable).existsSync();
+  return executable == null || p.equals(executable, Platform.resolvedExecutable) || _isStaleExecutable(executable);
+}
+
+/// Whether [executable] has been moved or deleted.
+/// A copy on a disconnected drive or share may still exist, so it is not stale.
+bool _isStaleExecutable(String executable) {
+  if (File(executable).existsSync()) {
+    return false;
+  }
+  final root = p.rootPrefix(executable);
+  // `Directory.existsSync` throws if a share is not available.
+  return root.isEmpty || FileSystemEntity.isDirectorySync(root);
 }
 
 bool _folderVerbKeyExists(String parent) {

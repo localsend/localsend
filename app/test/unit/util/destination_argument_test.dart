@@ -43,6 +43,11 @@ void main() {
       expect(parseDestinationArgument(['--destination=/tmp/inbox ']), '/tmp/inbox ');
     }, skip: Platform.isWindows ? 'Windows ignores trailing spaces' : false);
 
+    test('Should only remove trailing whitespace on Windows', () {
+      expect(parseDestinationArgument(['--destination=  inbox  ']), '  inbox');
+      expect(parseDestinationArgument(['--destination=  ']), null);
+    }, testOn: 'windows');
+
     test('Should restore the backslash of a quoted drive root', () {
       expect(parseDestinationArgument(['--destination=C:"']), r'C:\');
     }, testOn: 'windows');
@@ -54,6 +59,10 @@ void main() {
         resolveDestinationArguments(['--hidden', '--destination=sub', 'file.txt']),
         ['--hidden', '--destination=${p.join(Directory.current.path, 'sub')}', 'file.txt'],
       );
+    });
+
+    test('Should keep leading whitespace of a relative folder', () {
+      expect(resolveDestinationArguments(['--destination=  sub']), ['--destination=${p.join(Directory.current.path, '  sub')}']);
     });
 
     test('Should not change the value of a text flag', () {
