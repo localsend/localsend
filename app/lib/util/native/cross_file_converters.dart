@@ -107,6 +107,36 @@ class CrossFileConverters {
   }
 }
 
+extension CrossFileRefresh on CrossFile {
+  /// Re-reads the size and timestamps of a path-based file.
+  ///
+  /// A [CrossFile] captures both when the file is selected, so editing the
+  /// file afterwards would otherwise go out with the stale values. Files
+  /// kept in memory and paths that are not local files (e.g. Android SAF
+  /// URIs) have nothing to refresh and are returned unchanged.
+  Future<CrossFile> refreshedMetadata() async {
+    final path = this.path;
+    if (path == null || bytes != null) {
+      return this;
+    }
+
+    try {
+      final file = File(path);
+      if (!await file.exists()) {
+        return this;
+      }
+      final metadata = await readFileMetadata(path: path);
+      return copyWith(
+        size: await file.length(),
+        lastModified: metadata?.modified ?? lastModified,
+        lastAccessed: metadata?.accessed ?? lastAccessed,
+      );
+    } catch (_) {
+      return this;
+    }
+  }
+}
+
 extension CompareFile on CrossFile {
   bool isSameFile({required CrossFile otherFile}) {
     return (path ?? '') == (otherFile.path ?? '');

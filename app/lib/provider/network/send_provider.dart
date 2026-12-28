@@ -14,6 +14,7 @@ import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/message_preview.dart';
+import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/widget/dialogs/pin_dialog.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -159,6 +160,45 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       );
     }
 
+    // Files may have changed since they were selected, so refresh their
+    // size and timestamps before they are offered to the recipient.
+    // The session is already registered above, so bail out if it was
+    // cleared or canceled while the refresh was running.
+    final refreshedFiles = await Future.wait(selectedFiles.map((f) => f.file.refreshedMetadata()));
+    if (state[sessionId] == null) {
+      return;
+    }
+    state = state.updateSession(
+      sessionId: sessionId,
+      state: (s) => s?.copyWith(
+        files: {
+          for (var i = 0; i < selectedFiles.length; i++)
+            selectedFiles[i].id: SendingFile(
+              file: FileDto(
+                id: selectedFiles[i].id,
+                fileName: refreshedFiles[i].name,
+                size: refreshedFiles[i].size,
+                fileType: refreshedFiles[i].fileType,
+                hash: null,
+                preview: files.length == 1 && refreshedFiles[i].fileType == FileType.text ? createMessagePreview(refreshedFiles[i].bytes) : null,
+                metadata: refreshedFiles[i].lastModified != null || refreshedFiles[i].lastAccessed != null
+                    ? FileMetadata(
+                        lastModified: refreshedFiles[i].lastModified,
+                        lastAccessed: refreshedFiles[i].lastAccessed,
+                      )
+                    : null,
+              ),
+              token: null,
+              thumbnail: refreshedFiles[i].thumbnail,
+              asset: refreshedFiles[i].asset,
+              path: refreshedFiles[i].path,
+              bytes: refreshedFiles[i].bytes,
+              errorMessage: null,
+            ),
+        },
+      ),
+    );
+
     // Calculate the checksums which are part of the request.
     // The files are read and hashed in Rust, one file after another.
     final hashes = <String, String>{};
@@ -166,7 +206,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       final hashCancelToken = rust_cancel.createCancellationToken();
       _hashCancelTokens[sessionId] = hashCancelToken;
       try {
-        for (final (:id, :file) in selectedFiles) {
+        for (var i = 0; i < selectedFiles.length; i++) {
+          final id = selectedFiles[i].id;
+          final file = refreshedFiles[i];
           try {
             hashes[id] = await calculateFileHash(
               path: file.path,
