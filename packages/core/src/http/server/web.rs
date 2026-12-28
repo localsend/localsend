@@ -45,10 +45,9 @@ pub enum WebDownloadEvent {
 
     /// An accepted web client downloads a file via `GET /api/localsend/v2/download`.
     ///
-    /// The application must respond on `content_tx` with the file content. The
-    /// response body advertises `file.size` bytes, so the application should
-    /// provide exactly that many bytes before closing the stream (closing it
-    /// earlier aborts the download).
+    /// The application must respond on `content_tx` with a [FileContent].
+    /// For a regular [FileContent::Path], the server measures and streams the
+    /// same open file. Other sources must supply exactly `file.size` bytes.
     /// Dropping `content_tx` results in a 500 response.
     FileDownload {
         /// The ID of the download session.
@@ -612,9 +611,18 @@ async fn clear_pending_session(web: &WebDownloadState, session_id: &str) {
 mod tests {
     use super::*;
 
+    struct TempPath(std::path::PathBuf);
+
+    impl Drop for TempPath {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
     #[tokio::test]
     async fn download_length_matches_the_file_at_download_time() {
         let path = std::env::temp_dir().join(format!("localsend-web-{}", uuid::Uuid::new_v4()));
+        let _cleanup = TempPath(path.clone());
         for (old_size, bytes) in [
             (7, &b"Meeting on Tuesday.\n"[..]),
             (0, b"new data"),
@@ -628,6 +636,5 @@ mod tests {
             assert_eq!(size, bytes.len() as u64);
             assert_eq!(body.collect().await.unwrap().to_bytes().as_ref(), bytes);
         }
-        tokio::fs::remove_file(path).await.unwrap();
     }
 }
