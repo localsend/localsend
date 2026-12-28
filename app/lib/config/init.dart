@@ -28,6 +28,7 @@ import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/provider/whats_new_provider.dart';
 import 'package:localsend_app/provider/window_dimensions_provider.dart';
 import 'package:localsend_app/util/changelog.dart';
+import 'package:localsend_app/util/destination_argument.dart';
 import 'package:localsend_app/util/i18n.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
@@ -62,7 +63,9 @@ import 'package:window_manager/window_manager.dart';
 final _logger = Logger('Init');
 
 /// Will be called before the MaterialApp started
-Future<RefenaContainer> preInit(List<String> args) async {
+Future<RefenaContainer> preInit(List<String> originalArgs) async {
+  final args = resolveDestinationArguments(originalArgs);
+
   if (kDebugMode) {
     // Lets the Marionette MCP server drive the app (tap, scroll, screenshot).
     MarionetteBinding.ensureInitialized();

@@ -1140,6 +1140,15 @@ class Translations$settingsTab$receive$en {
   /// en: '(Downloads)'
   String get downloads => '(Downloads)';
 
+  /// en: 'Receive here with LocalSend'
+  String get receiveHere => 'Receive here with LocalSend';
+
+  /// en: 'Files will now be saved to: {path}'
+  String destinationChanged({required Object path}) => 'Files will now be saved to: ${path}';
+
+  /// en: 'Folder not found: {path}'
+  String destinationNotFound({required Object path}) => 'Folder not found: ${path}';
+
   /// en: 'Save media to gallery'
   String get saveToGallery => 'Save media to gallery';
 

@@ -125,6 +125,8 @@ Filename: "powershell.exe"; Parameters: "-ExecutionPolicy Bypass -Command Get-Ap
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   RunValue = 'LocalSend';
+  FolderVerbKey = 'Software\Classes\Directory\shell\LocalSend.ReceiveHere';
+  FolderBackgroundVerbKey = 'Software\Classes\Directory\Background\shell\LocalSend.ReceiveHere';
 
 function IsAppExe(Path: String): Boolean;
 begin
@@ -146,6 +148,16 @@ begin
   end;
 end;
 
+// The app itself, not this installer, adds the "Receive here" entries of folders (context_menu_helper.dart).
+// Remove them if they start this installation.
+procedure DeleteFolderVerb(Key: String);
+var
+  Value: String;
+begin
+  if RegQueryStringValue(HKCU, Key + '\command', '', Value) and IsAppExe(CommandExe(Value)) then
+    RegDeleteKeyIncludingSubkeys(HKCU, Key);
+end;
+
 // The app itself, not this installer, adds the autostart value (autostart_helper.dart). Remove it if it starts this
 // installation, so that it doesn't start a missing exe at every sign-in. It belongs to the user running the uninstaller.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -154,4 +166,10 @@ var
 begin
   if (CurUninstallStep = usPostUninstall) and RegQueryStringValue(HKCU, RunKey, RunValue, Value) and IsAppExe(CommandExe(Value)) then
     RegDeleteValue(HKCU, RunKey, RunValue);
+
+  if CurUninstallStep = usPostUninstall then
+  begin
+    DeleteFolderVerb(FolderVerbKey);
+    DeleteFolderVerb(FolderBackgroundVerbKey);
+  end;
 end;
