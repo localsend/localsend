@@ -24,10 +24,16 @@ final deviceInfoProvider = ViewProvider<DeviceInfoResult>(
       androidSdkInt: rawInfo.androidSdkInt,
     );
   },
-  onChanged: (_, next, ref) {
-    ref.redux(parentIsolateProvider).dispatch(IsolateSyncDeviceInfoAction(deviceInfo: next));
-  },
 );
+
+/// Keep the isolates up to date for the lifetime of the app container.
+/// Refena 3.5.0 only invokes provider onChanged callbacks with an observer,
+/// and the app only installs its observer in debug mode.
+void syncDeviceInfoToIsolates(Ref ref) {
+  ref.stream(deviceInfoProvider).listen((event) {
+    ref.redux(parentIsolateProvider).dispatch(IsolateSyncDeviceInfoAction(deviceInfo: event.next));
+  });
+}
 
 final deviceFullInfoProvider = ViewProvider((ref) {
   final networkInfo = ref.watch(localIpProvider);

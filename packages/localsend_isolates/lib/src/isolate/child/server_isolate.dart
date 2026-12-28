@@ -390,6 +390,21 @@ Future<void> setupHttpServerIsolate(
   void Function(IsolateTaskStreamResult<HttpServerEvent>) sendToMain,
   InitialData initialData,
 ) async {
+  // Serialize edits so a slow update cannot overwrite a newer model.
+  final deviceInfoUpdates = FutureQueue(onError: (e, st) => _logger.warning('Could not update server device info', e, st));
+  void syncDeviceInfo(Ref ref, SyncState previous) {
+    final prev = previous.deviceInfo;
+    final next = ref.read(syncProvider).deviceInfo;
+    if (prev.deviceType == next.deviceType && prev.deviceModel == next.deviceModel) {
+      return;
+    }
+
+    deviceInfoUpdates.add(() {
+      final info = ref.read(syncProvider).deviceInfo;
+      return ref.read(httpServerProvider).updateDeviceInfo(deviceModel: info.deviceModel, deviceType: info.deviceType.toRust());
+    });
+  }
+
   await setupChildIsolateHelper(
     debugLabel: 'HttpServerIsolate',
     receiveFromMain: receiveFromMain,
@@ -401,6 +416,7 @@ Future<void> setupHttpServerIsolate(
       BackgroundIsolateBinaryMessenger.ensureInitialized(
         ref.read(syncProvider).rootIsolateToken as RootIsolateToken,
       );
+      ref.stream(syncProvider).listen((event) => syncDeviceInfo(ref, event.prev));
     },
     handler: (ref, task) async {
       switch (task.data) {
@@ -440,6 +456,8 @@ Future<void> setupHttpServerIsolate(
             return;
           }
 
+          // Catch up with edits made while the server was binding its port.
+          syncDeviceInfo(ref, syncState);
           sendToMain(
             IsolateTaskStreamResult.event(
               id: task.id,

@@ -13,6 +13,7 @@ use crate::http::server::internal::{InternalConfig, InternalState};
 use crate::http::server::v2::ServerEventV2;
 use crate::http::server::web::{WebConfig, WebShare};
 use crate::http::state::ClientInfo;
+use crate::model::discovery::DeviceType;
 use common::client_cert_verifier::CustomClientCertVerifier;
 use common::error::AppError;
 use common::response;
@@ -130,6 +131,7 @@ impl AppState {
 /// A handle to a running server for interactions initiated by the application
 /// (as opposed to the event channels which are driven by incoming requests).
 pub struct ServerHandle {
+    info: Arc<Mutex<ClientInfo>>,
     v2: Option<Arc<V2State>>,
 
     /// The port the listeners are bound to.
@@ -149,6 +151,17 @@ impl ServerHandle {
     /// started with port 0, where the OS picks the port.
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Updates the model and type returned to peers without interrupting transfers.
+    pub async fn update_device_info(
+        &self,
+        device_model: Option<String>,
+        device_type: Option<DeviceType>,
+    ) {
+        let mut info = self.info.lock().await;
+        info.device_model = device_model;
+        info.device_type = device_type;
     }
 
     /// The socket addresses this server can be reached at: every address of
@@ -291,6 +304,7 @@ pub async fn start_with_port(
     });
 
     Ok(ServerHandle {
+        info,
         v2: state.v2.clone(),
         port: bound_port,
         ipv6_bound,

@@ -295,6 +295,18 @@ pub async fn start_server(
 }
 
 impl RsHttpServer {
+    /// Updates the device model and type advertised by the running server.
+    pub async fn update_device_info(
+        &self,
+        device_model: Option<String>,
+        device_type: Option<DeviceType>,
+    ) {
+        self.instance
+            .handle
+            .update_device_info(device_model, device_type)
+            .await;
+    }
+
     /// Emits server events until the server is stopped.
     /// Can only be listened to once.
     ///
