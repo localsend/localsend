@@ -242,7 +242,7 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   String destinationPath;
   int counter = 1;
   do {
-    destinationPath = counter == 1 ? p.join(dir, actualFileName) : p.join(dir, actualFileName.withCount(counter));
+    destinationPath = counter == 1 ? p.join(dir, actualFileName) : p.join(dir, actualFileName.withCount(counter, windows: Platform.isWindows));
     counter++;
   } while (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound);
   return (destinationPath, null, p.basename(destinationPath));

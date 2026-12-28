@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:localsend_isolates/model/file_type.dart';
 
 /// Matches myFile (123) -> "myFile", " (123)"
@@ -29,26 +31,33 @@ extension FilePathStringExt on String {
     }
   }
 
-  String withCount(int count) {
-    final index = lastIndexOf('.');
-    final String fileName;
-    final String extension;
-    // A leading dot (e.g. ".bashrc") belongs to the name of a hidden file and does not start an extension.
-    // The extension keeps its original case, the counter must not rename "Photo.JPG" to "Photo (2).jpg".
-    if (index > 0) {
-      fileName = substring(0, index);
-      extension = substring(index + 1);
-    } else {
-      fileName = this;
-      extension = '';
+  String withCount(int count, {bool windows = false}) {
+    int units(String value) => windows ? value.length : utf8.encode(value).length;
+
+    final suffix = ' ($count)';
+    final budget = 255 - suffix.length;
+    final dot = lastIndexOf('.');
+    // A leading dot belongs to the stem. If the extension alone would fill
+    // the budget, shorten the whole name and keep the counter at the end.
+    final keepExtension = dot > 0 && dot < length - 1 && units(substring(dot)) < budget;
+    final ext = keepExtension ? substring(dot) : '';
+    final name = keepExtension ? substring(0, dot) : this;
+    final stem = _fileNumberRegex.firstMatch(name)?.group(1) ?? name;
+    final available = budget - units(ext);
+    if (units(stem) <= available) {
+      return '$stem$suffix$ext';
     }
 
-    final match = _fileNumberRegex.firstMatch(fileName);
-    if (match != null) {
-      return '${match.group(1)} ($count)'.withExtension(extension);
-    } else {
-      return '$fileName ($count)'.withExtension(extension);
+    var remaining = available;
+    final prefix = StringBuffer();
+    for (final rune in stem.runes) {
+      remaining -= units(String.fromCharCode(rune));
+      if (remaining < 0) {
+        break;
+      }
+      prefix.writeCharCode(rune);
     }
+    return '$prefix$suffix$ext';
   }
 
   String parentPath() {

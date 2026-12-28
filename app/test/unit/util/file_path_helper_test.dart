@@ -28,4 +28,13 @@ void main() {
     expect('.bashrc'.withCount(2), '.bashrc (2)');
     expect('.config.json'.withCount(2), '.config (2).json');
   });
+
+  test('collision names reserve space for the whole counter in filesystem units', () {
+    final name = '${'あ' * 251}.mp4';
+    expect(name.withCount(2, windows: true), '${'あ' * 247} (2).mp4');
+    expect(name.withCount(10, windows: true), '${'あ' * 246} (10).mp4');
+    expect('${'😀' * 62}.mp4'.withCount(2), '${'😀' * 61} (2).mp4');
+    expect('${'😀' * 125}.mp4'.withCount(2, windows: true), '${'😀' * 123} (2).mp4');
+    expect('a.${'x' * 253}'.withCount(2), 'a.${'x' * 249} (2)');
+  });
 }

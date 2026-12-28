@@ -96,19 +96,15 @@ pub fn progress_bar(fraction: f64, width: usize) -> String {
 /// final path component and sanitized for the local filesystem, so it can
 /// neither escape the target directory nor carry illegal characters.
 pub fn create_unique(dir: &Path, file_name: &str) -> std::io::Result<PathBuf> {
-    let name = filename::sanitize_path(file_name, filename::Rules::current());
-    let (stem, extension) = match name.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
-        _ => (name.as_str(), String::new()),
-    };
-
+    let rules = filename::Rules::current();
+    let name = filename::sanitize_path(file_name, rules);
     let mut path = dir.join(&name);
     let mut i = 0;
     loop {
         match std::fs::File::create_new(&path) {
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
                 i += 1;
-                path = dir.join(format!("{stem} ({i}){extension}"));
+                path = dir.join(filename::with_counter(&name, i, rules));
             }
             result => return result.map(|_| path),
         }
@@ -177,6 +173,18 @@ mod tests {
             assert_eq!(create_unique(&dir, name).unwrap(), dir.join(expected));
         }
 
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn duplicate_at_the_component_limit_keeps_its_extension() {
+        let dir = temp_dir();
+        let name = format!("{}.txt", "a".repeat(251));
+        assert_eq!(create_unique(&dir, &name).unwrap(), dir.join(&name));
+        assert_eq!(
+            create_unique(&dir, &name).unwrap(),
+            dir.join(format!("{} (1).txt", "a".repeat(247)))
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
