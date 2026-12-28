@@ -39,7 +39,7 @@ Future<void> initTray() async {
         // anything that is not absolute as an icon theme name. A snap sees the same paths as the host, so resolve it here.
         icon = p.join(p.dirname(Platform.resolvedExecutable), 'data', 'flutter_assets', Assets.img.logo32White.path);
       } else {
-        icon = Assets.img.logo32White.path;
+        icon = Assets.img.logo32.path;
       }
       _logger.info('Using "$icon" as path of system tray icon');
       await tm.trayManager.setIcon(icon);
