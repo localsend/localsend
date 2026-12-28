@@ -359,6 +359,7 @@ class ServerService extends Notifier<ServerState?> {
       case HttpServerCancelReceivedEvent():
         _receiveController.onCancelReceived(event);
       case HttpServerShowEvent():
+        // ignore: discarded_futures
         _receiveController.onShow(event);
       case HttpServerWebPrepareDownloadEvent():
         _sendController.onPrepareDownload(event);
