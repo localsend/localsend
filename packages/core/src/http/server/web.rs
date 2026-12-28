@@ -45,10 +45,9 @@ pub enum WebDownloadEvent {
 
     /// An accepted web client downloads a file via `GET /api/localsend/v2/download`.
     ///
-    /// The application must respond on `content_tx` with the file content. The
-    /// response body advertises `file.size` bytes, so the application should
-    /// provide exactly that many bytes before closing the stream (closing it
-    /// earlier aborts the download).
+    /// The application must respond on `content_tx` with a [FileContent].
+    /// For a regular [FileContent::Path], the server measures and streams the
+    /// same open file. Other sources must supply exactly `file.size` bytes.
     /// Dropping `content_tx` results in a 500 response.
     FileDownload {
         /// The ID of the download session.
@@ -444,8 +443,7 @@ pub(crate) async fn download(
         .await
         .map_err(|_| AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))?;
 
-    let size = file.size;
-    let body = file_content_body(content);
+    let (size, body) = file_content_body(content, file.size).await?;
 
     // The file name may be inside directories.
     let file_name = file.file_name.replace('/', "-");
@@ -526,9 +524,32 @@ async fn file_list_response(
 /// An I/O error while reading fails the body. The response announces
 /// `Content-Length`, so ending it early instead would hand the browser a
 /// silently truncated file.
-fn file_content_body(content: FileContent) -> BoxedBody {
-    let stream = content.into_stream().map(|chunk| chunk.map(Frame::data));
-    StreamBody::new(stream).boxed()
+async fn file_content_body(
+    content: FileContent,
+    advertised_size: u64,
+) -> Result<(u64, BoxedBody), AppError> {
+    // A shared path can change after selection. Measure the same open file we
+    // stream so a replacement between stat and open cannot truncate the response.
+    let (size, stream) = match content {
+        FileContent::Path(path) => {
+            let file = tokio::fs::File::open(path)
+                .await
+                .map_err(|_| AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))?;
+            let metadata = file
+                .metadata()
+                .await
+                .map_err(|_| AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))?;
+            let size = if metadata.is_file() {
+                metadata.len()
+            } else {
+                advertised_size
+            };
+            (size, FileContent::stream_open_file(file))
+        }
+        other => (advertised_size, other.into_stream()),
+    };
+    let frames = stream.map(|chunk| chunk.map(Frame::data));
+    Ok((size, StreamBody::new(frames).boxed()))
 }
 
 /// Removes a pending download session unless it was accepted.
@@ -583,5 +604,37 @@ async fn clear_pending_session(web: &WebDownloadState, session_id: &str) {
         .is_some_and(|session| !session.accepted)
     {
         sessions.remove(session_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempPath(std::path::PathBuf);
+
+    impl Drop for TempPath {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn download_length_matches_the_file_at_download_time() {
+        let path = std::env::temp_dir().join(format!("localsend-web-{}", uuid::Uuid::new_v4()));
+        let _cleanup = TempPath(path.clone());
+        for (old_size, bytes) in [
+            (7, &b"Meeting on Tuesday.\n"[..]),
+            (0, b"new data"),
+            (12, b"short"),
+            (5, b""),
+        ] {
+            tokio::fs::write(&path, bytes).await.unwrap();
+            let (size, body) = file_content_body(FileContent::Path(path.clone()), old_size)
+                .await
+                .unwrap();
+            assert_eq!(size, bytes.len() as u64);
+            assert_eq!(body.collect().await.unwrap().to_bytes().as_ref(), bytes);
+        }
     }
 }
