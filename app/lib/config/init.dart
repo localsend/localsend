@@ -103,6 +103,9 @@ Future<RefenaContainer> preInit(List<String> originalArgs) async {
 
   if (persistenceService.isFirstAppStart && !persistenceService.isPortableMode()) {
     await enableContextMenu();
+  } else {
+    // The label may have another language: migrations run before the language is loaded, and the system language can change.
+    updateContextMenuLanguage();
   }
 
   await initI18n();
@@ -232,6 +235,15 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     }
   }
 
+  if (appStart) {
+    try {
+      // Before the server starts, so that even the first transfer is saved in this folder.
+      await ref.global.dispatchAsync(SetDestinationFromArgsAction(ref.read(appArgumentsProvider)));
+    } catch (e) {
+      _logger.warning('Setting the destination failed', e);
+    }
+  }
+
   try {
     await ref.notifier(serverProvider).startServerFromSettings();
   } catch (e) {
@@ -272,12 +284,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
 
       await setupMethodCallHandler();
     } else {
-      final args = ref.read(appArgumentsProvider);
-      await ref.global.dispatchAsync(
-        HandleAppStartArgumentsAction(
-          args: args,
-        ),
-      );
+      await ref.global.dispatchAsync(SelectFilesFromArgsAction(ref.read(appArgumentsProvider)));
     }
   }
 

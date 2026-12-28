@@ -23,6 +23,7 @@ final appArgumentsProvider = Provider(
   debugLabel: 'appArgumentsProvider',
 );
 
+/// Applies [args] to the running app, e.g. the arguments of a second start.
 class HandleAppStartArgumentsAction extends AsyncGlobalAction {
   final List<String> args;
 
@@ -30,11 +31,22 @@ class HandleAppStartArgumentsAction extends AsyncGlobalAction {
 
   @override
   Future<void> reduce() async {
+    await dispatchAsync(SetDestinationFromArgsAction(args));
+    await dispatchAsync(SelectFilesFromArgsAction(args));
+  }
+}
+
+/// Selects the files and messages of [args] for sending.
+class SelectFilesFromArgsAction extends AsyncGlobalAction {
+  final List<String> args;
+
+  SelectFilesFromArgsAction(this.args);
+
+  @override
+  Future<void> reduce() async {
     if (args.isEmpty) {
       return;
     }
-
-    await dispatchAsync(SetDestinationFromArgsAction(args));
 
     DialogRoute<void>? progress;
     final timer = Timer(const Duration(milliseconds: 300), () {

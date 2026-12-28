@@ -8,9 +8,6 @@ import 'package:path/path.dart' as p;
 /// of a second start, ignores it instead of adding the folder to the files to send.
 const destinationFlag = '--destination=';
 
-/// Flags whose next argument is their value, see `LoadSelectionFromArgsAction`.
-const _flagsWithValue = {'--text', '-t', '--share'};
-
 /// Returns the folder of the last [destinationFlag] in [args] or `null` if there is none.
 String? parseDestinationArgument(List<String> args) {
   final index = _findDestinationFlags(args).lastOrNull;
@@ -36,13 +33,19 @@ List<String> resolveDestinationArguments(List<String> args) {
 
 /// Returns the indices of [destinationFlag] in [args].
 /// Skips the values of other flags, e.g. the message of `--text "--destination=."`.
+/// Must assign the values to the flags in the same way as `LoadSelectionFromArgsAction`.
 Iterable<int> _findDestinationFlags(List<String> args) sync* {
-  bool nextIsValue = false;
+  bool nextShare = false;
+  bool nextText = false;
   for (final (index, arg) in args.indexed) {
-    if (_flagsWithValue.contains(arg)) {
-      nextIsValue = true;
-    } else if (nextIsValue) {
-      nextIsValue = false;
+    if (arg == '--share') {
+      nextShare = true;
+    } else if (arg == '--text' || arg == '-t') {
+      nextText = true;
+    } else if (nextShare) {
+      nextShare = false;
+    } else if (nextText) {
+      nextText = false;
     } else if (arg.startsWith(destinationFlag)) {
       yield index;
     }

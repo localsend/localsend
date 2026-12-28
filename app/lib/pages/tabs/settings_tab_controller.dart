@@ -124,15 +124,13 @@ class SettingsTabController extends ReduxNotifier<SettingsTabVm> {
         }
       },
       onToggleShowInContextMenu: (context) async {
-        final bool success;
         if (state.showInContextMenu) {
-          success = await disableContextMenu();
+          await disableContextMenu();
         } else {
-          success = await enableContextMenu();
+          await enableContextMenu();
         }
-        if (success) {
-          redux.dispatch(_SetShowInContextMenuAction(!state.showInContextMenu));
-        }
+        // Read the actual state: a failure may leave entries behind, which can only be removed if the setting is enabled.
+        redux.dispatch(_SetShowInContextMenuAction(await isContextMenuEnabled()));
       },
       onToggleSoftwareRendering: (context) async {
         final enabled = !state.softwareRendering;

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/util/destination_argument.dart';
 import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
+import 'package:win32/win32.dart' show ERROR_FILE_NOT_FOUND, HRESULT_FROM_WIN32, WindowsException;
 import 'package:win32_registry/win32_registry.dart';
 
 final _logger = Logger('ContextMenuHelper');
@@ -16,7 +18,11 @@ Future<bool> enableContextMenu() async {
 
   try {
     // Before the shortcut, so that a failure keeps an existing shortcut unchanged.
-    _createFolderVerbs();
+    _withCurrentUser((currentUser) {
+      for (final parent in _folderVerbParents) {
+        _createFolderVerb(currentUser, parent);
+      }
+    });
 
     final String script =
         '''
@@ -31,60 +37,62 @@ Future<bool> enableContextMenu() async {
     if (result.stderr != null && result.stderr!.isNotEmpty) {
       throw Exception('Failed to create shortcut: ${result.stderr}');
     }
-    if (!await isContextMenuEnabled()) {
-      throw Exception('Shortcut or folder entries are missing');
+    if (!await File(_getWindowsFilePath(_windowsFileName)).exists()) {
+      throw Exception('Shortcut is missing');
     }
     return true;
   } catch (e) {
     _logger.severe('Failed to enable context menu: $e');
-    try {
-      // Do not leave entries behind which cannot be removed because the setting stays disabled.
-      _deleteFolderVerbs();
-    } catch (e) {
-      _logger.warning('Failed to remove incomplete folder entries: $e');
-    }
+    _deleteFolderVerbs();
     return false;
   }
 }
 
-/// Updates the label of the folder entries, which is stored in the registry, to the current language.
+/// Updates the label of existing folder entries, which is stored in the registry, to the current language.
 void updateContextMenuLanguage() {
   if (defaultTargetPlatform != TargetPlatform.windows) {
     return;
   }
 
   try {
-    if (_folderVerbsExist()) {
-      _createFolderVerbs();
-    }
+    _withCurrentUser((currentUser) {
+      for (final parent in _folderVerbParents) {
+        final executable = _readFolderVerbExecutable(currentUser, parent);
+        if (executable != null && p.equals(executable, Platform.resolvedExecutable)) {
+          _createFolderVerb(currentUser, parent);
+        }
+      }
+    });
   } catch (e) {
     _logger.warning('Failed to update the language of the context menu: $e');
   }
 }
 
 Future<bool> disableContextMenu() async {
-  try {
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.windows:
-        final file = File(_getWindowsFilePath(_windowsFileName));
-        if (await file.exists()) {
-          await file.delete();
-        }
-        _deleteFolderVerbs();
-        return true;
-      default:
-        return false;
-    }
-  } catch (e) {
-    _logger.warning('Failed to disable context menu: $e');
+  if (defaultTargetPlatform != TargetPlatform.windows) {
     return false;
   }
+
+  // Remove as much as possible: the shortcut and the folder entries work independently of each other.
+  bool success = _deleteFolderVerbs();
+  try {
+    final file = File(_getWindowsFilePath(_windowsFileName));
+    if (await file.exists()) {
+      await file.delete();
+    }
+  } catch (e) {
+    _logger.warning('Failed to delete shortcut: $e');
+    success = false;
+  }
+  return success;
 }
 
+/// Whether there is anything to disable, even if some of the entries are missing.
 Future<bool> isContextMenuEnabled() async {
   switch (defaultTargetPlatform) {
     case TargetPlatform.windows:
-      return await File(_getWindowsFilePath(_windowsFileName)).exists() && _folderVerbsExist();
+      return await File(_getWindowsFilePath(_windowsFileName)).exists() ||
+          _withCurrentUser((currentUser) => _folderVerbParents.any((parent) => _hasRemovableFolderVerb(currentUser, parent)));
     default:
       return false;
   }
@@ -108,58 +116,67 @@ const _folderVerbParents = [
 /// `%V` is replaced by Windows with the path of the folder.
 String get _folderVerbCommand => '"${Platform.resolvedExecutable}" "$destinationFlag%V"';
 
-void _createFolderVerbs() {
-  _withCurrentUser((currentUser) {
-    for (final parent in _folderVerbParents) {
-      final verbKey = currentUser.createKey('$parent\\$_folderVerb');
-      try {
-        verbKey.createValue(RegistryValue.string('MUIVerb', t.settingsTab.receive.receiveHere));
-        verbKey.createValue(RegistryValue.string('Icon', '"${Platform.resolvedExecutable}"'));
-        // Only one folder can be the destination.
-        verbKey.createValue(const RegistryValue.string('MultiSelectModel', 'Single'));
+void _createFolderVerb(RegistryKey currentUser, String parent) {
+  final verbKey = currentUser.createKey('$parent\\$_folderVerb');
+  try {
+    verbKey.createValue(RegistryValue.string('MUIVerb', t.settingsTab.receive.receiveHere));
+    verbKey.createValue(RegistryValue.string('Icon', '"${Platform.resolvedExecutable}"'));
+    // Only one folder can be the destination.
+    verbKey.createValue(const RegistryValue.string('MultiSelectModel', 'Single'));
 
-        final commandKey = verbKey.createKey('command');
-        try {
-          commandKey.createValue(RegistryValue.string('', _folderVerbCommand));
-        } finally {
-          commandKey.close();
+    final commandKey = verbKey.createKey('command');
+    try {
+      commandKey.createValue(RegistryValue.string('', _folderVerbCommand));
+    } finally {
+      commandKey.close();
+    }
+  } finally {
+    verbKey.close();
+  }
+}
+
+/// Returns `false` if an entry could not be removed.
+bool _deleteFolderVerbs() {
+  bool success = true;
+  for (final parent in _folderVerbParents) {
+    try {
+      _withCurrentUser((currentUser) {
+        if (_hasRemovableFolderVerb(currentUser, parent)) {
+          currentUser.deleteKey('$parent\\$_folderVerb', recursive: true);
         }
-      } finally {
-        verbKey.close();
-      }
+      });
+    } catch (e) {
+      _logger.warning('Failed to delete folder entry in $parent: $e');
+      success = false;
     }
-  });
+  }
+  return success;
 }
 
-void _deleteFolderVerbs() {
-  _withCurrentUser((currentUser) {
-    for (final parent in _folderVerbParents) {
-      if (_folderVerbKeyExists(parent)) {
-        currentUser.deleteKey('$parent\\$_folderVerb', recursive: true);
-      }
-    }
-  });
+/// Whether there is an entry, even if it is incomplete, which does not belong to another copy of LocalSend.
+/// All copies share the same keys, so the last one in which the context menu has been enabled owns them.
+bool _hasRemovableFolderVerb(RegistryKey currentUser, String parent) {
+  if (!_folderVerbKeyExists(parent)) {
+    return false;
+  }
+  final executable = _readFolderVerbExecutable(currentUser, parent);
+  return executable == null || p.equals(executable, Platform.resolvedExecutable) || !File(executable).existsSync();
 }
 
-/// Whether there is a key, even if it is incomplete.
 bool _folderVerbKeyExists(String parent) {
   try {
     Registry.openPath(RegistryHive.currentUser, path: '$parent\\$_folderVerb').close();
     return true;
-  } catch (_) {
-    return false;
+  } on WindowsException catch (e) {
+    // Any other error, e.g. a denied access, means that there is a key.
+    return e.hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
   }
 }
 
-bool _folderVerbsExist() {
-  return _withCurrentUser((currentUser) {
-    return _folderVerbParents.every((parent) => _readFolderVerbCommand(currentUser, parent) == _folderVerbCommand);
-  });
-}
-
-String? _readFolderVerbCommand(RegistryKey currentUser, String parent) {
+/// Returns the executable of [_folderVerbCommand] or `null` if there is no command.
+String? _readFolderVerbExecutable(RegistryKey currentUser, String parent) {
   return switch (currentUser.getValue('', path: '$parent\\$_folderVerb\\command')) {
-    StringValue(:final value) => value,
+    StringValue(:final value) => value.split('"').elementAtOrNull(1),
     _ => null,
   };
 }

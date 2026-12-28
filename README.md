@@ -132,11 +132,12 @@ On v1.14.0 and earlier, the app starts hidden if `autostart` flag is set, and th
 
 On Windows and Linux, use the `--destination=<folder>` flag to change the folder in which received files are saved
 (example: `localsend_app.exe "--destination=D:\My Files"`). The folder must exist. The setting is kept until you change it again.
-If the app is already running, the running instance takes over the new folder.
+If the app is already running and its server is on, the running instance takes over the new folder.
 
 On Windows, the "Receive here with LocalSend" entry in the context menu of folders does the same.
 On Windows 11, it is located in "Show more options" (Shift + right-click).
 Enable it with "Show LocalSend in context menu" in the advanced settings.
+If this setting has already been enabled by an earlier version, disable and enable it again to add the entry.
 
 ## How It Works
 

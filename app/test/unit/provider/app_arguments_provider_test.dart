@@ -52,6 +52,13 @@ void main() {
     verifyNever(persistence.setDestination(any));
   });
 
+  test('Should not change the destination when only selecting files', () async {
+    await container.global.dispatchAsync(SelectFilesFromArgsAction(['--destination=${folder.path}', '--text', 'message']));
+
+    expect(container.read(selectedSendingFilesProvider), hasLength(1));
+    verifyNever(persistence.setDestination(any));
+  });
+
   test('Should not change the destination without the flag', () async {
     await container.global.dispatchAsync(HandleAppStartArgumentsAction(args: ['--hidden']));
 

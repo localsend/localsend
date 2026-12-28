@@ -31,6 +31,14 @@ void main() {
       expect(parseDestinationArgument(['--text', 'message', '--destination=/a']), '/a');
     });
 
+    test('Should ignore values of consecutive flags', () {
+      // Like in `LoadSelectionFromArgsAction`, the first value belongs to `--share` and the second one to `--text`.
+      expect(parseDestinationArgument(['--share', '--text', '{}', '--destination=/a']), null);
+      expect(parseDestinationArgument(['-t', '--share', '{}', '--destination=/a']), null);
+      expect(parseDestinationArgument(['--share', '--text', '{}', 'message', '--destination=/a']), '/a');
+      expect(parseDestinationArgument(['--text', '-t', 'message', '--destination=/a']), '/a');
+    });
+
     test('Should keep whitespace of the folder name', () {
       expect(parseDestinationArgument(['--destination=/tmp/inbox ']), '/tmp/inbox ');
     }, skip: Platform.isWindows ? 'Windows ignores trailing spaces' : false);
