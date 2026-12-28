@@ -154,6 +154,19 @@ Future<(bool, String?)> saveCachedFileToGallery({
   return (true, null);
 }
 
+/// Validate native roots and parent references before splitting the wire path.
+/// LocalSend sends folders with '/' on every platform. Keep a literal backslash
+/// in its component so the Windows filename sanitizer replaces it with '_'.
+List<String> splitTransferPath(String fileName, p.Context paths) {
+  final parts = paths.split(fileName);
+  for (final part in parts) {
+    if (part == '..' || paths.rootPrefix(part).isNotEmpty) {
+      throw 'Path traversal detected';
+    }
+  }
+  return paths.style == p.Style.windows ? p.posix.split(fileName) : parts;
+}
+
 /// Turns the peer-supplied [fileName] into a relative name that stays inside
 /// the destination directory.
 ///
@@ -168,15 +181,10 @@ Future<(bool, String?)> saveCachedFileToGallery({
 /// Throws `'Path traversal detected'` when the name tries to leave the
 /// destination.
 List<String> sanitizeRelativeName(String fileName) {
-  final parts = p.split(fileName);
+  final parts = splitTransferPath(fileName, p.context);
 
   final components = <String>[];
   for (final part in parts) {
-    // `p.split` keeps the root of an absolute name ('/', 'C:\\', ...) as the
-    // first component, so this catches absolute names as well.
-    if (part == '..' || p.rootPrefix(part).isNotEmpty) {
-      throw 'Path traversal detected';
-    }
     // A '.' component (and the empty ones `p.split` can produce) addresses the
     // directory it is in, so it simply drops out.
     if (part == '.' || part.isEmpty) {
