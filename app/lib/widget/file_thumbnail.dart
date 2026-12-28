@@ -208,9 +208,7 @@ final _revisions = Expando<Object>();
 class _ThumbnailFileImage extends FileImage {
   final Object? revisionKey;
 
-  _ThumbnailFileImage(File file, Object? revision)
-    : revisionKey = revision == null ? null : (_revisions[revision] ??= Object()),
-      super(file);
+  _ThumbnailFileImage(super.file, Object? revision) : revisionKey = revision == null ? null : (_revisions[revision] ??= Object());
 
   @override
   bool operator ==(Object other) => other is _ThumbnailFileImage && super == other && revisionKey == other.revisionKey;
