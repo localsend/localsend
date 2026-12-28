@@ -23,6 +23,8 @@ import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/stored_security_context.dart';
 import 'package:logging/logging.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
@@ -105,8 +107,9 @@ final persistenceProvider = Provider<PersistenceService>((ref) {
 class PersistenceService {
   final SharedPreferences _prefs;
   final bool isFirstAppStart;
+  final bool _portableMode;
 
-  PersistenceService._(this._prefs, this.isFirstAppStart);
+  PersistenceService._(this._prefs, this.isFirstAppStart, {required bool portableMode}) : _portableMode = portableMode;
 
   static Future<PersistenceService> initialize({
     required bool supportsDynamicColors,
@@ -115,33 +118,62 @@ class PersistenceService {
 
     final portableStore = SharedPreferencesPortable();
     bool usingLegacyStore = false;
-    if (checkPlatform(const [TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS]) && portableStore.exists()) {
-      _logger.info('Using portable settings.');
-      SharedPreferencesStorePlatform.instance = portableStore;
-    } else if (defaultTargetPlatform == TargetPlatform.windows) {
-      final legacyStore = SharedPreferencesFile(filePath: _windowsLegacyFile);
-      if (legacyStore.exists()) {
-        _logger.info('Using legacy settings. Will migrate in the next step.');
-        SharedPreferencesStorePlatform.instance = legacyStore;
-        usingLegacyStore = true;
-      } else {
-        SharedPreferencesStorePlatform.instance = SharedPreferencesFile(filePath: _windowsFile);
+    bool portableMode = false;
+    Map<String, Object> existingPrefs;
+    try {
+      if (checkPlatform(const [TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS]) && portableStore.exists()) {
+        _logger.info('Using portable settings.');
+        SharedPreferencesStorePlatform.instance = portableStore;
+        portableMode = true;
+      } else if (defaultTargetPlatform == TargetPlatform.windows) {
+        final legacyStore = SharedPreferencesFile(filePath: _windowsLegacyFile);
+        if (legacyStore.exists()) {
+          _logger.info('Using legacy settings. Will migrate in the next step.');
+          SharedPreferencesStorePlatform.instance = legacyStore;
+          usingLegacyStore = true;
+        } else {
+          SharedPreferencesStorePlatform.instance = SharedPreferencesFile(filePath: _windowsFile);
+        }
+      } else if (defaultTargetPlatform == TargetPlatform.linux) {
+        final supportDir = await getApplicationSupportDirectory();
+        SharedPreferencesStorePlatform.instance = SharedPreferencesFile(
+          filePath: path.join(supportDir.path, 'shared_preferences.json'),
+        );
       }
+
+      existingPrefs = await SharedPreferencesStorePlatform.instance.getAll();
+    } on FileSystemException catch (e) {
+      _logger.warning('Could not read preferences file, using in-memory defaults for this session', e);
+      SharedPreferencesStorePlatform.instance = InMemorySharedPreferencesStore.empty();
+      usingLegacyStore = false;
+      existingPrefs = {};
     }
 
     final bool isFirstAppStart;
-    final existingPrefs = await SharedPreferencesStorePlatform.instance.getAll();
     final existingVersion = existingPrefs['flutter.$_version'] as int?;
     _logger.info('Existing version: $existingVersion');
     isFirstAppStart = existingVersion == null && !usingLegacyStore && !existingPrefs.keys.any((key) => key.startsWith('flutter.ls_'));
-    if (isFirstAppStart) {
-      await SharedPreferencesStorePlatform.instance.setValue('Int', 'flutter.$_version', _latestVersion);
-    } else {
-      // Unversioned profiles in the current store may already contain string modes.
-      // Only apply the repair migration; older migrations would replace those modes.
-      final fromVersion = existingVersion ?? (usingLegacyStore ? 1 : 3);
-      if (fromVersion < _latestVersion) {
-        await _runMigrations(fromVersion);
+    try {
+      if (isFirstAppStart) {
+        await SharedPreferencesStorePlatform.instance.setValue('Int', 'flutter.$_version', _latestVersion);
+      } else {
+        // Unversioned profiles in the current store may already contain string modes.
+        // Only apply the repair migration; older migrations would replace those modes.
+        final fromVersion = existingVersion ?? (usingLegacyStore ? 1 : 3);
+        if (fromVersion < _latestVersion) {
+          await _runMigrations(fromVersion);
+        }
+      }
+    } on FileSystemException catch (e) {
+      _logger.warning('Could not write preferences file, using in-memory preferences for this session', e);
+      if (isFirstAppStart) {
+        SharedPreferencesStorePlatform.instance = InMemorySharedPreferencesStore.withData({'flutter.$_version': _latestVersion});
+      } else {
+        SharedPreferencesStorePlatform.instance = InMemorySharedPreferencesStore.withData(existingPrefs);
+        final fromVersion = existingVersion ?? (usingLegacyStore ? 1 : 3);
+        if (fromVersion < _latestVersion) {
+          await _runMigrations(fromVersion < 2 ? 2 : fromVersion);
+        }
       }
     }
 
@@ -157,6 +189,22 @@ class PersistenceService {
       }
     }
 
+    Future<void> safeWrite(Future<void> Function() write) async {
+      try {
+        await write();
+      } on FileSystemException catch (e) {
+        _logger.warning('Could not write preferences file, using in-memory preferences for this session', e);
+        final data = <String, Object>{};
+        for (final key in prefs.getKeys()) {
+          final value = prefs.get(key);
+          if (value != null) {
+            data['flutter.$key'] = value;
+          }
+        }
+        SharedPreferencesStorePlatform.instance = InMemorySharedPreferencesStore.withData(data);
+      }
+    }
+
     // Locale configuration upon persistence initialisation to prevent unlocalised Alias generation
     final persistedLocale = prefs.getString(_localeKey);
     if (persistedLocale == null) {
@@ -166,33 +214,34 @@ class PersistenceService {
     }
 
     if (prefs.getString(_showToken) == null) {
-      await prefs.setString(_showToken, const Uuid().v4());
+      await safeWrite(() => prefs.setString(_showToken, const Uuid().v4()));
     }
 
     if (prefs.getString(_aliasKey) == null) {
-      await prefs.setString(_aliasKey, generateRandomAlias());
+      await safeWrite(() => prefs.setString(_aliasKey, generateRandomAlias()));
     }
 
     if (prefs.getString(_securityContext) == null) {
-      await prefs.setString(_securityContext, jsonEncode(await generateSecurityContext()));
+      final securityContext = jsonEncode(await generateSecurityContext());
+      await safeWrite(() => prefs.setString(_securityContext, securityContext));
     }
 
     if (isFirstAppStart) {
       final systemAnimations = await getSystemAnimationsStatus();
       if (!systemAnimations) {
         _logger.info('System animations are disabled, disabling animations in the app.');
-        await prefs.setBool(_enableAnimations, false);
+        await safeWrite(() => prefs.setBool(_enableAnimations, false));
       }
     }
 
     if (prefs.getString(_colorKey) == null) {
-      await _initColorSetting(prefs, supportsDynamicColors);
+      await safeWrite(() => _initColorSetting(prefs, supportsDynamicColors));
     } else {
       // fix when device does not support dynamic colors
       final supported = supportsDynamicColors ? ColorMode.values : ColorMode.values.where((e) => e != ColorMode.system);
       final colorMode = supported.firstWhereOrNull((color) => color.name == prefs.getString(_colorKey));
       if (colorMode == null) {
-        await _initColorSetting(prefs, supportsDynamicColors);
+        await safeWrite(() => _initColorSetting(prefs, supportsDynamicColors));
       }
     }
 
@@ -201,12 +250,12 @@ class PersistenceService {
     const launchMinimizedLegacyKey = 'ls_auto_start_launch_minimized';
     if (prefs.getBool(launchAtStartupLegacyKey) == true) {
       _logger.info('Enable auto start on legacy settings');
-      await prefs.remove(launchAtStartupLegacyKey);
+      await safeWrite(() => prefs.remove(launchAtStartupLegacyKey));
       await enableAutoStart(startHidden: prefs.getBool(launchMinimizedLegacyKey) == true);
-      await prefs.remove(launchMinimizedLegacyKey);
+      await safeWrite(() => prefs.remove(launchMinimizedLegacyKey));
     }
 
-    return PersistenceService._(prefs, isFirstAppStart);
+    return PersistenceService._(prefs, isFirstAppStart, portableMode: portableMode);
   }
 
   static Future<void> _initColorSetting(SharedPreferences prefs, bool supportsDynamicColors) async {
@@ -217,7 +266,7 @@ class PersistenceService {
   }
 
   bool isPortableMode() {
-    return SharedPreferencesStorePlatform.instance is SharedPreferencesPortable;
+    return _portableMode || SharedPreferencesStorePlatform.instance is SharedPreferencesPortable;
   }
 
   StoredSecurityContext getSecurityContext() {
