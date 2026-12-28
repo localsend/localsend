@@ -84,15 +84,19 @@ impl FileContent {
                 use std::os::fd::FromRawFd;
 
                 tracing::info!("Reading file content from file descriptor: {fd}");
-                let (tx, rx) = mpsc::channel(FILE_CHANNEL_CAPACITY);
                 // SAFETY: the descriptor is owned by this transfer; wrapping it in
                 // a File transfers that ownership so it is closed once reading finishes.
                 let std_file = unsafe { std::fs::File::from_raw_fd(fd) };
                 let file = tokio::fs::File::from_std(std_file);
-                tokio::spawn(read_file_into_sender(file, tx));
-                Box::pin(ReceiverStream::new(rx))
+                Self::stream_open_file(file)
             }
         }
+    }
+
+    pub(crate) fn stream_open_file(file: tokio::fs::File) -> FileStream {
+        let (tx, rx) = mpsc::channel(FILE_CHANNEL_CAPACITY);
+        tokio::spawn(read_file_into_sender(file, tx));
+        Box::pin(ReceiverStream::new(rx))
     }
 }
 
