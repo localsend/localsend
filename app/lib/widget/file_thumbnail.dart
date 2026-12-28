@@ -16,12 +16,14 @@ class SmartFileThumbnail extends StatelessWidget {
   final AssetEntity? asset;
   final String? path;
   final FileType fileType;
+  final Object? revision;
 
   const SmartFileThumbnail({
     required this.bytes,
     required this.asset,
     required this.path,
     required this.fileType,
+    this.revision,
   });
 
   factory SmartFileThumbnail.fromCrossFile(CrossFile file) {
@@ -29,6 +31,7 @@ class SmartFileThumbnail extends StatelessWidget {
       bytes: file.thumbnail,
       asset: file.asset,
       path: file.path,
+      revision: file,
       fileType: file.fileType,
     );
   }
@@ -48,6 +51,7 @@ class SmartFileThumbnail extends StatelessWidget {
     } else {
       return FilePathThumbnail(
         path: path,
+        revision: revision,
         fileType: fileType,
       );
     }
@@ -80,8 +84,10 @@ class AssetThumbnail extends StatelessWidget {
 class FilePathThumbnail extends StatelessWidget {
   final String? path;
   final FileType fileType;
+  final Object? revision;
 
   const FilePathThumbnail({
+    this.revision,
     required this.path,
     required this.fileType,
   });
@@ -103,9 +109,11 @@ class FilePathThumbnail extends StatelessWidget {
           ),
         );
       } else {
-        thumbnail = Image.file(
-          File(path!),
-          cacheWidth: 64, // reduce memory with low cached size; do not set cacheHeight because the image must keep its ratio
+        thumbnail = Image(
+          image: ResizeImage(
+            _ThumbnailFileImage(File(path!), revision),
+            width: 64,
+          ),
           errorBuilder: (_, _, _) => Padding(
             padding: const EdgeInsets.all(10),
             child: Icon(fileType.icon, size: 32),
@@ -191,6 +199,22 @@ class _Thumbnail extends StatelessWidget {
       ),
     );
   }
+}
+
+// Keep a stable cache key across rebuilds of the same selection or history
+// entry without retaining the entire model in Flutter's image cache.
+final _revisions = Expando<Object>();
+
+class _ThumbnailFileImage extends FileImage {
+  final Object? revisionKey;
+
+  _ThumbnailFileImage(super.file, Object? revision) : revisionKey = revision == null ? null : (_revisions[revision] ??= Object());
+
+  @override
+  bool operator ==(Object other) => other is _ThumbnailFileImage && super == other && revisionKey == other.revisionKey;
+
+  @override
+  int get hashCode => Object.hash(super.hashCode, revisionKey);
 }
 
 class _ContentUriImage extends ImageProvider<Uri> {
