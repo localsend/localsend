@@ -121,6 +121,9 @@ abstract class RsHttpServer implements RustOpaqueInterface {
   /// Stops the server.
   /// Returns after the listeners are closed, so the port can be bound again.
   Future<void> stop();
+
+  /// Updates the device model and type advertised by the running server.
+  Future<void> updateDeviceInfo({String? deviceModel, DeviceType? deviceType});
 }
 
 class RegisterDtoV2 {

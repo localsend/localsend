@@ -47,6 +47,11 @@ class HttpServerService {
     return server.listen();
   }
 
+  /// Updates what peers see in register and info responses without a restart.
+  Future<void> updateDeviceInfo({required String? deviceModel, required DeviceType deviceType}) async {
+    await _server?.updateDeviceInfo(deviceModel: deviceModel, deviceType: deviceType);
+  }
+
   /// Answers a pending prepare-upload request.
   /// [acceptedFileIds] is the subset of the offered files to accept; `null` declines the request.
   Future<void> respondPrepareUpload({required List<String>? acceptedFileIds}) async {

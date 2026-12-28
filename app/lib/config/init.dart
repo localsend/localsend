@@ -197,6 +197,7 @@ Future<RefenaContainer> preInit(List<String> args) async {
   );
 
   await container.redux(parentIsolateProvider).dispatchAsync(IsolateSetupAction());
+  syncDeviceInfoToIsolates(container);
 
   return container;
 }

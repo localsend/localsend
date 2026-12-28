@@ -385,11 +385,36 @@ class _ReceiveSessionHolder {
   _ReceiveSession? session;
 }
 
+/// Keeps the running server in sync for the lifetime of its isolate.
+class ServerDeviceInfoSync {
+  final Ref _ref;
+  final _updates = FutureQueue(onError: (e, st) => _logger.warning('Could not update server device info', e, st));
+
+  ServerDeviceInfoSync(this._ref) {
+    _ref.stream(syncProvider).listen((event) => updateIfChanged(event.prev));
+  }
+
+  void updateIfChanged(SyncState previous) {
+    final prev = previous.deviceInfo;
+    final next = _ref.read(syncProvider).deviceInfo;
+    if (prev.deviceType == next.deviceType && prev.deviceModel == next.deviceModel) {
+      return;
+    }
+
+    // Serialize edits so a slow update cannot overwrite a newer model.
+    _updates.add(() {
+      final info = _ref.read(syncProvider).deviceInfo;
+      return _ref.read(httpServerProvider).updateDeviceInfo(deviceModel: info.deviceModel, deviceType: info.deviceType.toRust());
+    });
+  }
+}
+
 Future<void> setupHttpServerIsolate(
   Stream<SendToIsolateData<IsolateTask<BaseHttpServerTask>>> receiveFromMain,
   void Function(IsolateTaskStreamResult<HttpServerEvent>) sendToMain,
   InitialData initialData,
 ) async {
+  late final ServerDeviceInfoSync deviceInfoSync;
   await setupChildIsolateHelper(
     debugLabel: 'HttpServerIsolate',
     receiveFromMain: receiveFromMain,
@@ -401,6 +426,7 @@ Future<void> setupHttpServerIsolate(
       BackgroundIsolateBinaryMessenger.ensureInitialized(
         ref.read(syncProvider).rootIsolateToken as RootIsolateToken,
       );
+      deviceInfoSync = ServerDeviceInfoSync(ref);
     },
     handler: (ref, task) async {
       switch (task.data) {
@@ -440,6 +466,10 @@ Future<void> setupHttpServerIsolate(
             return;
           }
 
+          // Catch up with edits made while the server was binding its port.
+          // The listener is already live. As with an edit after startup, a
+          // request can see the previous values until the bridge call finishes.
+          deviceInfoSync.updateIfChanged(syncState);
           sendToMain(
             IsolateTaskStreamResult.event(
               id: task.id,

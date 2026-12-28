@@ -9,9 +9,9 @@ use localsend::http::dto_v2::{PrepareUploadRequestDtoV2, RegisterDtoV2};
 use localsend::http::server::common::save::FileUploadTarget;
 use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2, SessionEndReasonV2};
 use localsend::http::server::web::WebConfig;
-use localsend::http::server::{start_with_port, ServerConfigV2};
+use localsend::http::server::{start_with_port, ServerConfigV2, ServerHandle};
 use localsend::http::state::ClientInfo;
-use localsend::model::discovery::ProtocolType;
+use localsend::model::discovery::{DeviceType, ProtocolType};
 use localsend::model::transfer::{FileContent, FileDto, FileMetadata};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 struct TestServer {
     port: u16,
+    handle: ServerHandle,
     /// Uploaded file contents, mapped by file ID.
     received: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Ended sessions with their reasons.
@@ -151,6 +152,7 @@ async fn start_test_server_with_verification(
 
     TestServer {
         port: handle.port(),
+        handle,
         received,
         session_ends,
         _stop_tx: stop_tx,
@@ -267,6 +269,32 @@ async fn test_register_and_info() {
         .unwrap();
     assert_eq!(info.alias, "Test Server");
     assert_eq!(info.fingerprint, "server-fingerprint");
+}
+
+#[tokio::test]
+async fn test_device_info_changes_while_server_is_running() {
+    let server = start_test_server(None, true, None).await;
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+    let register = || client.register(ProtocolType::Http, "127.0.0.1", server.port, sender_info());
+    let before = register().await.unwrap().body;
+    assert_eq!(before.device_model.as_deref(), Some("Rust"));
+
+    server
+        .handle
+        .update_device_info(Some("Quartz Notebook".into()), Some(DeviceType::Mobile))
+        .await;
+
+    let after = register().await.unwrap().body;
+    assert_eq!(after.device_model.as_deref(), Some("Quartz Notebook"));
+    assert_eq!(after.device_type, Some(DeviceType::Mobile));
+    assert_eq!(after.alias, before.alias);
+    assert_eq!(after.fingerprint, before.fingerprint);
+    let info = client
+        .info(ProtocolType::Http, "127.0.0.1", server.port)
+        .await
+        .unwrap();
+    assert_eq!(info.device_model, after.device_model);
+    assert_eq!(info.device_type, after.device_type);
 }
 
 /// Old clients (v1.17 and earlier) probe unknown peers on the legacy v1 route.
