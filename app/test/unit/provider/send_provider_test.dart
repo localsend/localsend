@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/settings_state.dart';
@@ -13,8 +15,9 @@ import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/rust/api/cancel.dart';
+import 'package:localsend_isolates/rust/api/crypto.dart';
 import 'package:localsend_isolates/rust/api/http.dart';
-import 'package:localsend_isolates/rust/api/model.dart' show PrepareUploadRequestDto, PrepareUploadResponseDto, ProtocolType;
+import 'package:localsend_isolates/rust/api/model.dart' show FileMetadata, PrepareUploadRequestDto, PrepareUploadResponseDto, ProtocolType;
 import 'package:localsend_isolates/rust/frb_generated.dart';
 import 'package:mockito/mockito.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -42,8 +45,34 @@ class _CancellationToken extends Fake implements RsCancellationToken {
 }
 
 class _RustLibApi extends Fake implements RustLibApi {
+  final hashController = StreamController<RsHashFileEvent>();
+  final hashCalled = Completer<void>();
+
   @override
   RsCancellationToken crateApiCancelCreateCancellationToken() => _CancellationToken();
+
+  @override
+  Future<FileMetadata?> crateApiMetadataReadFileMetadata({required String path}) async => null;
+
+  @override
+  Stream<RsHashFileEvent> crateApiCryptoHashFile({String? path, int? fileDescriptor, Uint8List? bytes, required RsCancellationToken cancelToken}) {
+    if (!hashCalled.isCompleted) {
+      hashCalled.complete();
+    }
+    return hashController.stream;
+  }
+}
+
+class _ChecksumSettings extends Fake implements SettingsState {
+  @override
+  bool get createChecksums => true;
+}
+
+class _ChecksumSettingsService extends SettingsService {
+  _ChecksumSettingsService(super.persistence);
+
+  @override
+  SettingsState init() => _ChecksumSettings();
 }
 
 /// A client whose prepare-upload request is answered by the test.
@@ -84,8 +113,9 @@ class _HttpClientCollection extends Fake implements HttpClientCollection {
 }
 
 void main() {
+  final rustApi = _RustLibApi();
   setUpAll(() {
-    RustLib.initMock(api: _RustLibApi());
+    RustLib.initMock(api: rustApi);
   });
 
   test('Should cancel the remote session when the prepare-upload response arrives after a local cancel', () async {
@@ -195,6 +225,72 @@ void main() {
       await session;
     });
   }
+
+  test('hash progress uses the refreshed file size', () async {
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        persistenceProvider.overrideWithValue(MockPersistenceService()),
+        settingsProvider.overrideWithNotifier((ref) => _ChecksumSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {
+            IsolateDiscoveryReportOutboundAction: null,
+          },
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final pathFile = File('${dir.path}/big.bin');
+    await pathFile.writeAsBytes(List.filled(400, 1));
+
+    final session = ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [
+            CrossFile(
+              name: 'big.bin',
+              fileType: FileType.other,
+              // Stale size captured at selection time, the file on disk is 400 bytes.
+              size: 100,
+              thumbnail: null,
+              asset: null,
+              path: pathFile.path,
+              bytes: null,
+              lastModified: null,
+              lastAccessed: null,
+            ),
+          ],
+          background: true,
+        );
+
+    await rustApi.hashCalled.future;
+    rustApi.hashController.add(RsHashFileEvent.progress(bytes: BigInt.from(100)));
+    for (var i = 0; i < 10; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    final sessionId = ref.read(sendProvider).keys.single;
+    final fileId = ref.read(sendProvider)[sessionId]!.files.keys.single;
+    expect(ref.read(fileTransferProvider).getProgress(sessionId: sessionId, fileId: fileId), 0.25);
+
+    rustApi.hashController.add(RsHashFileEvent.done(hash: 'abc'));
+    await client.prepareUploadCalled.future;
+    ref.notifier(sendProvider).cancelSession(sessionId);
+    client.prepareUploadResponse.complete(
+      const PrepareUploadResult(
+        statusCode: 200,
+        response: PrepareUploadResponseDto(sessionId: 'remote', files: {}),
+      ),
+    );
+    await session;
+  });
 }
 
 Device _createDevice({required String fingerprint}) {

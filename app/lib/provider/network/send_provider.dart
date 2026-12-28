@@ -206,7 +206,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       final hashCancelToken = rust_cancel.createCancellationToken();
       _hashCancelTokens[sessionId] = hashCancelToken;
       try {
-        for (final (:id, :file) in selectedFiles) {
+        for (var i = 0; i < selectedFiles.length; i++) {
+          final id = selectedFiles[i].id;
+          final file = refreshedFiles[i];
           try {
             hashes[id] = await calculateFileHash(
               path: file.path,
