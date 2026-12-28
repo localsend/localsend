@@ -124,6 +124,9 @@
       "autoFinish": "Termina automaticamente",
       "destination": "Destinazione",
       "downloads": "(Download)",
+      "receiveHere": "Ricevi qui con LocalSend",
+      "destinationChanged": "I file verranno ora salvati in: {path}",
+      "destinationNotFound": "Cartella non trovata: {path}",
       "saveToGallery": "Salva i media nella galleria",
       "saveToHistory": "Salva nella cronologia",
       "verifyChecksums": "Verifica i checksum durante la ricezione dei file"

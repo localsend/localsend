@@ -28,6 +28,7 @@ import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/provider/whats_new_provider.dart';
 import 'package:localsend_app/provider/window_dimensions_provider.dart';
 import 'package:localsend_app/util/changelog.dart';
+import 'package:localsend_app/util/destination_argument.dart';
 import 'package:localsend_app/util/i18n.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
@@ -62,7 +63,9 @@ import 'package:window_manager/window_manager.dart';
 final _logger = Logger('Init');
 
 /// Will be called before the MaterialApp started
-Future<RefenaContainer> preInit(List<String> args) async {
+Future<RefenaContainer> preInit(List<String> originalArgs) async {
+  final args = resolveDestinationArguments(originalArgs);
+
   if (kDebugMode) {
     // Lets the Marionette MCP server drive the app (tap, scroll, screenshot).
     MarionetteBinding.ensureInitialized();
@@ -100,6 +103,9 @@ Future<RefenaContainer> preInit(List<String> args) async {
 
   if (persistenceService.isFirstAppStart && !persistenceService.isPortableMode()) {
     await enableContextMenu();
+  } else {
+    // The label may have another language: migrations run before the language is loaded, and the system language can change.
+    updateContextMenuLanguage();
   }
 
   await initI18n();
@@ -229,6 +235,15 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     }
   }
 
+  if (appStart) {
+    try {
+      // Before the server starts, so that even the first transfer is saved in this folder.
+      await ref.global.dispatchAsync(SetDestinationFromArgsAction(ref.read(appArgumentsProvider)));
+    } catch (e) {
+      _logger.warning('Setting the destination failed', e);
+    }
+  }
+
   try {
     await ref.notifier(serverProvider).startServerFromSettings();
   } catch (e) {
@@ -269,12 +284,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
 
       await setupMethodCallHandler();
     } else {
-      final args = ref.read(appArgumentsProvider);
-      await ref.global.dispatchAsync(
-        HandleAppStartArgumentsAction(
-          args: args,
-        ),
-      );
+      await ref.global.dispatchAsync(SelectFilesFromArgsAction(ref.read(appArgumentsProvider)));
     }
   }
 

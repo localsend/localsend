@@ -124,6 +124,9 @@
       "autoFinish": "Auto Finish",
       "destination": "Save to folder",
       "downloads": "(Downloads)",
+      "receiveHere": "Receive here with LocalSend",
+      "destinationChanged": "Files will now be saved to: {path}",
+      "destinationNotFound": "Folder not found: {path}",
       "saveToGallery": "Save media to gallery",
       "saveToHistory": "Save to history",
       "verifyChecksums": "Verify checksums when receiving files"

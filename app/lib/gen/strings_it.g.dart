@@ -909,6 +909,12 @@ class _Translations$settingsTab$receive$it extends Translations$settingsTab$rece
   @override
   String get downloads => '(Download)';
   @override
+  String get receiveHere => 'Ricevi qui con LocalSend';
+  @override
+  String destinationChanged({required Object path}) => 'I file verranno ora salvati in: ${path}';
+  @override
+  String destinationNotFound({required Object path}) => 'Cartella non trovata: ${path}';
+  @override
   String get saveToGallery => 'Salva i media nella galleria';
   @override
   String get saveToHistory => 'Salva nella cronologia';
