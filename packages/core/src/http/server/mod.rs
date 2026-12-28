@@ -338,9 +338,13 @@ const ACCEPT_FAILURE_LIMIT: u32 = 100;
 /// Detects peers that vanished without closing their connections (e.g. left
 /// the network mid-transfer), which would otherwise count towards the
 /// connection limits forever.
-const TCP_KEEPALIVE: socket2::TcpKeepalive = socket2::TcpKeepalive::new()
-    .with_time(std::time::Duration::from_secs(60))
-    .with_interval(std::time::Duration::from_secs(10));
+const TCP_KEEPALIVE: socket2::TcpKeepalive = {
+    let keepalive = socket2::TcpKeepalive::new().with_time(std::time::Duration::from_secs(60));
+    // OpenBSD has no per-socket keepalive interval: socket2 does not offer it.
+    #[cfg(not(target_os = "openbsd"))]
+    let keepalive = keepalive.with_interval(std::time::Duration::from_secs(10));
+    keepalive
+};
 
 /// Whether the failed accept concerned only the connection being accepted, so
 /// the next one can be attempted right away.
