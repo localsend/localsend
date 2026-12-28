@@ -886,6 +886,15 @@ class Translations$assetPicker$en {
   /// en: 'Select'
   String get select => 'Select';
 
+  /// en: 'Select all'
+  String get selectAll => 'Select all';
+
+  /// en: 'Deselect all'
+  String get deselectAll => 'Deselect all';
+
+  /// en: 'Invert selection'
+  String get invertSelection => 'Invert selection';
+
   /// en: 'Empty list'
   String get emptyList => 'Empty list';
 
