@@ -177,6 +177,7 @@ class ReceiveHistoryPage extends StatelessWidget {
                       children: [
                         FilePathThumbnail(
                           path: entry.path,
+                          revision: entry,
                           fileType: entry.fileType,
                         ),
                         const SizedBox(width: 10),
