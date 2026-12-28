@@ -193,7 +193,9 @@ async fn start_network(identity: &Arc<storage::Identity>) -> anyhow::Result<Netw
 
 /// Discovers in stages: announce this device (peers answer with an HTTP
 /// register request), probe the known addresses, and fall back to scanning
-/// the local subnets when nothing was confirmed. Ends by emitting
+/// the local subnets when no request of this device was answered. Being
+/// reached by a peer does not count: the source address of its request can be
+/// a NAT or a VPN exit node instead of the peer. Ends by emitting
 /// [AppEvent::DiscoveryFinished].
 fn spawn_staged_discovery(
     discovery: Arc<DiscoveryHandle>,
