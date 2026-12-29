@@ -74,11 +74,16 @@ void main() {
     await tester.pump();
 
     for (final key in [LogicalKeyboardKey.arrowDown, LogicalKeyboardKey.arrowUp]) {
-      final handled = await tester.sendKeyEvent(key);
-      await tester.pumpAndSettle();
-      expect(field.hasPrimaryFocus, isTrue);
-      expect(controller.value, marked);
-      expect(handled, isFalse);
+      final handled = await tester.sendKeyDownEvent(key);
+      try {
+        expect(handled, isFalse);
+        expect(await tester.sendKeyRepeatEvent(key), isFalse);
+        await tester.pumpAndSettle();
+        expect(field.hasPrimaryFocus, isTrue);
+        expect(controller.value, marked);
+      } finally {
+        await tester.sendKeyUpEvent(key);
+      }
     }
 
     tester.testTextInput.updateEditingValue(marked.copyWith(composing: TextRange.empty));
