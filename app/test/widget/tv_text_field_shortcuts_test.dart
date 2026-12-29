@@ -63,6 +63,31 @@ void main() {
     expect(above.hasPrimaryFocus, isTrue);
   });
 
+  testWidgets('TV: Up and Down leave the IME in control until composition ends', (tester) async {
+    final controller = await pumpField(tester, isTv: true);
+    const marked = TextEditingValue(
+      text: '你',
+      selection: TextSelection.collapsed(offset: 1),
+      composing: TextRange(start: 0, end: 1),
+    );
+    tester.testTextInput.updateEditingValue(marked);
+    await tester.pump();
+
+    for (final key in [LogicalKeyboardKey.arrowDown, LogicalKeyboardKey.arrowUp]) {
+      final handled = await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expect(field.hasPrimaryFocus, isTrue);
+      expect(controller.value, marked);
+      expect(handled, isFalse);
+    }
+
+    tester.testTextInput.updateEditingValue(marked.copyWith(composing: TextRange.empty));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(below.hasPrimaryFocus, isTrue);
+  });
+
   testWidgets('Non-TV: Up and Down stay in the text field', (tester) async {
     final controller = await pumpField(tester, isTv: false);
 
