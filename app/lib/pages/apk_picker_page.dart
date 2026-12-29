@@ -1,6 +1,7 @@
 import 'package:device_apps/device_apps.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/apk_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
@@ -24,13 +25,18 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
   final _textController = TextEditingController();
   final List<Application> _selectedApps = [];
 
+  Future<CrossFile> _convertApp(Application app) {
+    final thumbnail = ref.read(apkIconProvider(app.packageName)).data;
+    return CrossFileConverters.convertApplication(app, thumbnail: thumbnail);
+  }
+
   Future<void> _pickApp(Application app) async {
     await ref
         .redux(selectedSendingFilesProvider)
         .dispatchAsync(
           AddFilesAction(
             files: [app],
-            converter: CrossFileConverters.convertApplication,
+            converter: _convertApp,
           ),
         );
 
@@ -48,7 +54,7 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
           .dispatchAsync(
             AddFilesAction(
               files: [app],
-              converter: CrossFileConverters.convertApplication,
+              converter: _convertApp,
             ),
           );
     }
@@ -199,7 +205,6 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
                     childCount: appList.length,
                     (context, index) {
                       final app = appList[index];
-                      final thumbnail = (app as ApplicationWithIcon).icon;
 
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
@@ -210,10 +215,15 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
                           ),
                           child: Row(
                             children: [
-                              MemoryThumbnail(
-                                bytes: thumbnail,
-                                size: 60,
-                                fileType: FileType.apk,
+                              Consumer(
+                                builder: (context, ref) {
+                                  final icon = ref.watch(apkIconProvider(app.packageName)).data;
+                                  return MemoryThumbnail(
+                                    bytes: icon,
+                                    size: 60,
+                                    fileType: FileType.apk,
+                                  );
+                                },
                               ),
                               const SizedBox(width: 10),
                               Expanded(

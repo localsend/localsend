@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:device_apps/device_apps.dart';
 import 'package:localsend_app/provider/param/apk_provider_param.dart';
@@ -46,11 +47,17 @@ final apkSizeProvider = FutureFamilyProvider<int, String>((_, path) {
   return File(path).length();
 });
 
+final apkIconProvider = FutureFamilyProvider<Uint8List?, String>((_, packageName) async {
+  final app = await DeviceApps.getApp(packageName, true);
+  return app is ApplicationWithIcon ? app.icon : null;
+});
+
 /// Provides a list of APKs which is cached
 final _apkProvider = FutureFamilyProvider<List<Application>, CachedApkProviderParam>((_, param) {
   return DeviceApps.getInstalledApplications(
     includeSystemApps: param.includeSystemApps,
     onlyAppsWithLaunchIntent: param.onlyAppsWithLaunchIntent,
-    includeAppIcons: true,
+    // Loaded lazily via apkIconProvider to avoid OOM with many apps.
+    includeAppIcons: false,
   );
 });
