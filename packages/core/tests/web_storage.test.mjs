@@ -27,7 +27,14 @@ function loadPage(name, storage) {
       this.onreadystatechange();
     }
   }
-  const page = { document, location: { search: '' }, XMLHttpRequest, sessionStorage: storage };
+  const page = {
+    document,
+    location: { search: '' },
+    XMLHttpRequest,
+    get sessionStorage() {
+      return typeof storage === 'function' ? storage() : storage;
+    },
+  };
   runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], page, { filename: name + '.html' });
   return { page, requests, elements };
 }
@@ -35,6 +42,7 @@ function loadPage(name, storage) {
 function unavailable() { throw new Error('storage unavailable'); }
 
 for (const [reason, storage] of [
+  ['a blocked sessionStorage property', unavailable],
   ['access denied', { getItem: unavailable, setItem: unavailable }],
   ['read errors', { getItem: unavailable, setItem() {} }],
   ['quota exceeded', { getItem: () => null, setItem: unavailable }],
