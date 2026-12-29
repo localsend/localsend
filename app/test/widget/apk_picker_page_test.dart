@@ -223,7 +223,6 @@ void main() {
 
     await IOOverrides.runZoned(
       () async {
-        // Single pick with valid icon
         final singleValidContainer = await pumpPicker(tester, pushOnNavigator: true);
         await tester.tap(find.text('Alpha Valid'));
         await tester.pumpAndSettle();
@@ -232,7 +231,6 @@ void main() {
         expect(validFiles.first.name, 'Alpha Valid - v1.0.0.apk');
         expect(validFiles.first.thumbnail, _testIconBytes);
 
-        // Single pick whose icon failed to load
         final singleErrorContainer = await pumpPicker(tester, pushOnNavigator: true);
         await tester.tap(find.text('Beta Error'));
         await tester.pumpAndSettle();
@@ -241,7 +239,6 @@ void main() {
         expect(errorFiles.first.name, 'Beta Error - v1.0.0.apk');
         expect(errorFiles.first.thumbnail, isNull);
 
-        // Multi-select pick
         final multiContainer = await pumpPicker(tester, pushOnNavigator: true);
         await tester.tap(find.byType(Switch));
         await tester.pumpAndSettle();

@@ -57,7 +57,7 @@ final _apkProvider = FutureFamilyProvider<List<Application>, CachedApkProviderPa
   return DeviceApps.getInstalledApplications(
     includeSystemApps: param.includeSystemApps,
     onlyAppsWithLaunchIntent: param.onlyAppsWithLaunchIntent,
-    // Load icons lazily per visible tile to avoid OOM/IPC crashes with many installed apps.
+    // Loaded lazily via apkIconProvider to avoid OOM with many apps.
     includeAppIcons: false,
   );
 });

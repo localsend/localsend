@@ -31,7 +31,7 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
     Uint8List? thumbnail;
     try {
       final iconProvider = apkIconProvider(app.packageName);
-      // Read first so Refena initializes the family param before awaiting its future.
+      // Ensure the family entry exists before calling ref.future.
       thumbnail = ref.read(iconProvider).data ?? await ref.future(iconProvider);
     } catch (_) {}
     return CrossFileConverters.convertApplication(app, thumbnail: thumbnail);
