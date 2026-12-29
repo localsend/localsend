@@ -80,7 +80,16 @@
 <script>
     var BASE_URL = '/api/localsend/v2';
 
-    var i18n = {};
+    // Uploads can start before /i18n.json arrives. Match the WebI18n defaults
+    // so the waiting message, PIN prompt and errors are always visible.
+    var i18n = {
+      waiting: 'Waiting for response…',
+      enterPin: 'Enter PIN',
+      invalidPin: 'Invalid PIN',
+      tooManyAttempts: 'Too many attempts',
+      uploadRejected: 'The recipient has rejected the request.',
+      busy: 'The recipient is busy with another request.'
+    };
     var queryParams = location.search.slice(1).split('&');
     var pin = null;
     var uploading = false;
