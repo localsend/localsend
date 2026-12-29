@@ -129,25 +129,28 @@ class _AddressInputDialogState extends State<AddressInputDialog> with Refena {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ToggleButtons(
-            isSelected: _selected,
-            onPressed: (int index) {
-              setState(() {
-                for (int i = 0; i < _selected.length; i++) {
-                  _selected[i] = i == index;
-                }
-                _mode = _InputMode.values[index];
-              });
-            },
-            borderRadius: BorderRadius.circular(10),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            constraints: const BoxConstraints(minWidth: 0, minHeight: 0),
-            children: _InputMode.values.map((mode) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                child: Text(mode.label),
-              );
-            }).toList(),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: ToggleButtons(
+              isSelected: _selected,
+              onPressed: (int index) {
+                setState(() {
+                  for (int i = 0; i < _selected.length; i++) {
+                    _selected[i] = i == index;
+                  }
+                  _mode = _InputMode.values[index];
+                });
+              },
+              borderRadius: BorderRadius.circular(10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              constraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+              children: _InputMode.values.map((mode) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  child: Text(mode.label),
+                );
+              }).toList(),
+            ),
           ),
           const SizedBox(height: 15),
           TextFormField(
