@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/receive_history_entry.dart';
@@ -11,6 +12,7 @@ import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/open_file.dart';
 import 'package:localsend_app/util/native/open_folder.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/widget/dialogs/file_info_dialog.dart';
 import 'package:localsend_app/widget/dialogs/history_clear_dialog.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
@@ -203,6 +205,17 @@ class ReceiveHistoryPage extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 10),
+                        if (entry.isMessage)
+                          IconButton(
+                            tooltip: t.general.copy,
+                            icon: const Icon(Icons.copy),
+                            onPressed: () async {
+                              await Clipboard.setData(ClipboardData(text: entry.fileName));
+                              if (context.mounted) {
+                                context.showSnackBar(t.general.copiedToClipboard);
+                              }
+                            },
+                          ),
                         PopupMenuButton<_EntryOption>(
                           onSelected: (_EntryOption item) async {
                             switch (item) {
