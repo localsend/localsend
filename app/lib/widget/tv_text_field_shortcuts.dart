@@ -7,7 +7,7 @@ import 'package:refena_flutter/refena_flutter.dart';
 ///
 /// By default they only move the cursor to the start or end of a single-line field, so a dialog that autofocuses its text field
 /// traps the remote: its buttons can't be reached and the only way out is Back.
-/// Left and Right still move the cursor.
+/// Left and Right still move the cursor. During composition, the IME gets first use of Up and Down to navigate candidates.
 ///
 /// Placed in [WidgetsApp.builder], below [DefaultTextEditingShortcuts], so these bindings take precedence for every route.
 /// `ignoreTextFields: false` is needed because text fields ignore the default [DirectionalFocusIntent].
@@ -17,6 +17,8 @@ class TvTextFieldShortcuts extends StatelessWidget {
   const TvTextFieldShortcuts({required this.child});
 
   static const _shortcuts = <ShortcutActivator, Intent>{
+    _ComposingArrow(LogicalKeyboardKey.arrowUp): DoNothingAndStopPropagationIntent(),
+    _ComposingArrow(LogicalKeyboardKey.arrowDown): DoNothingAndStopPropagationIntent(),
     SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(TraversalDirection.up, ignoreTextFields: false),
     SingleActivator(LogicalKeyboardKey.arrowDown): DirectionalFocusIntent(TraversalDirection.down, ignoreTextFields: false),
   };
@@ -31,5 +33,19 @@ class TvTextFieldShortcuts extends StatelessWidget {
       shortcuts: _shortcuts,
       child: child,
     );
+  }
+}
+
+/// Match before focus traversal, without consuming a candidate key in Flutter.
+class _ComposingArrow extends SingleActivator {
+  const _ComposingArrow(super.trigger);
+
+  @override
+  bool accepts(KeyEvent event, HardwareKeyboard state) {
+    if (!super.accepts(event, state)) return false;
+    final field = primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>();
+    if (field == null || field.obscureText) return false;
+    final value = field.controller.value;
+    return value.isComposingRangeValid && !value.composing.isCollapsed;
   }
 }
