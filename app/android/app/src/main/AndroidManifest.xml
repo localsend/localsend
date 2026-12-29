@@ -74,6 +74,21 @@
 
         </activity>
 
+        <!-- Trampoline for Android's text selection context menu (ACTION_PROCESS_TEXT) -->
+        <activity
+            android:name=".ProcessTextActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:label="LocalSend"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- Quick tile to launch the app -->
         <service
             android:name=".QuickTileService"
