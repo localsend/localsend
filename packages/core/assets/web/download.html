@@ -100,7 +100,12 @@
     var BASE_URL = '/api/localsend/v2';
 
     var i18n = {};
-    var sessionId = sessionStorage.getItem('sessionId');
+    var sessionId = null;
+    try {
+      sessionId = sessionStorage.getItem('sessionId');
+    } catch (e) {
+      // If storage is blocked, request a new session as on a first visit.
+    }
     var queryParams = location.search.slice(1).split('&');
     var queryPin = null;
 
@@ -218,7 +223,11 @@
       var data = JSON.parse(response.responseText);
       var files = data.files;
       sessionId = data.sessionId;
-      sessionStorage.setItem('sessionId', sessionId);
+      try {
+        sessionStorage.setItem('sessionId', sessionId);
+      } catch (e) {
+        // Only a reload needs the cached ID. The links below use the accepted session.
+      }
 
       document.getElementById('status-text').innerText = i18n.files + ' (' + getKeys(data.files).length + ')';
 
