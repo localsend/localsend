@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:device_apps/device_apps.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
@@ -27,13 +25,8 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
   final _textController = TextEditingController();
   final List<Application> _selectedApps = [];
 
-  Future<CrossFile> _convertApp(Application app) async {
-    Uint8List? thumbnail;
-    try {
-      final iconProvider = apkIconProvider(app.packageName);
-      // Ensure the family entry exists before calling ref.future.
-      thumbnail = ref.read(iconProvider).data ?? await ref.future(iconProvider);
-    } catch (_) {}
+  Future<CrossFile> _convertApp(Application app) {
+    final thumbnail = ref.read(apkIconProvider(app.packageName)).data;
     return CrossFileConverters.convertApplication(app, thumbnail: thumbnail);
   }
 

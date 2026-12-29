@@ -227,6 +227,7 @@ void main() {
         await tester.tap(find.text('Alpha Valid'));
         await tester.pumpAndSettle();
         final validFiles = singleValidContainer.read(selectedSendingFilesProvider);
+        expect(find.byType(ApkPickerPage), findsNothing);
         expect(validFiles, hasLength(1));
         expect(validFiles.first.name, 'Alpha Valid - v1.0.0.apk');
         expect(validFiles.first.thumbnail, _testIconBytes);
@@ -235,6 +236,7 @@ void main() {
         await tester.tap(find.text('Beta Error'));
         await tester.pumpAndSettle();
         final errorFiles = singleErrorContainer.read(selectedSendingFilesProvider);
+        expect(find.byType(ApkPickerPage), findsNothing);
         expect(errorFiles, hasLength(1));
         expect(errorFiles.first.name, 'Beta Error - v1.0.0.apk');
         expect(errorFiles.first.thumbnail, isNull);
@@ -248,6 +250,7 @@ void main() {
         await tester.tap(find.text('Add 2 Apps'));
         await tester.pumpAndSettle();
         final multiFiles = multiContainer.read(selectedSendingFilesProvider);
+        expect(find.byType(ApkPickerPage), findsNothing);
         expect(multiFiles, hasLength(2));
         expect(multiFiles[0].name, 'Alpha Valid - v1.0.0.apk');
         expect(multiFiles[0].thumbnail, _testIconBytes);
@@ -256,6 +259,37 @@ void main() {
       },
       createFile: (path) => _FakeApkFile(path),
     );
+  });
+
+  testWidgets('selecting an app does not wait for a pending icon lookup', (tester) async {
+    final pendingIcon = Completer<Map<String, Object?>?>();
+    final apps = [_appMap(name: 'Pending App', packageName: 'com.example.pending')];
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) {
+      return switch (call.method) {
+        'getInstalledApps' => Future.value(apps),
+        'getApp' => pendingIcon.future,
+        _ => Future.value(null),
+      };
+    });
+
+    await IOOverrides.runZoned(
+      () async {
+        final container = await pumpPicker(tester, pushOnNavigator: true);
+        await tester.tap(find.text('Pending App'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ApkPickerPage), findsNothing);
+        final files = container.read(selectedSendingFilesProvider);
+        expect(files, hasLength(1));
+        expect(files.first.name, 'Pending App - v1.0.0.apk');
+        expect(files.first.thumbnail, isNull);
+        expect(pendingIcon.isCompleted, isFalse);
+      },
+      createFile: (path) => _FakeApkFile(path),
+    );
+
+    pendingIcon.complete(null);
   });
 
   test('convertApplication uses explicit thumbnail and falls back to ApplicationWithIcon', () async {
