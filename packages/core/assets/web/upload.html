@@ -84,6 +84,7 @@
     var queryParams = location.search.slice(1).split('&');
     var pin = null;
     var uploading = false;
+    var pageFingerprint = null;
     // dragenter/dragleave fire for every nested element, so the drop zone is only left when this reaches zero.
     var dragDepth = 0;
 
@@ -321,15 +322,27 @@
     }
 
     function getFingerprint() {
-      var fingerprint = sessionStorage.getItem('fingerprint');
-      if (!fingerprint) {
-        fingerprint = 'web-';
-        for (var i = 0; i < 32; i++) {
-          fingerprint += Math.floor(Math.random() * 16).toString(16);
-        }
-        sessionStorage.setItem('fingerprint', fingerprint);
+      if (pageFingerprint) {
+        return pageFingerprint;
       }
-      return fingerprint;
+      try {
+        pageFingerprint = sessionStorage.getItem('fingerprint');
+      } catch (e) {
+        // Storage may be unavailable even for reads.
+      }
+
+      if (!pageFingerprint) {
+        pageFingerprint = 'web-';
+        for (var i = 0; i < 32; i++) {
+          pageFingerprint += Math.floor(Math.random() * 16).toString(16);
+        }
+        try {
+          sessionStorage.setItem('fingerprint', pageFingerprint);
+        } catch (e) {
+          // A full or disabled store still allows reuse within this page.
+        }
+      }
+      return pageFingerprint;
     }
 
     // A status of 0 means the request never completed (connection lost or aborted by the recipient).
