@@ -264,7 +264,7 @@
     "calculatingChecksum": "ચેકસમની ગણતરી થઈ રહી છે ({curr} / {n})",
     "waiting": "પ્રતિસાદની રાહ જોવામાં આવી રહી છે...",
     "rejected": "પ્રાપ્તકર્તાએ વિનંતી અસ્વીકાર કરી છે.",
-    "tooManyAttempts": "@:વેબ.બહુ_બધા_પ્રયાસ",
+    "tooManyAttempts": "@:web.tooManyAttempts",
     "busy": "પ્રાપ્તકર્તા બીજી વિનંતી સાથે વ્યસ્ત છે."
   },
   "progressPage": {

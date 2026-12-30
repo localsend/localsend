@@ -439,7 +439,7 @@ class _Translations$sendPage$gu extends Translations$sendPage$en {
   @override
   String get rejected => 'પ્રાપ્તકર્તાએ વિનંતી અસ્વીકાર કરી છે.';
   @override
-  String get tooManyAttempts => '@:વેબ.બહુ_બધા_પ્રયાસ';
+  String get tooManyAttempts => _root.web.tooManyAttempts;
   @override
   String get busy => 'પ્રાપ્તકર્તા બીજી વિનંતી સાથે વ્યસ્ત છે.';
 }
