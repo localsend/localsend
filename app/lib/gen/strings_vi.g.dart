@@ -111,7 +111,7 @@ class _Translations$general$vi extends Translations$general$en {
   @override
   String get advanced => 'Nâng cao';
   @override
-  String get cancel => 'Thoát';
+  String get cancel => 'Hủy';
   @override
   String get close => 'Đóng';
   @override
@@ -327,7 +327,7 @@ class _Translations$apkPickerPage$vi extends Translations$apkPickerPage$en {
   @override
   String get title => 'Ứng dụng (APK)';
   @override
-  String get excludeSystemApps => 'Mở ứng dụng hệ thống';
+  String get excludeSystemApps => 'Loại trừ ứng dụng hệ thống';
   @override
   String get excludeAppsWithoutLaunchIntent => 'Loại trừ các ứng dụng không thể khởi chạy';
   @override
@@ -401,7 +401,7 @@ class _Translations$receivePage$vi extends Translations$receivePage$en {
   @override
   String get subTitleLink => 'đã gửi cho bạn một liên kết:';
   @override
-  String get canceled => 'Người gửi đã xoá yêu cầu.';
+  String get canceled => 'Người gửi đã hủy yêu cầu.';
 }
 
 // Path: receiveOptionsPage
@@ -702,7 +702,7 @@ class _Translations$assetPicker$vi extends Translations$assetPicker$en {
   @override
   String get confirm => 'Xác nhận';
   @override
-  String get cancel => 'Thoát';
+  String get cancel => 'Hủy';
   @override
   String get edit => 'Sửa';
   @override
@@ -724,7 +724,7 @@ class _Translations$assetPicker$vi extends Translations$assetPicker$en {
   @override
   String get viewingLimitedAssetsTip => 'Chỉ hiển thị các tập tin và album mà ứng dụng có thể truy cập.';
   @override
-  String get changeAccessibleLimitedAssets => 'Ấn để cập nhận các tập tin có thể truy cập.';
+  String get changeAccessibleLimitedAssets => 'Nhấn để cập nhật danh sách tập tin mà ứng dụng có thể truy cập.';
   @override
   String get accessAllTip =>
       'Ứng dụng chỉ có thể truy cập một số tập tin trong thiết bị. Hãy vào cài đặt hệ thống để chấp thuận ứng dụng có thể truy cập tất cả media trong thiết bị.';
@@ -877,7 +877,7 @@ class _Translations$settingsTab$general$vi extends Translations$settingsTab$gene
   @override
   String get launchMinimized => 'Tự khởi động: Khởi động ẩn';
   @override
-  String get showInContextMenu => 'Hiển thị LocalSend ở danh mục';
+  String get showInContextMenu => 'Hiển thị LocalSend trong menu chuột phải';
   @override
   String get softwareRendering => 'Kết xuất bằng phần mềm';
   @override
@@ -956,7 +956,7 @@ class _Translations$settingsTab$network$vi extends Translations$settingsTab$netw
   @override
   late final _Translations$settingsTab$network$networkOptions$vi networkOptions = _Translations$settingsTab$network$networkOptions$vi._(_root);
   @override
-  String get discoveryTimeout => 'Hết thời gian tìm kiếm';
+  String get discoveryTimeout => 'Thời gian chờ tìm thiết bị';
   @override
   String get useSystemName => 'Dùng tên hệ thống';
   @override
@@ -967,7 +967,7 @@ class _Translations$settingsTab$network$vi extends Translations$settingsTab$netw
   @override
   String get encryption => 'Mã hoá';
   @override
-  String get multicastGroup => 'Đa phương tiện';
+  String get multicastGroup => 'Địa chỉ multicast';
   @override
   String multicastGroupWarning({required Object defaultMulticast}) =>
       'Các thiết bị khác có thể không nhận diện được thiết bị của bạn, vì bạn đang dùng địa chỉ multicast tuỳ chỉnh. (mặc định: ${defaultMulticast})';
@@ -1218,9 +1218,9 @@ class _Translations$dialogs$cancelSession$vi extends Translations$dialogs$cancel
 
   // Translations
   @override
-  String get title => 'Dừng gửi tập tin';
+  String get title => 'Hủy truyền tập tin';
   @override
-  String get content => 'Bạn có thực sự muống dừng quá trình gửi tập tin?';
+  String get content => 'Bạn có chắc muốn hủy quá trình truyền tập tin không?';
 }
 
 // Path: dialogs.cannotOpenFile
@@ -1233,7 +1233,7 @@ class _Translations$dialogs$cannotOpenFile$vi extends Translations$dialogs$canno
   @override
   String get title => 'Không thể mở tập tin';
   @override
-  String content({required Object file}) => 'Không thể mở "${file}". Có thể tập tin có thể đã bị di chuyển, đổi tên hoặc xoá?';
+  String content({required Object file}) => 'Không thể mở "${file}". Tập tin này có thể đã bị di chuyển, đổi tên hoặc xoá.';
 }
 
 // Path: dialogs.encryptionDisabledNotice
@@ -1451,7 +1451,7 @@ class _Translations$dialogs$quickActions$vi extends Translations$dialogs$quickAc
   @override
   String get prefix => 'Tiếp đầu ngữ';
   @override
-  String get padZero => 'Pad with zeros';
+  String get padZero => 'Thêm số 0 vào đầu số thứ tự';
   @override
   String get sortBeforeCount => 'Sắp xếp theo bảng chữ cái';
   @override
