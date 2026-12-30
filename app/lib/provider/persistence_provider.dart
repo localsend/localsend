@@ -48,7 +48,12 @@ String get _windowsLegacyFile {
 Future<Map<String, Object>> readPreferences(SharedPreferencesStorePlatform store) async {
   try {
     return await store.getAll();
-  } on FormatException catch (error) {
+  } on Exception catch (error) {
+    // Dart reports invalid UTF-8 as a FileSystemException without an OS error.
+    final decodeFailure = error is FileSystemException && error.osError == null;
+    if (error is! FormatException && !decodeFailure) {
+      rethrow;
+    }
     if (store is SharedPreferencesFile || !checkPlatform([TargetPlatform.linux, TargetPlatform.macOS])) {
       rethrow;
     }
@@ -59,6 +64,19 @@ Future<Map<String, Object>> readPreferences(SharedPreferencesStorePlatform store
     final file = File(path.join(directory.path, 'shared_preferences.json'));
     if (!await file.exists()) {
       rethrow;
+    }
+    if (decodeFailure) {
+      // Confirm the file is still unreadable before deleting it.
+      final bytes = await file.readAsBytes();
+      bool validUtf8 = true;
+      try {
+        utf8.decode(bytes);
+      } on FormatException {
+        validUtf8 = false;
+      }
+      if (validUtf8) {
+        rethrow;
+      }
     }
     _logger.warning('Recovering corrupted preferences at ${file.path}', error);
     await file.delete();

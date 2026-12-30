@@ -33,6 +33,15 @@ class _FileStore extends Fake implements SharedPreferencesStorePlatform {
   }
 }
 
+class _FailingStore extends Fake implements SharedPreferencesStorePlatform {
+  final FileSystemException error;
+
+  _FailingStore(this.error);
+
+  @override
+  Future<Map<String, Object>> getAll() async => throw error;
+}
+
 void main() {
   late Directory tempDir;
   late File settings;
@@ -57,6 +66,24 @@ void main() {
     expect(await readPreferences(_FileStore(settings)), isEmpty);
     expect(settings.existsSync(), isFalse);
     expect(portable.existsSync(), isTrue);
+  });
+
+  test('retries the preferences read after invalid UTF-8', () async {
+    settings.writeAsBytesSync([0xff, 0xfe]);
+
+    expect(await readPreferences(_FileStore(settings)), isEmpty);
+    expect(settings.existsSync(), isFalse);
+  });
+
+  test('propagates file system errors without deleting readable settings', () async {
+    settings.writeAsStringSync('{}');
+    for (final error in [
+      FileSystemException('Read failed', settings.path, const OSError('Access denied', 13)),
+      FileSystemException('Read failed', settings.path),
+    ]) {
+      await expectLater(readPreferences(_FailingStore(error)), throwsA(same(error)));
+      expect(settings.readAsStringSync(), '{}');
+    }
   });
 
   test('preserves valid preferences in an unversioned profile', () async {
