@@ -103,15 +103,15 @@ class _Translations$general$vi extends Translations$general$en {
 
   // Translations
   @override
-  String get accept => 'Đồng ý';
+  String get accept => 'Chấp nhận';
   @override
-  String get accepted => 'Đã đồng ý';
+  String get accepted => 'Đã chấp nhận';
   @override
   String get add => 'Thêm';
   @override
   String get advanced => 'Nâng cao';
   @override
-  String get cancel => 'Thoát';
+  String get cancel => 'Hủy';
   @override
   String get close => 'Đóng';
   @override
@@ -125,9 +125,9 @@ class _Translations$general$vi extends Translations$general$en {
   @override
   String get decline => 'Từ chối';
   @override
-  String get done => 'Hoàn thành';
+  String get done => 'Xong';
   @override
-  String get delete => 'Xoá';
+  String get delete => 'Xóa';
   @override
   String get edit => 'Sửa';
   @override
@@ -137,7 +137,7 @@ class _Translations$general$vi extends Translations$general$en {
   @override
   String get files => 'Tập tin';
   @override
-  String get finished => 'Đã xong';
+  String get finished => 'Đã hoàn tất';
   @override
   String get hide => 'Ẩn';
   @override
@@ -151,15 +151,15 @@ class _Translations$general$vi extends Translations$general$en {
   @override
   String get open => 'Mở';
   @override
-  String get queue => 'Hàng chờ';
+  String get queue => 'Đang chờ';
   @override
   String get quickSave => 'Lưu nhanh';
   @override
-  String get quickSaveFromFavorites => 'Lưu nhanh cho "Yêu thích"';
+  String get quickSaveFromFavorites => 'Lưu nhanh từ thiết bị yêu thích';
   @override
   String get renamed => 'Đã đổi tên';
   @override
-  String get reset => 'Thiết lập lại';
+  String get reset => 'Hoàn tác thay đổi';
   @override
   String get restart => 'Khởi động lại';
   @override
@@ -173,11 +173,11 @@ class _Translations$general$vi extends Translations$general$en {
   @override
   String get save => 'Lưu';
   @override
-  String get unchanged => 'Chưa thay đổi';
+  String get unchanged => 'Giữ nguyên';
   @override
   String get unknown => 'Không rõ';
   @override
-  String get noItemInClipboard => 'Không có gì trong bộ nhớ tạm.';
+  String get noItemInClipboard => 'Bộ nhớ tạm trống.';
 }
 
 // Path: receiveTab
@@ -211,13 +211,13 @@ class _Translations$sendTab$vi extends Translations$sendTab$en {
   @override
   late final _Translations$sendTab$picker$vi picker = _Translations$sendTab$picker$vi._(_root);
   @override
-  String get shareIntentInfo => 'Bạn có thể dùng tính năng "Chia sẻ" trong điện thoại của bạn để lựa chọn các tập tin dễ dàng hơn.';
+  String get shareIntentInfo => 'Bạn cũng có thể chọn tập tin bằng tính năng “Chia sẻ” trên thiết bị di động.';
   @override
   String get nearbyDevices => 'Thiết bị lân cận';
   @override
-  String get thisDevice => 'Thiết bị hiện tại';
+  String get thisDevice => 'Thiết bị này';
   @override
-  String get scan => 'Tìm kiếm thiết bị';
+  String get scan => 'Tìm thiết bị';
   @override
   String get manualSending => 'Gửi thủ công';
   @override
@@ -227,9 +227,9 @@ class _Translations$sendTab$vi extends Translations$sendTab$en {
   @override
   String get sendModeHelp => 'Giải thích';
   @override
-  String get help => 'Vui lòng đảm bảo thiết bị gửi và nhận dùng chung mạng wifi.';
+  String get help => 'Hãy đảm bảo cả hai thiết bị cùng kết nối với một mạng Wi-Fi.';
   @override
-  String get placeItems => 'Đặt các mục để chia sẻ.';
+  String get placeItems => 'Thả tập tin vào đây để chia sẻ.';
 }
 
 // Path: settingsTab
@@ -263,9 +263,9 @@ class _Translations$troubleshootPage$vi extends Translations$troubleshootPage$en
 
   // Translations
   @override
-  String get title => 'Gỡ lỗi';
+  String get title => 'Khắc phục sự cố';
   @override
-  String get subTitle => 'Ứng dụng không hoạt động như dự kiến? Bạn có thể tìm giải pháp cho những vấn đề thường gặp tại đây.';
+  String get subTitle => 'Nếu ứng dụng hoạt động không như mong đợi, hãy thử các cách khắc phục dưới đây.';
   @override
   String get solution => 'Giải pháp:';
   @override
@@ -286,10 +286,10 @@ class _Translations$networkInterfacesPage$vi extends Translations$networkInterfa
 
   // Translations
   @override
-  String get title => 'Card mạng';
+  String get title => 'Giao diện mạng';
   @override
   String get info =>
-      'LocalSend mặc định sử dụng tất cả các giao diện mạng có sẵn. Bạn có thể loại trừ các mạng không mong muốn tại đây. Bạn cần khởi động lại server để áp dụng các thay đổi.';
+      'Mặc định, LocalSend dùng tất cả các giao diện mạng có sẵn. Bạn có thể loại trừ những mạng không muốn dùng tại đây. Hãy khởi động lại máy chủ để áp dụng thay đổi.';
   @override
   String get preview => 'Xem trước';
   @override
@@ -310,9 +310,9 @@ class _Translations$receiveHistoryPage$vi extends Translations$receiveHistoryPag
   @override
   String get openFolder => 'Mở thư mục';
   @override
-  String get deleteHistory => 'Xoá lịch sử';
+  String get deleteHistory => 'Xóa lịch sử';
   @override
-  String get empty => 'Lịch sử rỗng.';
+  String get empty => 'Chưa có tập tin nào trong lịch sử.';
   @override
   late final _Translations$receiveHistoryPage$entryActions$vi entryActions = _Translations$receiveHistoryPage$entryActions$vi._(_root);
 }
@@ -327,11 +327,11 @@ class _Translations$apkPickerPage$vi extends Translations$apkPickerPage$en {
   @override
   String get title => 'Ứng dụng (APK)';
   @override
-  String get excludeSystemApps => 'Mở ứng dụng hệ thống';
+  String get excludeSystemApps => 'Loại trừ ứng dụng hệ thống';
   @override
   String get excludeAppsWithoutLaunchIntent => 'Loại trừ các ứng dụng không thể khởi chạy';
   @override
-  String apps({required Object n}) => '${n} Ứng dụng';
+  String apps({required Object n}) => '${n} ứng dụng';
 }
 
 // Path: selectedFilesPage
@@ -342,7 +342,7 @@ class _Translations$selectedFilesPage$vi extends Translations$selectedFilesPage$
 
   // Translations
   @override
-  String get deleteAll => 'Xoá toàn bộ';
+  String get deleteAll => 'Bỏ chọn tất cả';
 }
 
 // Path: deviceDetailsPage
@@ -380,7 +380,7 @@ class _Translations$verifyPage$vi extends Translations$verifyPage$en {
   @override
   String get text => 'Văn bản';
   @override
-  String get question => 'Nó có giống nhau trên thiết bị kia không?';
+  String get question => 'Nội dung hiển thị trên hai thiết bị có giống nhau không?';
 }
 
 // Path: receivePage
@@ -401,7 +401,7 @@ class _Translations$receivePage$vi extends Translations$receivePage$en {
   @override
   String get subTitleLink => 'đã gửi cho bạn một liên kết:';
   @override
-  String get canceled => 'Người gửi đã xoá yêu cầu.';
+  String get canceled => 'Người gửi đã hủy yêu cầu.';
 }
 
 // Path: receiveOptionsPage
@@ -412,7 +412,7 @@ class _Translations$receiveOptionsPage$vi extends Translations$receiveOptionsPag
 
   // Translations
   @override
-  String get title => 'Tuỳ chọn';
+  String get title => 'Tùy chọn';
   @override
   String get destination => _root.settingsTab.receive.destination;
   @override
@@ -420,7 +420,7 @@ class _Translations$receiveOptionsPage$vi extends Translations$receiveOptionsPag
   @override
   String get saveToGallery => _root.settingsTab.receive.saveToGallery;
   @override
-  String get saveToGalleryOff => 'Đã tự động tắt vì là thư mục.';
+  String get saveToGalleryOff => 'Đã tự động tắt vì có thư mục trong danh sách nhận.';
 }
 
 // Path: sendPage
@@ -431,7 +431,7 @@ class _Translations$sendPage$vi extends Translations$sendPage$en {
 
   // Translations
   @override
-  String calculatingChecksum({required Object curr, required Object n}) => 'Đang tính checksum (${curr} / ${n})';
+  String calculatingChecksum({required Object curr, required Object n}) => 'Đang tính mã kiểm tra (${curr}/${n})';
   @override
   String get waiting => 'Đang chờ phản hồi…';
   @override
@@ -439,7 +439,7 @@ class _Translations$sendPage$vi extends Translations$sendPage$en {
   @override
   String get tooManyAttempts => _root.web.tooManyAttempts;
   @override
-  String get busy => 'Người nhận đang bận xử lý một yêu cầu khác.';
+  String get busy => 'Người nhận đang xử lý yêu cầu khác.';
 }
 
 // Path: progressPage
@@ -454,7 +454,7 @@ class _Translations$progressPage$vi extends Translations$progressPage$en {
   @override
   String get titleReceiving => 'Đang nhận tập tin';
   @override
-  String get savedToGallery => 'Đã lưu vào Ảnh';
+  String get savedToGallery => 'Đã lưu vào thư viện ảnh';
   @override
   late final _Translations$progressPage$total$vi total = _Translations$progressPage$total$vi._(_root);
   @override
@@ -471,33 +471,33 @@ class _Translations$webSharePage$vi extends Translations$webSharePage$en {
   @override
   String get title => 'Chia sẻ qua liên kết';
   @override
-  String get loading => 'Đang khởi tạo server…';
+  String get loading => 'Đang khởi động máy chủ…';
   @override
-  String get stopping => 'Đang dừng server…';
+  String get stopping => 'Đang dừng máy chủ…';
   @override
-  String get error => 'Một lỗi đã xảy ra khi khởi tạo server.';
+  String get error => 'Đã xảy ra lỗi khi khởi động máy chủ.';
   @override
   String openLink({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('vi'))(
     n,
-    one: 'Mở liên kết trong trình duyệt:',
-    other: 'Mở một trong các liên kết với trình duyệt:',
+    one: 'Mở liên kết này trong trình duyệt:',
+    other: 'Mở một trong các liên kết sau trong trình duyệt:',
   );
   @override
   String get requests => 'Yêu cầu';
   @override
-  String get noRequests => 'Hiện không có yêu cầu nào.';
+  String get noRequests => 'Chưa có yêu cầu nào.';
   @override
   String get encryption => _root.settingsTab.network.encryption;
   @override
   String get autoAccept => 'Tự động chấp nhận yêu cầu';
   @override
-  String get requirePin => 'Cần cung cấp mã PIN';
+  String get requirePin => 'Yêu cầu mã PIN';
   @override
-  String pinHint({required Object pin}) => 'Mã PIN là "${pin}"';
+  String pinHint({required Object pin}) => 'Mã PIN: ${pin}';
   @override
-  String get encryptionHint => 'LocalSend dùng chứng chỉ tự tạo. Bạn cần chấp thuận trong trình duyệt.';
+  String get encryptionHint => 'LocalSend sử dụng chứng chỉ tự ký. Bạn cần chấp nhận chứng chỉ này trong trình duyệt.';
   @override
-  String pendingRequests({required Object n}) => 'Yêu cầu chờ: ${n}';
+  String pendingRequests({required Object n}) => 'Yêu cầu đang chờ: ${n}';
 }
 
 // Path: webReceivePage
@@ -519,11 +519,11 @@ class _Translations$aboutPage$vi extends Translations$aboutPage$en {
 
   // Translations
   @override
-  String get title => 'Thông tin về LocalSend';
+  String get title => 'Giới thiệu LocalSend';
   @override
   List<String> get description => [
-    'LocalSend là một phần mềm miễn phí mã nguồn mở, giúp bạn chia sẻ tập tin cũng như tin nhắn đến các thiết bị phụ cận một cách bảo mật thông qua mạng nội bộ mà không cần kết nối mạng đến bên ngoài.',
-    'Ứng dụng có trên Android, iOS, macOS, Windows và Linux. Bạn có thể tìm thấy các tuỳ chọn tải ở trang chủ.',
+    'LocalSend là ứng dụng miễn phí, có mã nguồn mở. Bạn có thể chia sẻ tập tin và tin nhắn một cách an toàn với các thiết bị ở gần qua mạng nội bộ mà không cần kết nối Internet.',
+    'LocalSend có sẵn trên Android, iOS, macOS, Windows và Linux. Bạn có thể xem tất cả các bản tải xuống trên trang chủ của ứng dụng.',
   ];
   @override
   String get author => 'Tác giả';
@@ -545,14 +545,13 @@ class _Translations$donationPage$vi extends Translations$donationPage$en {
   @override
   String get title => 'Ủng hộ';
   @override
-  String get info =>
-      'LocalSend là ứng dụng miễn phí, mã nguồn mở, không chứa quảng cáo. Nếu bạn yêu thích ứng dụng này, bạn có thể hỗ trợ việc phát triển bằng việc ủng hộ.';
+  String get info => 'LocalSend miễn phí, có mã nguồn mở và không có quảng cáo. Nếu thích ứng dụng, bạn có thể đóng góp để hỗ trợ nhóm phát triển.';
   @override
   String donate({required Object amount}) => 'Ủng hộ ${amount}';
   @override
   String get thanks => 'Xin chân thành cảm ơn!';
   @override
-  String get restore => 'Khôi phục lịch sử ủng hộ';
+  String get restore => 'Khôi phục giao dịch ủng hộ';
 }
 
 // Path: changelogPage
@@ -574,7 +573,7 @@ class _Translations$whatsNewPage$vi extends Translations$whatsNewPage$en {
 
   // Translations
   @override
-  String title({required Object version}) => 'Có gì mới trong ${version}';
+  String title({required Object version}) => 'Có gì mới trong phiên bản ${version}?';
   @override
   late final _Translations$whatsNewPage$changes$vi changes = _Translations$whatsNewPage$changes$vi._(_root);
 }
@@ -662,7 +661,7 @@ class _Translations$tray$vi extends Translations$tray$en {
   @override
   String get open => _root.general.open;
   @override
-  String get close => 'Đóng LocalSend';
+  String get close => 'Thoát LocalSend';
   @override
   String get closeWindows => 'Thoát';
 }
@@ -681,15 +680,15 @@ class _Translations$web$vi extends Translations$web$en {
   @override
   String get invalidPin => 'Sai mã PIN';
   @override
-  String get tooManyAttempts => 'Sai quá nhiều';
+  String get tooManyAttempts => 'Đã thử quá nhiều lần';
   @override
   String get rejected => 'Đã từ chối';
   @override
   String get files => 'Tập tin';
   @override
-  String get fileName => 'Tên';
+  String get fileName => 'Tên tập tin';
   @override
-  String get size => 'Kích thước';
+  String get size => 'Dung lượng';
 }
 
 // Path: assetPicker
@@ -702,15 +701,15 @@ class _Translations$assetPicker$vi extends Translations$assetPicker$en {
   @override
   String get confirm => 'Xác nhận';
   @override
-  String get cancel => 'Thoát';
+  String get cancel => 'Hủy';
   @override
   String get edit => 'Sửa';
   @override
   String get gifIndicator => 'GIF';
   @override
-  String get loadFailed => 'Tải lỗi';
+  String get loadFailed => 'Không tải được';
   @override
-  String get original => 'Gốc';
+  String get original => 'Bản gốc';
   @override
   String get preview => 'Xem trước';
   @override
@@ -718,44 +717,44 @@ class _Translations$assetPicker$vi extends Translations$assetPicker$en {
   @override
   String get emptyList => 'Danh sách trống';
   @override
-  String get unSupportedAssetType => 'Định dạng tập tin không được hỗ trợ.';
+  String get unSupportedAssetType => 'Loại tập tin này không được hỗ trợ.';
   @override
-  String get unableToAccessAll => 'Không thể truy cập tới tất cả tập tin trong thiết bị';
+  String get unableToAccessAll => 'Không thể truy cập tất cả tập tin trên thiết bị';
   @override
   String get viewingLimitedAssetsTip => 'Chỉ hiển thị các tập tin và album mà ứng dụng có thể truy cập.';
   @override
-  String get changeAccessibleLimitedAssets => 'Ấn để cập nhận các tập tin có thể truy cập.';
+  String get changeAccessibleLimitedAssets => 'Nhấn để cập nhật danh sách tập tin mà ứng dụng có thể truy cập.';
   @override
   String get accessAllTip =>
-      'Ứng dụng chỉ có thể truy cập một số tập tin trong thiết bị. Hãy vào cài đặt hệ thống để chấp thuận ứng dụng có thể truy cập tất cả media trong thiết bị.';
+      'Ứng dụng chỉ có thể truy cập một số tập tin trên thiết bị. Hãy vào phần cài đặt hệ thống và cho phép ứng dụng truy cập tất cả ảnh và video.';
   @override
-  String get goToSystemSettings => 'Truy cập cài đặt hệ thống';
+  String get goToSystemSettings => 'Mở cài đặt hệ thống';
   @override
-  String get accessLimitedAssets => 'Tiếp tục với truy cập bị giới hạn';
+  String get accessLimitedAssets => 'Tiếp tục với quyền truy cập hạn chế';
   @override
   String get accessiblePathName => 'Các tập tin có thể truy cập';
   @override
-  String get sTypeAudioLabel => 'Audio';
+  String get sTypeAudioLabel => 'Âm thanh';
   @override
   String get sTypeImageLabel => 'Ảnh';
   @override
   String get sTypeVideoLabel => 'Video';
   @override
-  String get sTypeOtherLabel => 'Media khác';
+  String get sTypeOtherLabel => 'Nội dung đa phương tiện khác';
   @override
-  String get sActionPlayHint => 'mở';
+  String get sActionPlayHint => 'phát';
   @override
   String get sActionPreviewHint => 'xem trước';
   @override
   String get sActionSelectHint => 'chọn';
   @override
-  String get sActionSwitchPathLabel => 'đổi đường dẫn';
+  String get sActionSwitchPathLabel => 'đổi thư mục';
   @override
-  String get sActionUseCameraHint => 'dùng camera';
+  String get sActionUseCameraHint => 'dùng máy ảnh';
   @override
   String get sNameDurationLabel => 'thời lượng';
   @override
-  String get sUnitAssetCountLabel => 'đếm';
+  String get sUnitAssetCountLabel => 'số lượng';
 }
 
 // Path: receiveTab.infoBox
@@ -768,9 +767,9 @@ class _Translations$receiveTab$infoBox$vi extends Translations$receiveTab$infoBo
   @override
   String get ip => 'IP:';
   @override
-  String get port => 'Port:';
+  String get port => 'Cổng:';
   @override
-  String get alias => 'Biệt danh:';
+  String get alias => 'Tên thiết bị:';
 }
 
 // Path: receiveTab.quickSave
@@ -796,11 +795,11 @@ class _Translations$sendTab$selection$vi extends Translations$sendTab$selection$
 
   // Translations
   @override
-  String get title => 'Lựa chọn';
+  String get title => 'Mục đã chọn';
   @override
-  String files({required Object files}) => 'Tập tin: ${files}';
+  String files({required Object files}) => 'Số tập tin: ${files}';
   @override
-  String size({required Object size}) => 'Kích thước: ${size}';
+  String size({required Object size}) => 'Dung lượng: ${size}';
 }
 
 // Path: sendTab.picker
@@ -815,7 +814,7 @@ class _Translations$sendTab$picker$vi extends Translations$sendTab$picker$en {
   @override
   String get folder => 'Thư mục';
   @override
-  String get media => 'Media';
+  String get media => 'Ảnh và video';
   @override
   String get text => 'Văn bản';
   @override
@@ -836,7 +835,7 @@ class _Translations$sendTab$sendModes$vi extends Translations$sendTab$sendModes$
   @override
   String get multiple => 'Nhiều người nhận';
   @override
-  String get link => 'Chia sẻ liên kết';
+  String get link => 'Chia sẻ qua liên kết';
 }
 
 // Path: settingsTab.general
@@ -849,7 +848,7 @@ class _Translations$settingsTab$general$vi extends Translations$settingsTab$gene
   @override
   String get title => 'Chung';
   @override
-  String get brightness => 'Chủ đề';
+  String get brightness => 'Giao diện';
   @override
   late final _Translations$settingsTab$general$brightnessOptions$vi brightnessOptions = _Translations$settingsTab$general$brightnessOptions$vi._(
     _root,
@@ -863,25 +862,26 @@ class _Translations$settingsTab$general$vi extends Translations$settingsTab$gene
   @override
   late final _Translations$settingsTab$general$languageOptions$vi languageOptions = _Translations$settingsTab$general$languageOptions$vi._(_root);
   @override
-  String get saveWindowPlacement => 'Thoát: Lưu vị trí cửa sổ hiển thị';
+  String get saveWindowPlacement => 'Lưu vị trí cửa sổ khi thoát ứng dụng';
   @override
-  String get saveWindowPlacementWindows => 'Lưu vị trí cửa sổ sau khi thoát ứng dụng';
+  String get saveWindowPlacementWindows => 'Lưu vị trí cửa sổ khi thoát ứng dụng';
   @override
   String get alwaysOnTop => 'Luôn ở trên cùng';
   @override
   String get alwaysOnTopUnavailable => 'Không hỗ trợ trên Wayland';
   @override
-  String get minimizeToTray => 'Thoát: Ẩn xuống thanh tác vụ';
+  String get minimizeToTray => 'Thu nhỏ vào khay hệ thống hoặc thanh menu khi đóng';
   @override
   String get launchAtStartup => 'Tự khởi động sau khi đăng nhập';
   @override
-  String get launchMinimized => 'Tự khởi động: Khởi động ẩn';
+  String get launchMinimized => 'Chạy ẩn khi tự khởi động';
   @override
-  String get showInContextMenu => 'Hiển thị LocalSend ở danh mục';
+  String get showInContextMenu => 'Hiển thị LocalSend trong menu chuột phải';
   @override
   String get softwareRendering => 'Kết xuất bằng phần mềm';
   @override
-  String get softwareRenderingDescription => 'Dùng nếu cửa sổ bị trắng, lỗi hiển thị hoặc tự đóng khi khởi động. Có hiệu lực sau khi khởi động lại.';
+  String get softwareRenderingDescription =>
+      'Bật tùy chọn này nếu cửa sổ trống, hiển thị bất thường hoặc tự đóng khi khởi động. Thay đổi có hiệu lực sau khi khởi động lại ứng dụng.';
   @override
   String get animations => 'Hoạt ảnh';
 }
@@ -902,17 +902,17 @@ class _Translations$settingsTab$receive$vi extends Translations$settingsTab$rece
   @override
   String get requirePin => _root.webSharePage.requirePin;
   @override
-  String get autoFinish => 'Tự động hoàn thành';
+  String get autoFinish => 'Tự đóng màn hình tiến trình khi truyền xong';
   @override
-  String get destination => 'Đích đến';
+  String get destination => 'Thư mục lưu';
   @override
-  String get downloads => '(Downloads)';
+  String get downloads => '(Tải xuống)';
   @override
-  String get saveToGallery => 'Lưu media vào thư viện';
+  String get saveToGallery => 'Lưu ảnh và video vào thư viện';
   @override
   String get saveToHistory => 'Lưu vào lịch sử';
   @override
-  String get verifyChecksums => 'Xác minh checksum khi nhận tệp';
+  String get verifyChecksums => 'Xác minh mã kiểm tra khi nhận tập tin';
 }
 
 // Path: settingsTab.send
@@ -925,9 +925,9 @@ class _Translations$settingsTab$send$vi extends Translations$settingsTab$send$en
   @override
   String get title => 'Gửi';
   @override
-  String get shareViaLinkAutoAccept => 'Chia sẻ qua liên kết: Tự động chấp nhận';
+  String get shareViaLinkAutoAccept => 'Tự động chấp nhận yêu cầu tải xuống khi chia sẻ qua liên kết';
   @override
-  String get createChecksums => 'Tạo checksum khi gửi tệp';
+  String get createChecksums => 'Tạo mã kiểm tra khi gửi tập tin';
 }
 
 // Path: settingsTab.network
@@ -940,37 +940,37 @@ class _Translations$settingsTab$network$vi extends Translations$settingsTab$netw
   @override
   String get title => 'Mạng';
   @override
-  String get needRestart => 'Khởi động lại server để cài đặt có hiệu lực!';
+  String get needRestart => 'Hãy khởi động lại máy chủ để áp dụng cài đặt.';
   @override
-  String get server => 'Server';
+  String get server => 'Máy chủ';
   @override
-  String get alias => 'Biệt danh';
+  String get alias => 'Tên thiết bị';
   @override
   String get deviceType => 'Loại thiết bị';
   @override
-  String get deviceModel => 'Model thiết bị';
+  String get deviceModel => 'Mẫu thiết bị';
   @override
-  String get port => 'Port';
+  String get port => 'Cổng';
   @override
   String get network => 'Giao diện mạng';
   @override
   late final _Translations$settingsTab$network$networkOptions$vi networkOptions = _Translations$settingsTab$network$networkOptions$vi._(_root);
   @override
-  String get discoveryTimeout => 'Hết thời gian tìm kiếm';
+  String get discoveryTimeout => 'Thời gian chờ tìm thiết bị';
   @override
-  String get useSystemName => 'Dùng tên hệ thống';
+  String get useSystemName => 'Dùng tên thiết bị trong hệ thống';
   @override
-  String get generateRandomAlias => 'Dùng bí danh ngẫu nhiên';
+  String get generateRandomAlias => 'Tạo tên thiết bị ngẫu nhiên';
   @override
   String portWarning({required Object defaultPort}) =>
-      'Các thiết bị khác có thể không nhận diện được thiết bị của bạn, vì bạn đang dùng port tuỳ chỉnh. (mặc định: ${defaultPort})';
+      'Các thiết bị khác có thể không tìm thấy thiết bị này vì bạn đang dùng cổng tùy chỉnh (mặc định: ${defaultPort}).';
   @override
-  String get encryption => 'Mã hoá';
+  String get encryption => 'Mã hóa';
   @override
-  String get multicastGroup => 'Đa phương tiện';
+  String get multicastGroup => 'Địa chỉ multicast';
   @override
   String multicastGroupWarning({required Object defaultMulticast}) =>
-      'Các thiết bị khác có thể không nhận diện được thiết bị của bạn, vì bạn đang dùng địa chỉ multicast tuỳ chỉnh. (mặc định: ${defaultMulticast})';
+      'Các thiết bị khác có thể không tìm thấy thiết bị này vì bạn đang dùng địa chỉ multicast tùy chỉnh (mặc định: ${defaultMulticast}).';
 }
 
 // Path: settingsTab.other
@@ -987,7 +987,7 @@ class _Translations$settingsTab$other$vi extends Translations$settingsTab$other$
   @override
   String get donate => 'Ủng hộ';
   @override
-  String get privacyPolicy => 'Chính sách bảo mật';
+  String get privacyPolicy => 'Chính sách quyền riêng tư';
   @override
   String get termsOfUse => 'Điều khoản sử dụng';
 }
@@ -1000,12 +1000,11 @@ class _Translations$troubleshootPage$firewall$vi extends Translations$troublesho
 
   // Translations
   @override
-  String get symptom => 'Ứng dụng có thể gửi tập tin tới các thiết bị khác, nhưng các thiết bị khác không thể gửi tập tin đến thiết bị này.';
+  String get symptom => 'Thiết bị này gửi được tập tin nhưng không nhận được tập tin từ các thiết bị khác.';
   @override
-  String solution({required Object port}) =>
-      'Có vẻ như đây là một vấn đề với tường lửa (firewall). Bạn có thể khắc phục bằng cách chấp thuận các kết nối đến (UDP và TCP) trên port ${port}.';
+  String solution({required Object port}) => 'Có thể tường lửa đang chặn kết nối. Hãy cho phép các kết nối đến qua cổng ${port} cho cả UDP và TCP.';
   @override
-  String get openFirewall => 'Mở tường lửa(Firewall)';
+  String get openFirewall => 'Mở cài đặt tường lửa';
 }
 
 // Path: troubleshootPage.noDiscovery
@@ -1016,10 +1015,10 @@ class _Translations$troubleshootPage$noDiscovery$vi extends Translations$trouble
 
   // Translations
   @override
-  String get symptom => 'Thiết bị này không thể tìm thấy thiết bị khác.';
+  String get symptom => 'Thiết bị này không tìm thấy thiết bị nào khác.';
   @override
   String get solution =>
-      'Hãy đảm bảo rằng các thiết bị được kết nối với cùng một mạng Wi-Fi và dùng chung thiết lập (port, multicast address, encryption). Bạn có thể thử nhập địa chỉ IP của thiết bị đích đến. Nếu nó hoạt động, cân nhắc thêm thiết bị đó vào mục yêu thích. Thiết bị sẽ được nhận tự động trong những lần tìm kiếm trong tương lai.';
+      'Kiểm tra xem các thiết bị có dùng chung mạng Wi-Fi và cùng cài đặt về cổng, địa chỉ multicast và mã hóa không. Thử nhập thủ công địa chỉ IP của thiết bị đích. Nếu kết nối được, bạn có thể thêm thiết bị đó vào danh sách yêu thích để LocalSend tự tìm thấy thiết bị vào lần sau.';
 }
 
 // Path: troubleshootPage.noConnection
@@ -1030,10 +1029,10 @@ class _Translations$troubleshootPage$noConnection$vi extends Translations$troubl
 
   // Translations
   @override
-  String get symptom => 'Cả hai thiết bị không thể nhận diện lẫn nhau cũng như không thể chia sẻ tập tin.';
+  String get symptom => 'Hai thiết bị không tìm thấy nhau và cũng không thể chia sẻ tập tin.';
   @override
   String get solution =>
-      'Vấn đề tồn tại ở cả 2 thiết bị? Nếu thế, bạn cần chắc chắn rằng cả hai thiết bị đang dùng chung một mạng wifi với cùng thiết lập (port, địa chỉ multicast, mã hoá). Wifi có thể không cho các thiết bị giao tiếp với nhau. Trong trường hợp đó, bạn cần tìm trong thiết lập của router.';
+      'Nếu cả hai thiết bị đều gặp sự cố, hãy kiểm tra xem chúng có dùng chung mạng Wi-Fi và cùng cài đặt về cổng, địa chỉ multicast và mã hóa không. Nếu tính năng cô lập thiết bị (AP Isolation) chặn liên lạc giữa các thiết bị, hãy tắt tính năng này trên bộ định tuyến.';
 }
 
 // Path: receiveHistoryPage.entryActions
@@ -1050,7 +1049,7 @@ class _Translations$receiveHistoryPage$entryActions$vi extends Translations$rece
   @override
   String get info => 'Thông tin';
   @override
-  String get deleteFromHistory => 'Xoá khỏi lịch sử';
+  String get deleteFromHistory => 'Xóa khỏi lịch sử';
 }
 
 // Path: deviceDetailsPage.info
@@ -1076,7 +1075,7 @@ class _Translations$deviceDetailsPage$channels$vi extends Translations$deviceDet
 
   // Translations
   @override
-  String get title => 'Kênh';
+  String get title => 'Kênh kết nối';
   @override
   String get you => 'Bạn';
   @override
@@ -1086,11 +1085,11 @@ class _Translations$deviceDetailsPage$channels$vi extends Translations$deviceDet
   @override
   String get works => 'Hoạt động';
   @override
-  String get notTested => 'Chưa thử';
+  String get notTested => 'Chưa kiểm tra';
   @override
   String get failed => 'Thất bại';
   @override
-  String get notSeen => 'Chưa thấy';
+  String get notSeen => 'Chưa ghi nhận';
 }
 
 // Path: deviceDetailsPage.logs
@@ -1103,16 +1102,16 @@ class _Translations$deviceDetailsPage$logs$vi extends Translations$deviceDetails
   @override
   String get title => 'Nhật ký';
   @override
-  String get empty => 'Không có nhật ký nào.';
+  String get empty => 'Chưa có mục nhật ký nào.';
   @override
-  String outbound({required Object protocol, required Object host}) => 'Đã kết nối qua ${protocol} (${host})';
+  String outbound({required Object host, required Object protocol}) => 'Đã kết nối đến ${host} qua ${protocol}';
   @override
-  String outboundFailed({required Object protocol, required Object host, required Object error}) =>
-      'Không thể kết nối qua ${protocol} (${host}): ${error}';
+  String outboundFailed({required Object host, required Object protocol, required Object error}) =>
+      'Không thể kết nối đến ${host} qua ${protocol}: ${error}';
   @override
-  String inbound({required Object protocol, required Object host}) => 'Thiết bị kia đã kết nối qua ${protocol} (${host})';
+  String inbound({required Object host, required Object protocol}) => 'Đã nhận kết nối từ ${host} qua ${protocol}';
   @override
-  String multicastInbound({required Object host}) => 'Đã nhận thông báo (${host})';
+  String multicastInbound({required Object host}) => 'Đã nhận thông báo multicast từ ${host}';
 }
 
 // Path: progressPage.total
@@ -1125,9 +1124,9 @@ class _Translations$progressPage$total$vi extends Translations$progressPage$tota
   @override
   late final _Translations$progressPage$total$title$vi title = _Translations$progressPage$total$title$vi._(_root);
   @override
-  String count({required Object curr, required Object n}) => 'Tập tin: ${curr} / ${n}';
+  String count({required Object curr, required Object n}) => 'Tập tin: ${curr}/${n}';
   @override
-  String size({required Object curr, required Object n}) => 'Kích thước: ${curr} / ${n}';
+  String size({required Object curr, required Object n}) => 'Dung lượng: ${curr}/${n}';
   @override
   String speed({required Object speed}) => 'Tốc độ: ${speed}/s';
 }
@@ -1175,7 +1174,7 @@ class _Translations$dialogs$addFile$vi extends Translations$dialogs$addFile$en {
 
   // Translations
   @override
-  String get title => 'Thêm vào lựa chọn';
+  String get title => 'Thêm mục vào danh sách gửi';
   @override
   String get content => 'Bạn muốn thêm mục nào?';
 }
@@ -1188,7 +1187,7 @@ class _Translations$dialogs$openFile$vi extends Translations$dialogs$openFile$en
 
   // Translations
   @override
-  String get title => 'Mở tệp tin';
+  String get title => 'Mở tập tin';
   @override
   String get content => 'Bạn có muốn mở tập tin vừa nhận được không?';
 }
@@ -1203,11 +1202,11 @@ class _Translations$dialogs$addressInput$vi extends Translations$dialogs$address
   @override
   String get title => 'Nhập địa chỉ';
   @override
-  String get hashtag => 'Hashtag';
+  String get hashtag => 'Số cuối IP (#)';
   @override
   String get ip => 'Địa chỉ IP';
   @override
-  String get recentlyUsed => 'Sử dụng gần đây: ';
+  String get recentlyUsed => 'Đã dùng gần đây: ';
 }
 
 // Path: dialogs.cancelSession
@@ -1218,9 +1217,9 @@ class _Translations$dialogs$cancelSession$vi extends Translations$dialogs$cancel
 
   // Translations
   @override
-  String get title => 'Dừng gửi tập tin';
+  String get title => 'Hủy truyền tập tin';
   @override
-  String get content => 'Bạn có thực sự muống dừng quá trình gửi tập tin?';
+  String get content => 'Bạn có chắc muốn hủy quá trình truyền tập tin không?';
 }
 
 // Path: dialogs.cannotOpenFile
@@ -1233,7 +1232,7 @@ class _Translations$dialogs$cannotOpenFile$vi extends Translations$dialogs$canno
   @override
   String get title => 'Không thể mở tập tin';
   @override
-  String content({required Object file}) => 'Không thể mở "${file}". Có thể tập tin có thể đã bị di chuyển, đổi tên hoặc xoá?';
+  String content({required Object file}) => 'Không thể mở "${file}". Tập tin này có thể đã bị di chuyển, đổi tên hoặc xóa.';
 }
 
 // Path: dialogs.encryptionDisabledNotice
@@ -1244,9 +1243,9 @@ class _Translations$dialogs$encryptionDisabledNotice$vi extends Translations$dia
 
   // Translations
   @override
-  String get title => 'Mã hoá đã tắt';
+  String get title => 'Đã tắt mã hóa';
   @override
-  String get content => 'Kết nối hiện đang hoạt động trên giao thức HTTP. Để dùng HTTPS, hãy bật mã hoá.';
+  String get content => 'Kết nối hiện dùng giao thức HTTP và không được mã hóa. Để sử dụng HTTPS, hãy bật lại tính năng mã hóa.';
 }
 
 // Path: dialogs.errorDialog
@@ -1270,7 +1269,7 @@ class _Translations$dialogs$favoriteDialog$vi extends Translations$dialogs$favor
   @override
   String get title => 'Yêu thích';
   @override
-  String get noFavorites => 'Hiện không có thiết bị yêu thích.';
+  String get noFavorites => 'Chưa có thiết bị nào trong danh sách yêu thích.';
   @override
   String get addFavorite => 'Thêm';
 }
@@ -1283,9 +1282,9 @@ class _Translations$dialogs$favoriteDeleteDialog$vi extends Translations$dialogs
 
   // Translations
   @override
-  String get title => 'Xoá khỏi yêu thích';
+  String get title => 'Xóa khỏi mục yêu thích';
   @override
-  String content({required Object name}) => 'Bạn có chắc chắn muốn xoá "${name}" khỏi yêu thích?';
+  String content({required Object name}) => 'Bạn có chắc muốn xóa “${name}” khỏi danh sách yêu thích không?';
 }
 
 // Path: dialogs.favoriteEditDialog
@@ -1296,17 +1295,17 @@ class _Translations$dialogs$favoriteEditDialog$vi extends Translations$dialogs$f
 
   // Translations
   @override
-  String get titleAdd => 'Thêm vào yêu thích';
+  String get titleAdd => 'Thêm vào mục yêu thích';
   @override
-  String get titleEdit => 'Điều chỉnh';
+  String get titleEdit => 'Cài đặt thiết bị yêu thích';
   @override
-  String get name => 'Biệt danh';
+  String get name => 'Tên thiết bị';
   @override
   String get auto => '(tự động)';
   @override
   String get ip => 'Địa chỉ IP';
   @override
-  String get port => 'Port';
+  String get port => 'Cổng';
   @override
   String get invalidPort => 'Nhập số nguyên từ 1 đến 65535.';
 }
@@ -1321,11 +1320,11 @@ class _Translations$dialogs$fileInfo$vi extends Translations$dialogs$fileInfo$en
   @override
   String get title => 'Thông tin tập tin';
   @override
-  String get fileName => 'Tên:';
+  String get fileName => 'Tên tập tin:';
   @override
   String get path => 'Đường dẫn:';
   @override
-  String get size => 'Kích thước:';
+  String get size => 'Dung lượng:';
   @override
   String get sender => 'Người gửi:';
   @override
@@ -1340,9 +1339,9 @@ class _Translations$dialogs$fileNameInput$vi extends Translations$dialogs$fileNa
 
   // Translations
   @override
-  String get title => 'Nhập tên';
+  String get title => 'Nhập tên tập tin';
   @override
-  String original({required Object original}) => 'Ban đầu: ${original}';
+  String original({required Object original}) => 'Tên gốc: ${original}';
 }
 
 // Path: dialogs.historyClearDialog
@@ -1353,9 +1352,9 @@ class _Translations$dialogs$historyClearDialog$vi extends Translations$dialogs$h
 
   // Translations
   @override
-  String get title => 'Xoá lịch sử';
+  String get title => 'Xóa lịch sử';
   @override
-  String get content => 'Bạn có chắc chắn muốn xoá toàn bộ lịch sử?';
+  String get content => 'Bạn có chắc muốn xóa toàn bộ lịch sử không?';
 }
 
 // Path: dialogs.localNetworkUnauthorized
@@ -1368,8 +1367,7 @@ class _Translations$dialogs$localNetworkUnauthorized$vi extends Translations$dia
   @override
   String get title => _root.dialogs.noPermission.title;
   @override
-  String get description =>
-      'LocalSend không thể tìm kiếm thiết bị khác khi không được phép quét mạng nội bộ. Vui lòng trao quyền cho ứng dụng trong cài đặt.';
+  String get description => 'LocalSend cần quyền quét mạng nội bộ để tìm các thiết bị khác. Vui lòng cấp quyền này trong phần cài đặt.';
   @override
   String get gotoSettings => 'Cài đặt';
 }
@@ -1395,7 +1393,7 @@ class _Translations$dialogs$noFiles$vi extends Translations$dialogs$noFiles$en {
 
   // Translations
   @override
-  String get title => 'Không có tập tin nào được chọn';
+  String get title => 'Chưa chọn tập tin';
   @override
   String get content => 'Vui lòng chọn ít nhất một tập tin.';
 }
@@ -1408,9 +1406,9 @@ class _Translations$dialogs$noPermission$vi extends Translations$dialogs$noPermi
 
   // Translations
   @override
-  String get title => 'Chưa được trao quyền.';
+  String get title => 'Ứng dụng chưa được cấp quyền';
   @override
-  String get content => 'Bạn chưa được trao quyền. Vui lòng trao quyền cho ứng dụng trong cài đặt.';
+  String get content => 'Bạn chưa cấp các quyền cần thiết cho LocalSend. Vui lòng cấp quyền trong phần cài đặt.';
 }
 
 // Path: dialogs.notAvailableOnPlatform
@@ -1423,7 +1421,7 @@ class _Translations$dialogs$notAvailableOnPlatform$vi extends Translations$dialo
   @override
   String get title => 'Không khả dụng';
   @override
-  String get content => 'Tính năng chỉ có trên:';
+  String get content => 'Tính năng này chỉ có trên:';
 }
 
 // Path: dialogs.qr
@@ -1445,15 +1443,15 @@ class _Translations$dialogs$quickActions$vi extends Translations$dialogs$quickAc
 
   // Translations
   @override
-  String get title => 'Thao Tác Nhanh';
+  String get title => 'Thao tác nhanh';
   @override
-  String get counter => 'Bộ đếm';
+  String get counter => 'Đánh số';
   @override
-  String get prefix => 'Tiếp đầu ngữ';
+  String get prefix => 'Tiền tố';
   @override
-  String get padZero => 'Pad with zeros';
+  String get padZero => 'Thêm số 0 vào đầu số thứ tự';
   @override
-  String get sortBeforeCount => 'Sắp xếp theo bảng chữ cái';
+  String get sortBeforeCount => 'Sắp xếp từ A đến Z trước khi đánh số';
   @override
   String get random => 'Ngẫu nhiên';
 }
@@ -1468,8 +1466,7 @@ class _Translations$dialogs$quickSaveNotice$vi extends Translations$dialogs$quic
   @override
   String get title => _root.general.quickSave;
   @override
-  String get content =>
-      'Yêu cầu tập tin đã được chấp thuận tự động. Chú ý rằng bất kỳ ai dùng chung mạng nội bộ với bạn đều có thể gửi tập tin cho bạn.';
+  String get content => 'LocalSend sẽ tự động chấp nhận các yêu cầu gửi tập tin. Bất kỳ ai trong cùng mạng nội bộ cũng có thể gửi tập tin cho bạn.';
 }
 
 // Path: dialogs.quickSaveFromFavoritesNotice
@@ -1483,7 +1480,7 @@ class _Translations$dialogs$quickSaveFromFavoritesNotice$vi extends Translations
   String get title => _root.general.quickSaveFromFavorites;
   @override
   List<String> get content => [
-    'Yêu cầu sẽ được chấp thuận tự động nếu thiết bị nằm trong danh sách yêu thích.',
+    'LocalSend sẽ tự động chấp nhận yêu cầu gửi tập tin từ các thiết bị trong danh sách yêu thích.',
   ];
 }
 
@@ -1508,11 +1505,11 @@ class _Translations$dialogs$sendModeHelp$vi extends Translations$dialogs$sendMod
   @override
   String get title => 'Chế độ gửi';
   @override
-  String get single => 'Gửi tập tin tới một người nhận. Lựa chọn sẽ được xoá sau khi quá trình gửi hoàn thành.';
+  String get single => 'Gửi tập tin cho một người. Sau khi gửi thành công, LocalSend sẽ bỏ chọn tất cả các mục.';
   @override
-  String get multiple => 'Gửi tập tin tới nhiều người nhận. Lựa chọn sẽ không bị xoá.';
+  String get multiple => 'Gửi tập tin cho nhiều người. LocalSend sẽ giữ nguyên các mục đã chọn sau khi gửi xong.';
   @override
-  String get link => 'Người nhận chưa cài đặt LocalSend có thể nhận tập tin bằng cách mở liên kết trong trình duyệt.';
+  String get link => 'Người nhận có thể mở liên kết trong trình duyệt để tải các tập tin đã chọn mà không cần cài đặt LocalSend.';
 }
 
 // Path: dialogs.zoom
@@ -1523,7 +1520,7 @@ class _Translations$dialogs$zoom$vi extends Translations$dialogs$zoom$en {
 
   // Translations
   @override
-  String get title => 'Đường dẫn';
+  String get title => 'Địa chỉ URL';
 }
 
 // Path: settingsTab.general.brightnessOptions
@@ -1588,13 +1585,13 @@ class _Translations$progressPage$total$title$vi extends Translations$progressPag
 
   // Translations
   @override
-  String sending({required Object time}) => 'Tổng tiến độ (${time})';
+  String sending({required Object time}) => 'Tiến độ chung (còn ${time})';
   @override
-  String get finishedError => 'Kết thúc với lỗi';
+  String get finishedError => 'Đã hoàn tất nhưng có lỗi';
   @override
-  String get canceledSender => 'Đã huỷ bởi người gửi';
+  String get canceledSender => 'Người gửi đã hủy';
   @override
-  String get canceledReceiver => 'Đã huỷ bởi người nhận';
+  String get canceledReceiver => 'Người nhận đã hủy';
 }
 
 // Path: whatsNewPage.changes.v1_18_0
@@ -1606,8 +1603,8 @@ class _Translations$whatsNewPage$changes$v1_18_0$vi extends Translations$whatsNe
   // Translations
   @override
   List<String> get changes => [
-    'Mã hóa không còn làm chậm quá trình truyền tệp. Nó đã được bật lại trên thiết bị này nếu trước đây bạn đã tắt.',
-    'Yêu cầu từ các thiết bị yêu thích giờ được chấp nhận tự động. Tính năng này được bật mặc định và có thể tắt trong cài đặt.',
-    'Trên Android, quá trình truyền tệp tiếp tục khi ứng dụng ở chế độ nền hoặc màn hình tắt. Trên iOS, ứng dụng vẫn phải ở trên nền trước.',
+    'Mã hóa không còn làm chậm quá trình truyền tập tin. Nếu trước đây bạn đã tắt mã hóa trên thiết bị này, LocalSend đã bật lại tính năng đó.',
+    'LocalSend tự động chấp nhận yêu cầu từ các thiết bị yêu thích. Tính năng này được bật theo mặc định. Bạn có thể tắt trong phần cài đặt.',
+    'Trên Android, LocalSend vẫn truyền tập tin khi ứng dụng chạy nền hoặc màn hình tắt. Trên iOS, bạn vẫn cần giữ LocalSend mở trên màn hình trong khi truyền.',
   ];
 }
