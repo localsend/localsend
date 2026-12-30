@@ -7,8 +7,11 @@ import 'package:localsend_isolates/util/content_uri_helper.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
+import 'package:photo_manager/photo_manager.dart';
+import 'package:pool/pool.dart';
 
 final _logger = Logger('FileSaver');
+final _iosGalleryWrites = Pool(1);
 
 /// Where an incoming file should be written to.
 /// The actual writing is done by the Rust server which receives either a
@@ -131,7 +134,12 @@ Future<(bool, String?)> saveCachedFileToGallery({
   required Set<String> createdDirectories,
 }) async {
   try {
-    isImage ? await Gal.putImage(cachedPath) : await Gal.putVideo(cachedPath);
+    if (Platform.isIOS) {
+      await saveToIosPhotoLibrary(cachedPath, isImage: isImage);
+    } else {
+      final save = isImage ? Gal.putImage : Gal.putVideo;
+      await save(cachedPath);
+    }
   } on GalException catch (e) {
     _logger.warning('Could not save to gallery (${e.type.name}), moving to destination directory', e);
 
@@ -152,6 +160,29 @@ Future<(bool, String?)> saveCachedFileToGallery({
     _logger.warning('Could not delete cached file after saving to gallery', e);
   }
   return (true, null);
+}
+
+Future<void> saveToIosPhotoLibrary(String path, {required bool isImage}) {
+  final save = isImage ? Gal.putImage : Gal.putVideo;
+  // Gal creates the album when needed. Serialize saves so the first batch creates it once.
+  return _iosGalleryWrites.withResource(() async {
+    const requestOption = PermissionRequestOption();
+    var permission = await PhotoManager.getPermissionState(requestOption: requestOption);
+    if (permission == PermissionState.notDetermined) {
+      permission = await PhotoManager.requestPermissionExtend(requestOption: requestOption);
+    }
+
+    // Limited access cannot reliably see an existing album with the same name.
+    if (permission == PermissionState.authorized) {
+      try {
+        await save(path, album: 'LocalSend');
+        return;
+      } on GalException catch (e) {
+        _logger.warning('Could not save to the LocalSend album, saving to the photo library', e);
+      }
+    }
+    await save(path);
+  });
 }
 
 /// Turns the peer-supplied [fileName] into a relative name that stays inside
