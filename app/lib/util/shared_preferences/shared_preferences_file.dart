@@ -39,14 +39,17 @@ class SharedPreferencesFile extends SharedPreferencesStorePlatform {
   }
 
   Map<String, Object> _getAll() {
-    // A directory at the settings path is an access error, not a new profile.
-    if (FileSystemEntity.typeSync(_file.path) == FileSystemEntityType.notFound) {
+    // A path lookup can report notFound even when access is denied.
+    final List<int> bytes;
+    try {
+      bytes = _file.readAsBytesSync();
+    } on PathNotFoundException {
       return {};
     }
 
     // Decode explicitly so malformed UTF-8 and JSON share the same recovery
     // path, while file access errors still reach the caller.
-    final data = jsonDecode(utf8.decode(_file.readAsBytesSync()));
+    final data = jsonDecode(utf8.decode(bytes));
     if (data is! Map<String, dynamic> || data.values.contains(null)) {
       throw const FormatException('Expected a preferences object with non-null values');
     }

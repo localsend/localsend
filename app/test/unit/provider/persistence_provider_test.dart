@@ -34,6 +34,18 @@ class _FileStore extends Fake implements SharedPreferencesStorePlatform {
   }
 }
 
+class _UnreadableFile extends Fake implements File {
+  final FileSystemException error;
+
+  _UnreadableFile(this.error);
+
+  @override
+  String get path => error.path!;
+
+  @override
+  Uint8List readAsBytesSync() => throw error;
+}
+
 class _FailingStore extends Fake implements SharedPreferencesStorePlatform {
   final FileSystemException error;
 
@@ -148,6 +160,21 @@ void main() {
       expect(prefs.getString('ls_alias'), 'Legacy');
       expect(legacy.existsSync(), isTrue);
       expect(current.existsSync(), isFalse);
+    });
+
+    test('a failed path lookup cannot hide a permission error', () async {
+      current.createSync(recursive: true);
+      current.writeAsStringSync('{"flutter.ls_alias":"Desktop"}');
+      final error = FileSystemException('Read failed', current.path, const OSError('Access denied', 13));
+
+      final read = IOOverrides.runZoned(
+        () => readPreferences(SharedPreferencesFile(filePath: current.path)),
+        fseGetTypeSync: (_, _) => FileSystemEntityType.notFound,
+        createFile: (_) => _UnreadableFile(error),
+      );
+
+      await expectLater(read, throwsA(same(error)));
+      expect(current.readAsStringSync(), '{"flutter.ls_alias":"Desktop"}');
     });
 
     test('propagates file access failures', () async {
