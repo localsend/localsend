@@ -17,8 +17,8 @@ use crate::{Args, Command};
 use crossterm::event::{Event, KeyEvent, KeyEventKind};
 use keys::{Intent, KeyDecoder};
 use localsend::discovery::{
-    DEFAULT_DISCOVERY_TIMEOUT, DeviceIdentity, DiscoveryConfig, DiscoveryEvent, DiscoveryHandle,
-    HttpChannel,
+    DEFAULT_DISCOVERY_TIMEOUT, DeviceChannel, DeviceIdentity, DiscoveryConfig, DiscoveryEvent,
+    DiscoveryHandle, HttpChannel,
 };
 use localsend::http::server::v2::ServerEventV2;
 use localsend::http::server::web::{WebConfig, WebDownloadEvent};
@@ -27,12 +27,13 @@ use localsend::model::discovery::ProtocolType;
 use localsend::multicast::{DEFAULT_MULTICAST_GROUP, DEFAULT_MULTICAST_GROUP_V6, DEFAULT_PORT};
 use localsend::util::interface::{InterfaceFilter, local_interface_addresses};
 use receive::{Answer, PendingReceive, ReceiveSession};
-use sending::SendState;
+use sending::{Payload, SendState};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use target::TargetSelector;
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::task::TaskTracker;
 
 /// Everything that can happen to the application.
 pub enum AppEvent {
@@ -58,6 +59,15 @@ pub enum AppEvent {
         result: Result<(), String>,
     },
 
+    /// The first request of the send task had an outcome: the device
+    /// answered (`Ok`), or it could not be reached over `channel` (`Err`
+    /// with the reason).
+    SendDialed {
+        fingerprint: String,
+        channel: DeviceChannel,
+        result: Result<(), String>,
+    },
+
     /// The send task created its upload session.
     SendSessionStarted {
         session_id: String,
@@ -75,24 +85,34 @@ pub enum AppEvent {
 }
 
 pub async fn run(args: Args) -> anyhow::Result<()> {
-    let (preselected, target) = match &args.command {
-        Some(Command::Send { to, paths }) => (
-            paths.clone(),
-            to.as_deref().map(TargetSelector::parse).transpose()?,
-        ),
-        None => (Vec::new(), None),
+    let (payload, target) = match &args.command {
+        Some(Command::Send { to, text, paths }) => {
+            let payload = match text {
+                Some(text) => Payload::Text(sending::read_text(text)?),
+                None => Payload::Files(paths.clone()),
+            };
+            (
+                payload,
+                to.as_deref().map(TargetSelector::parse).transpose()?,
+            )
+        }
+        None => (Payload::Files(Vec::new()), None),
     };
-    for path in &preselected {
-        anyhow::ensure!(
-            path.is_file() || path.is_dir(),
-            "Not a file or directory: {}",
-            path.display()
-        );
+    if let Payload::Files(paths) = &payload {
+        for path in paths {
+            anyhow::ensure!(
+                path.is_file() || path.is_dir(),
+                "Not a file or directory: {}",
+                path.display()
+            );
+        }
     }
     let storage = storage::Repository::load(&args)?;
-    match target {
-        Some(target) => headless::run(storage, target, preselected).await,
-        None => run_interactive(storage, preselected).await,
+    match (target, payload) {
+        (Some(target), payload) => headless::run(storage, target, payload).await,
+        (None, Payload::Files(preselected)) => run_interactive(storage, preselected).await,
+        // clap only accepts `--text` together with `--to`.
+        (None, Payload::Text(_)) => unreachable!("--text requires --to"),
     }
 }
 
@@ -255,11 +275,20 @@ struct App {
     /// The hotkeys (1-9) of the devices in the discovery store.
     slots: Slots,
 
+    /// The devices that were logged as announcing themselves but out of
+    /// reach.
+    unreachable: discovery::UnreachableNotices,
+
     /// Config, identity and paired devices, see [`storage::Repository`].
     storage: storage::Repository,
 
     pending: Option<PendingReceive>,
     receive: Option<ReceiveSession>,
+
+    /// The uploads being received, including those of a cancelled session that
+    /// still have to remove their incomplete file.
+    uploads: TaskTracker,
+
     send: Option<SendState>,
     overlay: Overlay,
 
@@ -329,9 +358,11 @@ async fn run_interactive(
         keys: KeyDecoder::new(),
         discovery: discovery.clone(),
         slots: Slots::new(),
+        unreachable: discovery::UnreachableNotices::new(),
         storage,
         pending: None,
         receive: None,
+        uploads: TaskTracker::new(),
         send: None,
         overlay: Overlay::None,
         preselected,
@@ -373,6 +404,8 @@ async fn run_interactive(
         discovery_stop_tx,
     )
     .await;
+    app.uploads.close();
+    let _ = tokio::time::timeout(Duration::from_secs(1), app.uploads.wait()).await;
     match app.exit_error.take() {
         Some(error) => Err(error),
         None => Ok(()),
@@ -393,6 +426,23 @@ impl App {
                 file_id,
                 result,
             } => self.receive_file_result(session_id, file_id, result),
+            AppEvent::SendDialed {
+                fingerprint,
+                channel,
+                result,
+            } => {
+                // Comes back as a discovery event, like every observation.
+                self.discovery
+                    .report_outbound(&fingerprint, channel, result);
+                // Saved right away: in `send` mode, `SendEnded` may quit
+                // before that discovery event is handled.
+                discovery::refresh_paired_channels(
+                    &mut self.ui,
+                    &mut self.storage.paired,
+                    &self.discovery,
+                    &fingerprint,
+                );
+            }
             AppEvent::SendSessionStarted {
                 session_id,
                 accepted_bytes,

@@ -1,13 +1,10 @@
 # LocalSend
 
 [![CI 状态][ci-badge]][ci-workflow]
-[![Translations][translate-badge]][translate-link]
 [![Packaging status][packaging-badge]][packaging-link]
 
 [ci-badge]: https://github.com/localsend/localsend/actions/workflows/ci.yml/badge.svg
 [ci-workflow]: https://github.com/localsend/localsend/actions/workflows/ci.yml
-[translate-badge]: https://hosted.weblate.org/widget/localsend/app/svg-badge.svg
-[translate-link]: https://hosted.weblate.org/engage/localsend/
 [packaging-badge]: https://repology.org/badge/tiny-repos/localsend.svg
 [packaging-link]: https://repology.org/project/localsend/versions
 
@@ -68,8 +65,6 @@ LocalSend 是一个跨平台应用程序，使用 REST API 和 HTTPS 加密实�
 
 了解更多关于[发行渠道][]的信息。
 
-Windows 二进制文件已签名。了解更多关于[代码签名政策][]的信息。
-
 [windows store]: https://www.microsoft.com/store/apps/9NCB4Z0TZ6RR
 [app store]: https://apps.apple.com/us/app/localsend/id1661733229
 [play store]: https://play.google.com/store/apps/details?id=org.localsend.localsend_app
@@ -85,14 +80,13 @@ Windows 二进制文件已签名。了解更多关于[代码签名政策][]的�
 [aur]: https://aur.archlinux.org/packages/localsend-bin
 [latest]: https://github.com/localsend/localsend/releases/latest
 [发行渠道]: https://github.com/localsend/localsend/blob/main/CONTRIBUTING.md#distribution
-[代码签名政策]: https://github.com/localsend/localsend/blob/main/CODE_SIGNING.md
 
 **兼容性**
 
 | 平台    | 最低版本   | 备注                                                                                                                           |
 |---------|------------|--------------------------------------------------------------------------------------------------------------------------------|
-| Android | 5.0        | -                                                                                                                              |
-| iOS     | 12.0       | -                                                                                                                              |
+| Android | 7.0        | 最后一个支持 Android 5 和 6 的版本是 v1.17.0。                                                                                   |
+| iOS     | 13.0       | 最后一个支持 iOS 12 的版本是 v1.17.0。                                                                                          |
 | macOS   | 11 Big Sur | 请使用 OpenCore Legacy Patcher 2.0.2 （见 [#1005](https://github.com/localsend/localsend/issues/1005#issuecomment-2449899384)） |
 | Windows | 10         | 最后一个支持 Windows 7 的版本是 v1.15.4 。未来也许会将更新的版本向后移植至兼容 Windows 7 。                                    |
 | Linux   | 不适用     | 依赖：Gnome：`xdg-desktop-portal` 和 `xdg-desktop-portal-gtk`；KDE：`xdg-desktop-portal` 和 `xdg-desktop-portal-kde`           |
@@ -157,6 +151,21 @@ LocalSend 使用安全通信协议，允许设备通过 REST API 进行通信。
 ## 命令行界面
 
 LocalSend CLI 是一个基于 LocalSend 协议 v2 的终端客户端。
+
+在 macOS 和 Linux 上，使用 [Homebrew](https://brew.sh) 安装 CLI：
+
+```shell
+brew update
+brew install localsend-cli
+```
+
+如需升级已安装的 CLI：
+
+```shell
+brew update
+brew upgrade localsend-cli
+```
+
 运行 `localsend-cli --help` 查看所有可用选项和快捷键。
 
 使用 `send` 命令发送一个或多个文件、目录，或两者混合：
@@ -184,15 +193,9 @@ localsend-cli send --to 192.168.27.26 report.pdf
 
 ### 翻译
 
-你可以帮助将此应用程序翻译成其他语言。我们使用 [Weblate](https://hosted.weblate.org/projects/localsend/app) 平台来管理翻译。
+你可以帮助将此应用程序翻译成其他语言：fork 这个仓库并提交拉取请求即可。
 
-另外，你也可以 fork 这个仓库并手动添加翻译。
-
-翻译在 [app/assets/i18n](https://github.com/localsend/localsend/tree/main/app/assets/i18n) 目录。编辑 `_missing_translations_<locale>.json` 或 `strings_<locale>.i18n.json` 文件来添加或更新翻译。
-
-<a href="https://hosted.weblate.org/engage/localsend/">
-<img src="https://hosted.weblate.org/widget/localsend/app/multi-auto.svg" alt="Translation status" />
-</a>
+翻译在 [app/assets/i18n](https://github.com/localsend/localsend/tree/main/app/assets/i18n) 目录。编辑 `_missing_translations_<locale>.json` 或 `<locale>.json` 文件来添加或更新翻译。
 
 **_注意：_ 用 `@` 装饰的字段不是用于翻译的；它们在应用程序中没有任何用处，仅仅是关于文件的信息性文本或为翻译者提供上下文。**
 
@@ -212,7 +215,7 @@ localsend-cli send --to 192.168.27.26 report.pdf
 | 设备不可见 | macOS, iOS     | 任何            | 尝试在系统设置中的“隐私”下切换“本地网络”权限。                               |
 | 设备不可见 | 任何           | 任何            | 如果开启了 VPN，请允许本地/局域网流量，或暂时关闭 VPN。部分 VPN 默认会阻止本地网络连接。 |
 | 设备不可见 | 任何           | 任何            | 使用手动发送直接输入接收端的 IP 地址。如果可行，请将该设备添加到收藏，之后会直接探测它。 |
-| 速度太慢   | 任何           | 任何            | 使用 5 Ghz 频段；关闭发送和接收端设备的数据加密。                            |
+| 速度太慢   | 任何           | 任何            | 使用 5 Ghz 频段。                                                            |
 | 速度太慢   | 任何           | 安卓            | 已知的问题。见 https://github.com/flutter-cavalry/saf_stream/issues/4       |
 
 ## 构建

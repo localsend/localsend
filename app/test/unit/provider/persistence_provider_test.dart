@@ -1,54 +1,77 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
-import 'package:localsend_app/util/shared_preferences/shared_preferences_portable.dart';
+import 'package:localsend_app/util/shared_preferences/shared_preferences_file.dart';
+import 'package:mockito/mockito.dart';
 import 'package:path/path.dart' as path;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:test/test.dart';
 
-class _MockPortableStore extends SharedPreferencesPortable {
-  final String customPath;
+class _SupportDirectory extends PathProviderPlatform {
+  final String directory;
 
-  _MockPortableStore(this.customPath);
-
-  @override
-  bool exists() => File(customPath).existsSync();
+  _SupportDirectory(this.directory);
 
   @override
-  String getPath() => customPath;
+  Future<String?> getApplicationSupportPath() async => directory;
+}
+
+class _FileStore extends Fake implements SharedPreferencesStorePlatform {
+  final File file;
+
+  _FileStore(this.file);
+
+  @override
+  Future<Map<String, Object>> getAll() async {
+    if (!file.existsSync()) {
+      return {};
+    }
+    return (jsonDecode(file.readAsStringSync()) as Map).cast<String, Object>();
+  }
 }
 
 void main() {
   late Directory tempDir;
+  late File settings;
 
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('localsend_persistence_test_');
-  });
-
-  tearDown(() {
-    if (tempDir.existsSync()) {
+    settings = File(path.join(tempDir.path, 'shared_preferences.json'));
+    final previousProvider = PathProviderPlatform.instance;
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    PathProviderPlatform.instance = _SupportDirectory(tempDir.path);
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      PathProviderPlatform.instance = previousProvider;
       tempDir.deleteSync(recursive: true);
-    }
+    });
   });
 
-  test('deleteCorruptedPreferences should delete existing portable settings file', () async {
-    final corruptSettingsFile = File(path.join(tempDir.path, 'settings.json'));
-    corruptSettingsFile.writeAsStringSync('{invalid json: true,');
-    expect(corruptSettingsFile.existsSync(), isTrue);
+  test('retries the preferences read after removing malformed JSON', () async {
+    settings.writeAsStringSync('{invalid json');
+    final portable = File(path.join(tempDir.path, 'settings.json'))..writeAsStringSync('{}');
 
-    final portableStore = _MockPortableStore(corruptSettingsFile.path);
-    await deleteCorruptedPreferences(portableStore: portableStore);
-
-    expect(corruptSettingsFile.existsSync(), isFalse);
+    expect(await readPreferences(_FileStore(settings)), isEmpty);
+    expect(settings.existsSync(), isFalse);
+    expect(portable.existsSync(), isTrue);
   });
 
-  test('deleteCorruptedPreferences should not fail when portable settings file does not exist', () async {
-    final nonExistentFile = File(path.join(tempDir.path, 'does_not_exist.json'));
-    expect(nonExistentFile.existsSync(), isFalse);
+  test('preserves valid preferences in an unversioned profile', () async {
+    settings.writeAsStringSync('{"flutter.ls_quick_save":"on"}');
 
-    final portableStore = _MockPortableStore(nonExistentFile.path);
-    expect(
-      () async => await deleteCorruptedPreferences(portableStore: portableStore),
-      returnsNormally,
-    );
+    expect(await readPreferences(_FileStore(settings)), {'flutter.ls_quick_save': 'on'});
+    expect(settings.existsSync(), isTrue);
+  });
+
+  test('a corrupt portable file leaves the native preferences intact', () async {
+    settings.writeAsStringSync('{}');
+    final portable = File(path.join(tempDir.path, 'settings.json'))..writeAsStringSync('{invalid json');
+    final store = SharedPreferencesFile(filePath: portable.path);
+
+    expect(await readPreferences(store), isEmpty);
+    expect(settings.existsSync(), isTrue);
   });
 }

@@ -80,6 +80,9 @@ class ExtensionController: NSViewController {
     }
     
     override func loadView() {
+        // The share service lays out the extension's view even though nothing is shown, and raises an
+        // exception that ends the extension if there is none.
+        view = NSView(frame: .zero)
         Task { @MainActor in // Not sure if this is needed, but added just in case.
             do {
                 extensionContext!.completeRequest(
@@ -97,20 +100,40 @@ class ExtensionController: NSViewController {
 
 extension NSItemProvider: @unchecked Sendable {}
 
-fileprivate func isAppRunning(at url: URL) -> Bool {
-    NSWorkspace.shared.runningApplications.contains { $0.bundleURL == url }
+/// Opens a file with the given app. The app is launched if it is not running.
+///
+/// Returns when Launch Services has handed the file to the app, or after `timeout` seconds. The extension can be
+/// ended as soon as it completes its request, so it has to wait: an open that is still in flight is lost then.
+func open(_ fileURL: URL, withAppAt appURL: URL, timeout: TimeInterval = 3) async {
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        let once = ResumeOnce(continuation)
+        NSWorkspace.shared.open([fileURL], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if let error {
+                print("Error opening \(fileURL) with the application: \(error.localizedDescription)")
+            }
+            once.resume()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+            once.resume()
+        }
+    }
 }
 
-func launchAppIfNeeded(appURL: URL) {
-    guard !isAppRunning(at: appURL) else { return }
-    NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration()) { (app, error) in
-        if let error = error {
-            print("Error opening the application: \(error.localizedDescription)")
-        } else if let app = app {
-            print("Application opened successfully: \(app.bundleIdentifier ?? "")")
-        } else {
-            print("Failed to open the application for an unknown reason")
-        }
+/// Resumes a continuation exactly once, whichever caller comes first.
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(_ continuation: CheckedContinuation<Void, Never>) {
+        self.continuation = continuation
+    }
+
+    func resume() {
+        lock.lock()
+        let continuation = self.continuation
+        self.continuation = nil
+        lock.unlock()
+        continuation?.resume()
     }
 }
 

@@ -9,6 +9,7 @@ import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
+import 'package:localsend_app/widget/custom_checkbox.dart';
 import 'package:localsend_app/widget/dialogs/pin_dialog.dart';
 import 'package:localsend_app/widget/dialogs/qr_dialog.dart';
 import 'package:localsend_app/widget/dialogs/zoom_dialog.dart';
@@ -335,7 +336,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                   children: [
                     Text(t.webSharePage.encryption, style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(width: 10),
-                    Checkbox(
+                    CustomCheckbox(
                       value: _encrypted,
                       onChanged: (value) {
                         _init(encrypted: value == true);
@@ -353,7 +354,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                   children: [
                     Text(t.webSharePage.autoAccept, style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(width: 10),
-                    Checkbox(
+                    CustomCheckbox(
                       value: webDownloadState != null ? webDownloadState.autoAccept : settings.receiveViaLinkAutoAccept,
                       onChanged: (value) async {
                         if (webDownloadState != null) {
@@ -370,7 +371,7 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                   children: [
                     Text(t.webSharePage.requirePin, style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(width: 10),
-                    Checkbox(
+                    CustomCheckbox(
                       value: pin != null,
                       onChanged: (value) async {
                         if (pin != null) {

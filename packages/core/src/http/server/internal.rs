@@ -1,12 +1,17 @@
+use crate::http::server::common::collect_to_json::CollectToJson;
 use crate::http::server::common::error::AppError;
 use crate::http::server::common::query::parse_query;
 use crate::http::server::common::response::{empty_body, BoxedBody};
 use crate::http::server::AppState;
-use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper::{Request, Response, StatusCode};
 use serde::Deserialize;
 use tokio::sync::mpsc;
+
+/// The body limit of the show route: it carries the launch arguments, which may
+/// be thousands of file paths. The route requires the show token, so only the
+/// application itself gets this far.
+const SHOW_BODY_LIMIT: usize = 16 * 1024 * 1024;
 
 /// Configuration for application-internal endpoints.
 pub struct InternalConfig {
@@ -63,7 +68,7 @@ pub(crate) async fn show(
         ));
     }
 
-    let body = req.into_body().collect().await?.to_bytes();
+    let body = req.into_body().collect_limited(SHOW_BODY_LIMIT).await?;
     let payload = if body.is_empty() {
         ShowRequest::default()
     } else {

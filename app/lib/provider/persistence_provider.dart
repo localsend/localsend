@@ -45,72 +45,24 @@ String get _windowsLegacyFile {
 }
 
 @visibleForTesting
-Future<void> deleteCorruptedPreferences({
-  required SharedPreferencesPortable portableStore,
-}) async {
-  if (portableStore.exists()) {
-    try {
-      final file = File(portableStore.getPath());
-      if (file.existsSync()) {
-        file.deleteSync();
-        _logger.info('Deleted corrupted portable settings file at ${file.path}');
-      }
-    } catch (e) {
-      _logger.warning('Failed to delete portable settings file', e);
-    }
-  }
-
-  if (checkPlatform([TargetPlatform.windows])) {
-    try {
-      final file = File(_windowsFile);
-      if (file.existsSync()) {
-        file.deleteSync();
-        _logger.info('Deleted corrupted Windows settings file at ${file.path}');
-      }
-    } catch (e) {
-      _logger.warning('Failed to delete Windows settings file', e);
-    }
-    try {
-      final legacyFile = File(_windowsLegacyFile);
-      if (legacyFile.existsSync()) {
-        legacyFile.deleteSync();
-        _logger.info('Deleted corrupted Windows legacy settings file at ${legacyFile.path}');
-      }
-    } catch (e) {
-      _logger.warning('Failed to delete Windows legacy settings file', e);
-    }
-  }
-
-  if (checkPlatform([TargetPlatform.linux, TargetPlatform.macOS])) {
-    final candidateDirs = <String>[];
-    try {
-      final supportDir = await path_provider.getApplicationSupportDirectory();
-      candidateDirs.add(supportDir.path);
-    } catch (e) {
-      _logger.warning('Failed to get application support directory', e);
+Future<Map<String, Object>> readPreferences(SharedPreferencesStorePlatform store) async {
+  try {
+    return await store.getAll();
+  } on FormatException catch (error) {
+    if (store is SharedPreferencesFile || !checkPlatform([TargetPlatform.linux, TargetPlatform.macOS])) {
+      rethrow;
     }
 
-    if (checkPlatform([TargetPlatform.linux])) {
-      final home = Platform.environment['HOME'];
-      final xdgDataHome = Platform.environment['XDG_DATA_HOME'] ?? (home != null ? '$home/.local/share' : null);
-      if (xdgDataHome != null) {
-        candidateDirs.add(path.join(xdgDataHome, 'org.localsend.localsend_app'));
-        candidateDirs.add(path.join(xdgDataHome, 'localsend_app'));
-        candidateDirs.add(path.join(xdgDataHome, 'localsend'));
-      }
+    // The Linux plugin reads shared_preferences.json from application support.
+    // Retry the same store so portable and legacy profiles stay independent.
+    final directory = await path_provider.getApplicationSupportDirectory();
+    final file = File(path.join(directory.path, 'shared_preferences.json'));
+    if (!await file.exists()) {
+      rethrow;
     }
-
-    for (final dirPath in candidateDirs) {
-      try {
-        final file = File(path.join(dirPath, 'shared_preferences.json'));
-        if (file.existsSync()) {
-          file.deleteSync();
-          _logger.info('Deleted corrupted settings file at ${file.path}');
-        }
-      } catch (e) {
-        _logger.warning('Failed to delete settings file in $dirPath', e);
-      }
-    }
+    _logger.warning('Recovering corrupted preferences at ${file.path}', error);
+    await file.delete();
+    return store.getAll();
   }
 }
 
@@ -136,6 +88,7 @@ const _windowOffsetY = 'ls_window_offset_y';
 const _windowWidth = 'ls_window_width';
 const _windowHeight = 'ls_window_height';
 const _saveWindowPlacement = 'ls_save_window_placement';
+const _alwaysOnTop = 'ls_always_on_top';
 
 // Settings
 const _showToken = 'ls_show_token';
@@ -182,8 +135,6 @@ class PersistenceService {
   static Future<PersistenceService> initialize({
     required bool supportsDynamicColors,
   }) async {
-    SharedPreferences prefs;
-
     final portableStore = SharedPreferencesPortable();
     bool usingLegacyStore = false;
     if (checkPlatform(const [TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS]) && portableStore.exists()) {
@@ -200,39 +151,23 @@ class PersistenceService {
       }
     }
 
-    bool isFirstAppStart = false;
-    try {
-      final existingVersion = (await SharedPreferencesStorePlatform.instance.getAll())['flutter.$_version'] as int?;
-      _logger.info('Existing version: $existingVersion');
-      if (existingVersion == null && !usingLegacyStore) {
-        isFirstAppStart = true;
-        await SharedPreferencesStorePlatform.instance.setValue('Int', 'flutter.$_version', _latestVersion);
-      } else {
-        isFirstAppStart = false;
-        final fromVersion = existingVersion ?? 1;
-        if (fromVersion < _latestVersion) {
-          await _runMigrations(fromVersion);
-        }
-      }
-
-      prefs = await SharedPreferences.getInstance();
-    } catch (e) {
-      _logger.warning('Could not initialize SharedPreferences, trying to delete corrupted settings file', e);
-      await deleteCorruptedPreferences(portableStore: portableStore);
-      if (portableStore.exists()) {
-        SharedPreferencesStorePlatform.instance = SharedPreferencesPortable();
-      } else if (defaultTargetPlatform == TargetPlatform.windows) {
-        SharedPreferencesStorePlatform.instance = SharedPreferencesFile(filePath: _windowsFile);
-      }
-      isFirstAppStart = true;
-      try {
-        await SharedPreferencesStorePlatform.instance.setValue('Int', 'flutter.$_version', _latestVersion);
-        prefs = await SharedPreferences.getInstance();
-      } catch (retryError) {
-        _logger.severe('Failed to recover from corrupted SharedPreferences', retryError);
-        throw Exception('Could not initialize SharedPreferences');
+    final existingPrefs = await readPreferences(SharedPreferencesStorePlatform.instance);
+    final version = existingPrefs['flutter.$_version'];
+    final existingVersion = version is int ? version : null;
+    _logger.info('Existing version: $existingVersion');
+    final isFirstAppStart = existingVersion == null && !usingLegacyStore && !existingPrefs.keys.any((key) => key.startsWith('flutter.ls_'));
+    if (isFirstAppStart) {
+      await SharedPreferencesStorePlatform.instance.setValue('Int', 'flutter.$_version', _latestVersion);
+    } else {
+      // Unversioned profiles in the current store may already contain string modes.
+      // Only apply the repair migration; older migrations would replace those modes.
+      final fromVersion = existingVersion ?? (usingLegacyStore ? 1 : 3);
+      if (fromVersion < _latestVersion) {
+        await _runMigrations(fromVersion);
       }
     }
+
+    final prefs = await SharedPreferences.getInstance();
 
     // Locale configuration upon persistence initialisation to prevent unlocalised Alias generation
     final persistedLocale = prefs.getString(_localeKey);
@@ -474,7 +409,7 @@ class PersistenceService {
   }
 
   bool getCreateChecksums() {
-    return _prefs.getBool(_createChecksums) ?? true;
+    return _prefs.getBool(_createChecksums) ?? false;
   }
 
   Future<void> setCreateChecksums(bool createChecksums) async {
@@ -635,6 +570,14 @@ class PersistenceService {
   bool getSaveWindowPlacement() {
     if (!checkPlatformIsNotWaylandDesktop()) return false;
     return _prefs.getBool(_saveWindowPlacement) ?? true;
+  }
+
+  Future<void> setAlwaysOnTop(bool alwaysOnTop) async {
+    await _prefs.setBool(_alwaysOnTop, alwaysOnTop);
+  }
+
+  bool getAlwaysOnTop() {
+    return _prefs.getBool(_alwaysOnTop) ?? false;
   }
 
   Future<void> setEnableAnimations(bool enableAnimations) async {

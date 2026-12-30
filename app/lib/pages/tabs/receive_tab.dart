@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
+import 'package:localsend_app/pages/changelog_page.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/receive_history_page.dart';
@@ -9,10 +11,12 @@ import 'package:localsend_app/provider/animation_provider.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/provider/whats_new_provider.dart';
 import 'package:localsend_app/util/ip_helper.dart';
 import 'package:localsend_app/widget/animations/initial_fade_transition.dart';
 import 'package:localsend_app/widget/column_list_view.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
+import 'package:localsend_app/widget/dialogs/whats_new_dialog.dart';
 import 'package:localsend_app/widget/local_send_logo.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_app/widget/rotating_widget.dart';
@@ -135,6 +139,64 @@ class _ReceiveTabState extends State<ReceiveTab> {
   }
 }
 
+/// Announces the release the app was just updated to, see [whatsNewBannerProvider].
+class _WhatsNewBanner extends StatelessWidget {
+  const _WhatsNewBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final release = context.watch(whatsNewBannerProvider);
+    if (release == null) {
+      return const SizedBox();
+    }
+
+    void dismiss() => context.ref.notifier(whatsNewBannerProvider).setState((_) => null);
+
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.only(right: 8),
+      clipBehavior: Clip.antiAlias,
+      shape: const StadiumBorder(),
+      color: colors.secondaryContainerIfDark,
+      child: InkWell(
+        onTap: () async {
+          final ref = context.ref;
+          final showChangelog = await WhatsNewDialog.open(context, release);
+          // Dismissing removes this widget, so the context is no longer usable afterwards.
+          ref.notifier(whatsNewBannerProvider).setState((_) => null);
+          if (showChangelog) {
+            await ref.global.dispatchAsync(NavigateAction.push(const ChangelogPage()));
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.auto_awesome, size: 18, color: colors.primary),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  t.whatsNewPage.title(version: release.version),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              IconButton(
+                onPressed: dismiss,
+                tooltip: t.general.close,
+                iconSize: 18,
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _CornerButtons extends StatelessWidget {
   final bool showAdvanced;
   final bool showHistoryButton;
@@ -155,6 +217,15 @@ class _CornerButtons extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
+            // The info box would cover the banner, so it is hidden together with the history button.
+            if (!showAdvanced)
+              Flexible(
+                child: AnimatedOpacity(
+                  opacity: showHistoryButton ? 1 : 0,
+                  duration: const Duration(milliseconds: 200),
+                  child: const _WhatsNewBanner(),
+                ),
+              ),
             if (!showAdvanced)
               AnimatedOpacity(
                 opacity: showHistoryButton ? 1 : 0,

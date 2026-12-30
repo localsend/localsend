@@ -34,6 +34,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
   final _aliasController = TextEditingController();
   bool _fetching = false;
   String? _error;
+  String? _portError;
 
   @override
   void initState() {
@@ -88,6 +89,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
             const SizedBox(height: 5),
             TextFormField(
               controller: _portController,
+              decoration: InputDecoration(errorText: _portError),
               enabled: !_fetching,
               keyboardType: TextInputType.number,
             ),
@@ -154,9 +156,12 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                     return;
                   }
 
-                  if (_portController.text.isEmpty) {
+                  final port = int.tryParse(_portController.text);
+                  if (port == null || port < 1 || port > 65535) {
+                    setState(() => _portError = t.dialogs.favoriteEditDialog.invalidPort);
                     return;
                   }
+                  setState(() => _portError = null);
 
                   if (widget.favorite != null) {
                     // Update existing favorite
@@ -172,16 +177,18 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                           UpdateFavoriteAction(
                             existingFavorite.copyWith(
                               ip: _ipController.text,
-                              port: int.parse(_portController.text),
+                              port: port,
                               alias: trimmedNewAlias,
                               customAlias: existingFavorite.customAlias || trimmedNewAlias != existingFavorite.alias,
                             ),
                           ),
                         );
+                    if (context.mounted) {
+                      context.pop();
+                    }
                   } else {
                     // Add new favorite
                     final ip = _ipController.text;
-                    final port = int.parse(_portController.text);
                     final https = ref.read(settingsProvider).https;
                     setState(() {
                       _fetching = true;
@@ -189,15 +196,22 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
 
                     try {
                       final payload = ref.read(deviceFullInfoProvider).toRegisterDto();
-                      final response = await ref
-                          .read(httpProvider)
-                          .discovery
-                          .register(
-                            protocol: https ? ProtocolType.https : ProtocolType.http,
-                            ip: ip,
-                            port: port,
-                            payload: payload,
-                          );
+                      // A device picked from the list is already known by its fingerprint,
+                      // so nobody else answering on its address may be saved in its place.
+                      // An address typed in by hand is trusted on first use.
+                      final knownFingerprint = widget.prefilledDevice?.fingerprint;
+                      final http = ref.read(httpProvider);
+                      final response = await (knownFingerprint != null ? http.pinnedTo(knownFingerprint) : http.discovery).register(
+                        protocol: https ? ProtocolType.https : ProtocolType.http,
+                        ip: ip,
+                        port: port,
+                        payload: payload,
+                      );
+
+                      // Without encryption there is no certificate to pin, so the claimed fingerprint is all there is to compare.
+                      if (knownFingerprint != null && response.fingerprint != knownFingerprint) {
+                        throw StateError('The device at $ip:$port is not the selected device.');
+                      }
 
                       final name = _aliasController.text.trim();
 
@@ -206,9 +220,9 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                           .dispatchAsync(
                             AddFavoriteAction(
                               FavoriteDevice.fromValues(
-                                fingerprint: response.body.token,
+                                fingerprint: response.fingerprint,
                                 ip: _ipController.text,
-                                port: int.parse(_portController.text),
+                                port: port,
                                 alias: name.isEmpty ? response.body.alias : name,
                               ),
                             ),
@@ -218,6 +232,10 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                         context.pop();
                       }
                     } catch (e) {
+                      if (!mounted) {
+                        // The dialog was closed while the request was running.
+                        return;
+                      }
                       setState(() {
                         _fetching = false;
                         _error = e.toString();
