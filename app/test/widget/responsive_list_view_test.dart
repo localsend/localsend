@@ -50,6 +50,42 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a small movement after a pause does not fling the list on macOS', variant: TargetPlatformVariant.only(TargetPlatform.macOS), (
+    tester,
+  ) async {
+    final position = await pump(tester, lists['children']!());
+    final gesture = await tester.startGesture(const Offset(400, 400), kind: PointerDeviceKind.mouse);
+    await gesture.moveBy(const Offset(0, -40), timeStamp: const Duration(milliseconds: 8));
+    await gesture.moveBy(const Offset(0, -80), timeStamp: const Duration(milliseconds: 16));
+    expect(position.pixels, greaterThan(0));
+
+    for (final ms in [116, 124, 132]) {
+      await gesture.moveBy(const Offset(0, -3), timeStamp: Duration(milliseconds: ms));
+    }
+    final beforeRelease = position.pixels;
+    await gesture.up(timeStamp: const Duration(milliseconds: 132));
+    await tester.pumpAndSettle();
+
+    expect(position.pixels, beforeRelease);
+  });
+
+  testWidgets('pressing and holding stops a moving list on macOS', variant: TargetPlatformVariant.only(TargetPlatform.macOS), (tester) async {
+    final position = await pump(tester, lists['children']!());
+
+    await tester.flingFrom(const Offset(400, 400), const Offset(0, -200), 1000, deviceKind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(position.isScrollingNotifier.value, true);
+
+    final before = position.pixels;
+    final gesture = await tester.startGesture(const Offset(400, 300), kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(position.pixels, before);
+    expect(position.isScrollingNotifier.value, false);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('an unsteady click still presses the button on macOS', variant: TargetPlatformVariant.only(TargetPlatform.macOS), (tester) async {
     final position = await pump(tester, lists['children']!());
 

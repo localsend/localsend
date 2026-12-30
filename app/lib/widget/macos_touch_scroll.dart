@@ -27,6 +27,7 @@ class MacosTouchScroll extends StatefulWidget {
 
 class _MacosTouchScrollState extends State<MacosTouchScroll> {
   final _fallbackController = ScrollController();
+  ScrollHoldController? _hold;
   Drag? _drag;
 
   @override
@@ -47,15 +48,32 @@ class _MacosTouchScrollState extends State<MacosTouchScroll> {
         _TouchSlopDragGestureRecognizer: GestureRecognizerFactoryWithHandlers<_TouchSlopDragGestureRecognizer>(
           () => _TouchSlopDragGestureRecognizer(supportedDevices: {PointerDeviceKind.mouse}),
           (recognizer) => recognizer
+            ..onlyAcceptDragOnThreshold = true
+            ..onDown = (_) {
+              final position = controller.position;
+              recognizer
+                ..minFlingDistance = position.physics.minFlingDistance
+                ..minFlingVelocity = position.physics.minFlingVelocity
+                ..maxFlingVelocity = position.physics.maxFlingVelocity;
+              if (position.physics.shouldAcceptUserOffset(position)) {
+                _hold = position.hold(() => _hold = null);
+              }
+            }
             ..onStart = (details) {
               final position = controller.position;
               if (position.physics.shouldAcceptUserOffset(position)) {
+                // Starting a drag replaces the hold and calls its disposal callback.
                 _drag = position.drag(details, () => _drag = null);
+              } else {
+                _hold?.cancel();
               }
             }
             ..onUpdate = ((details) => _drag?.update(details))
             ..onEnd = ((details) => _drag?.end(details))
-            ..onCancel = (() => _drag?.cancel()),
+            ..onCancel = () {
+              _hold?.cancel();
+              _drag?.cancel();
+            },
         ),
       },
       child: widget.builder(controller),
