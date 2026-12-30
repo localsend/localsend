@@ -73,6 +73,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
   late final Translations$tray$en tray = Translations$tray$en.internal(_root);
   late final Translations$web$en web = Translations$web$en.internal(_root);
   late final Translations$assetPicker$en assetPicker = Translations$assetPicker$en.internal(_root);
+  late final Translations$debugPage$en debugPage = Translations$debugPage$en.internal(_root);
 }
 
 // Path: general
@@ -196,6 +197,9 @@ class Translations$general$en {
 
   /// en: 'No items in Clipboard.'
   String get noItemInClipboard => 'No items in Clipboard.';
+
+  /// en: 'Copied {name} to clipboard!'
+  String copiedItem({required Object name}) => 'Copied ${name} to clipboard!';
 }
 
 // Path: receiveTab
@@ -373,6 +377,16 @@ class Translations$apkPickerPage$en {
 
   /// en: '{n} Apps'
   String apps({required Object n}) => '${n} Apps';
+
+  /// en: 'Select Multiple Apps'
+  String get selectMultiple => 'Select Multiple Apps';
+
+  /// en: '(one) {Add 1 App} (other) {Add {n} Apps}'
+  String addApps({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(
+    n,
+    one: 'Add 1 App',
+    other: 'Add ${n} Apps',
+  );
 }
 
 // Path: selectedFilesPage
@@ -615,6 +629,18 @@ class Translations$aboutPage$en {
 
   /// en: 'Translators'
   String get translators => 'Translators';
+
+  /// en: 'Homepage'
+  String get homepage => 'Homepage';
+
+  /// en: 'Source Code ({host})'
+  String sourceCode({required Object host}) => 'Source Code (${host})';
+
+  /// en: 'Apache License 2.0'
+  String get license => 'Apache License 2.0';
+
+  /// en: 'License Notices'
+  String get notices => 'License Notices';
 }
 
 // Path: donationPage
@@ -948,6 +974,93 @@ class Translations$assetPicker$en {
   String get sUnitAssetCountLabel => 'count';
 }
 
+// Path: debugPage
+class Translations$debugPage$en {
+  Translations$debugPage$en.internal(this._root);
+
+  final Translations _root; // ignore: unused_field
+
+  // Translations
+
+  /// en: 'Debugging'
+  String get title => 'Debugging';
+
+  /// en: 'Debug Mode'
+  String get debugMode => 'Debug Mode';
+
+  /// en: 'Portable Mode'
+  String get portableMode => 'Portable Mode';
+
+  /// en: 'Executable Path'
+  String get executablePath => 'Executable Path';
+
+  /// en: 'Working Directory'
+  String get workingDir => 'Working Directory';
+
+  /// en: 'Settings Path'
+  String get settingsPath => 'Settings Path';
+
+  /// en: 'App Arguments'
+  String get appArguments => 'App Arguments';
+
+  /// en: 'More'
+  String get more => 'More';
+
+  /// en: 'Security'
+  String get security => 'Security';
+
+  /// en: 'Discovery'
+  String get discovery => 'Discovery';
+
+  /// en: 'HTTP Logs'
+  String get httpLogs => 'HTTP Logs';
+
+  /// en: 'Refena Tracing'
+  String get tracing => 'Refena Tracing';
+
+  /// en: 'Clear settings'
+  String get clearSettings => 'Clear settings';
+
+  /// en: 'Security Debugging'
+  String get securityTitle => 'Security Debugging';
+
+  /// en: 'Reset'
+  String get reset => 'Reset';
+
+  /// en: 'Certificate SHA-256 (fingerprint)'
+  String get fingerprint => 'Certificate SHA-256 (fingerprint)';
+
+  /// en: 'Certificate'
+  String get certificate => 'Certificate';
+
+  /// en: 'Private Key'
+  String get privateKey => 'Private Key';
+
+  /// en: 'Public Key'
+  String get publicKey => 'Public Key';
+
+  /// en: 'Discovery Debugging'
+  String get discoveryTitle => 'Discovery Debugging';
+
+  /// en: 'Copy all logs'
+  String get copyLogs => 'Copy all logs';
+
+  /// en: 'Copied HTTP logs to clipboard'
+  String get copiedHttp => 'Copied HTTP logs to clipboard';
+
+  /// en: 'Copied discovery logs to clipboard'
+  String get copiedDiscovery => 'Copied discovery logs to clipboard';
+
+  /// en: 'Failed to copy logs: {error}'
+  String copyFailed({required Object error}) => 'Failed to copy logs: ${error}';
+
+  /// en: 'Announce'
+  String get announce => 'Announce';
+
+  /// en: 'Clear'
+  String get clear => 'Clear';
+}
+
 // Path: receiveTab.infoBox
 class Translations$receiveTab$infoBox$en {
   Translations$receiveTab$infoBox$en.internal(this._root);
@@ -1109,6 +1222,9 @@ class Translations$settingsTab$general$en {
 
   /// en: 'Animations'
   String get animations => 'Animations';
+
+  /// en: 'Version: {version}'
+  String version({required Object version}) => 'Version: ${version}';
 }
 
 // Path: settingsTab.receive
@@ -1582,6 +1698,9 @@ class Translations$dialogs$favoriteDialog$en {
 
   /// en: 'Add'
   String get addFavorite => 'Add';
+
+  /// en: 'The device at {address} is not the saved favorite.'
+  String mismatch({required Object address}) => 'The device at ${address} is not the saved favorite.';
 }
 
 // Path: dialogs.favoriteDeleteDialog
@@ -1627,6 +1746,9 @@ class Translations$dialogs$favoriteEditDialog$en {
 
   /// en: 'Enter a whole number between 1 and 65535.'
   String get invalidPort => 'Enter a whole number between 1 and 65535.';
+
+  /// en: 'The device at {address} is not the selected device.'
+  String mismatch({required Object address}) => 'The device at ${address} is not the selected device.';
 }
 
 // Path: dialogs.fileInfo

@@ -1,51 +1,52 @@
 {
   "appName": "LocalSend",
   "general": {
-    "accept": "Đồng ý",
-    "accepted": "Đã đồng ý",
+    "accept": "Chấp nhận",
+    "accepted": "Đã chấp nhận",
     "add": "Thêm",
     "advanced": "Nâng cao",
-    "cancel": "Thoát",
+    "cancel": "Hủy",
     "close": "Đóng",
     "confirm": "Xác nhận",
     "continueStr": "Tiếp tục",
     "copy": "Sao chép",
     "copiedToClipboard": "Đã sao chép vào bộ nhớ tạm",
     "decline": "Từ chối",
-    "done": "Hoàn thành",
-    "delete": "Xoá",
+    "done": "Xong",
+    "delete": "Xóa",
     "edit": "Sửa",
     "error": "Lỗi",
     "example": "Ví dụ",
     "files": "Tập tin",
-    "finished": "Đã xong",
+    "finished": "Đã hoàn tất",
     "hide": "Ẩn",
     "off": "Tắt",
     "offline": "Ngoại tuyến",
     "on": "Bật",
     "online": "Trực tuyến",
     "open": "Mở",
-    "queue": "Hàng chờ",
+    "queue": "Đang chờ",
     "quickSave": "Lưu nhanh",
-    "quickSaveFromFavorites": "Lưu nhanh cho \"Yêu thích\"",
+    "quickSaveFromFavorites": "Lưu nhanh từ thiết bị yêu thích",
     "renamed": "Đã đổi tên",
-    "reset": "Thiết lập lại",
+    "reset": "Hoàn tác thay đổi",
     "restart": "Khởi động lại",
     "settings": "Cài đặt",
     "skipped": "Đã bỏ qua",
     "start": "Bắt đầu",
     "stop": "Dừng",
     "save": "Lưu",
-    "unchanged": "Chưa thay đổi",
+    "unchanged": "Giữ nguyên",
     "unknown": "Không rõ",
-    "noItemInClipboard": "Không có gì trong bộ nhớ tạm."
+    "noItemInClipboard": "Bộ nhớ tạm trống.",
+    "copiedItem": "Đã sao chép {name} vào bộ nhớ tạm."
   },
   "receiveTab": {
     "title": "Nhận",
     "infoBox": {
       "ip": "IP:",
-      "port": "Port:",
-      "alias": "Biệt danh:"
+      "port": "Cổng:",
+      "alias": "Tên thiết bị:"
     },
     "quickSave": {
       "off": "@:general.off",
@@ -57,38 +58,38 @@
   "sendTab": {
     "title": "Gửi",
     "selection": {
-      "title": "Lựa chọn",
-      "files": "Tập tin: {files}",
-      "size": "Kích thước: {size}"
+      "title": "Mục đã chọn",
+      "files": "Số tập tin: {files}",
+      "size": "Dung lượng: {size}"
     },
     "picker": {
       "file": "Tập tin",
       "folder": "Thư mục",
-      "media": "Media",
+      "media": "Ảnh và video",
       "text": "Văn bản",
       "app": "Ứng dụng",
       "clipboard": "Dán"
     },
-    "shareIntentInfo": "Bạn có thể dùng tính năng \"Chia sẻ\" trong điện thoại của bạn để lựa chọn các tập tin dễ dàng hơn.",
+    "shareIntentInfo": "Bạn cũng có thể chọn tập tin bằng tính năng “Chia sẻ” trên thiết bị di động.",
     "nearbyDevices": "Thiết bị lân cận",
-    "thisDevice": "Thiết bị hiện tại",
-    "scan": "Tìm kiếm thiết bị",
+    "thisDevice": "Thiết bị này",
+    "scan": "Tìm thiết bị",
     "manualSending": "Gửi thủ công",
     "sendMode": "Chế độ gửi",
     "sendModes": {
       "single": "Một người nhận",
       "multiple": "Nhiều người nhận",
-      "link": "Chia sẻ liên kết"
+      "link": "Chia sẻ qua liên kết"
     },
     "sendModeHelp": "Giải thích",
-    "help": "Vui lòng đảm bảo thiết bị gửi và nhận dùng chung mạng wifi.",
-    "placeItems": "Đặt các mục để chia sẻ."
+    "help": "Hãy đảm bảo cả hai thiết bị cùng kết nối với một mạng Wi-Fi.",
+    "placeItems": "Thả tập tin vào đây để chia sẻ."
   },
   "settingsTab": {
     "title": "Cài đặt",
     "general": {
       "title": "Chung",
-      "brightness": "Chủ đề",
+      "brightness": "Giao diện",
       "brightnessOptions": {
         "system": "Hệ thống",
         "dark": "Tối",
@@ -104,87 +105,88 @@
       "languageOptions": {
         "system": "Hệ thống"
       },
-      "saveWindowPlacement": "Thoát: Lưu vị trí cửa sổ hiển thị",
-      "saveWindowPlacementWindows": "Lưu vị trí cửa sổ sau khi thoát ứng dụng",
+      "saveWindowPlacement": "Lưu vị trí cửa sổ khi thoát ứng dụng",
+      "saveWindowPlacementWindows": "Lưu vị trí cửa sổ khi thoát ứng dụng",
       "alwaysOnTop": "Luôn ở trên cùng",
       "alwaysOnTopUnavailable": "Không hỗ trợ trên Wayland",
-      "minimizeToTray": "Thoát: Ẩn xuống thanh tác vụ",
+      "minimizeToTray": "Thu nhỏ vào khay hệ thống hoặc thanh menu khi đóng",
       "launchAtStartup": "Tự khởi động sau khi đăng nhập",
-      "launchMinimized": "Tự khởi động: Khởi động ẩn",
-      "showInContextMenu": "Hiển thị LocalSend ở danh mục",
+      "launchMinimized": "Chạy ẩn khi tự khởi động",
+      "showInContextMenu": "Hiển thị LocalSend trong menu chuột phải",
       "softwareRendering": "Kết xuất bằng phần mềm",
-      "softwareRenderingDescription": "Dùng nếu cửa sổ bị trắng, lỗi hiển thị hoặc tự đóng khi khởi động. Có hiệu lực sau khi khởi động lại.",
-      "animations": "Hoạt ảnh"
+      "softwareRenderingDescription": "Bật tùy chọn này nếu cửa sổ trống, hiển thị bất thường hoặc tự đóng khi khởi động. Thay đổi có hiệu lực sau khi khởi động lại ứng dụng.",
+      "animations": "Hoạt ảnh",
+      "version": "Phiên bản: {version}"
     },
     "receive": {
       "title": "Nhận",
       "quickSave": "@:general.quickSave",
       "quickSaveFromFavorites": "@:general.quickSaveFromFavorites",
       "requirePin": "@:webSharePage.requirePin",
-      "autoFinish": "Tự động hoàn thành",
-      "destination": "Đích đến",
-      "downloads": "(Downloads)",
-      "saveToGallery": "Lưu media vào thư viện",
+      "autoFinish": "Tự đóng màn hình tiến trình khi truyền xong",
+      "destination": "Thư mục lưu",
+      "downloads": "(Tải xuống)",
+      "saveToGallery": "Lưu ảnh và video vào thư viện",
       "saveToHistory": "Lưu vào lịch sử",
-      "verifyChecksums": "Xác minh checksum khi nhận tệp"
+      "verifyChecksums": "Xác minh mã kiểm tra khi nhận tập tin"
     },
     "send": {
       "title": "Gửi",
-      "shareViaLinkAutoAccept": "Chia sẻ qua liên kết: Tự động chấp nhận",
-      "createChecksums": "Tạo checksum khi gửi tệp"
+      "shareViaLinkAutoAccept": "Tự động chấp nhận yêu cầu tải xuống khi chia sẻ qua liên kết",
+      "createChecksums": "Tạo mã kiểm tra khi gửi tập tin"
     },
     "network": {
       "title": "Mạng",
-      "needRestart": "Khởi động lại server để cài đặt có hiệu lực!",
-      "server": "Server",
-      "alias": "Biệt danh",
+      "needRestart": "Hãy khởi động lại máy chủ để áp dụng cài đặt.",
+      "server": "Máy chủ",
+      "alias": "Tên thiết bị",
       "deviceType": "Loại thiết bị",
-      "deviceModel": "Model thiết bị",
-      "port": "Port",
+      "deviceModel": "Mẫu thiết bị",
+      "port": "Cổng",
       "network": "Giao diện mạng",
       "networkOptions": {
         "all": "Tất cả",
         "filtered": "Đã lọc"
       },
-      "discoveryTimeout": "Hết thời gian tìm kiếm",
-      "useSystemName": "Dùng tên hệ thống",
-      "generateRandomAlias": "Dùng bí danh ngẫu nhiên",
-      "portWarning": "Các thiết bị khác có thể không nhận diện được thiết bị của bạn, vì bạn đang dùng port tuỳ chỉnh. (mặc định: {defaultPort})",
-      "encryption": "Mã hoá",
-      "multicastGroup": "Đa phương tiện",
-      "multicastGroupWarning": "Các thiết bị khác có thể không nhận diện được thiết bị của bạn, vì bạn đang dùng địa chỉ multicast tuỳ chỉnh. (mặc định: {defaultMulticast})"
+      "discoveryTimeout": "Thời gian chờ tìm thiết bị",
+      "useSystemName": "Dùng tên thiết bị trong hệ thống",
+      "generateRandomAlias": "Tạo tên thiết bị ngẫu nhiên",
+      "portWarning": "Các thiết bị khác có thể không tìm thấy thiết bị này vì bạn đang dùng cổng tùy chỉnh (mặc định: {defaultPort}).",
+      "encryption": "Mã hóa",
+      "multicastGroup": "Địa chỉ multicast",
+      "multicastGroupWarning": "Các thiết bị khác có thể không tìm thấy thiết bị này vì bạn đang dùng địa chỉ multicast tùy chỉnh (mặc định: {defaultMulticast})."
     },
     "other": {
       "title": "Khác",
       "support": "Hỗ trợ LocalSend",
       "donate": "Ủng hộ",
-      "privacyPolicy": "Chính sách bảo mật",
+      "privacyPolicy": "Chính sách quyền riêng tư",
       "termsOfUse": "Điều khoản sử dụng"
     },
     "advancedSettings": "Cài đặt nâng cao"
   },
   "troubleshootPage": {
-    "title": "Gỡ lỗi",
-    "subTitle": "Ứng dụng không hoạt động như dự kiến? Bạn có thể tìm giải pháp cho những vấn đề thường gặp tại đây.",
+    "title": "Khắc phục sự cố",
+    "subTitle": "Nếu ứng dụng hoạt động không như mong đợi, hãy thử các cách khắc phục dưới đây.",
     "solution": "Giải pháp:",
     "fixButton": "Sửa lỗi tự động",
     "firewall": {
-      "symptom": "Ứng dụng có thể gửi tập tin tới các thiết bị khác, nhưng các thiết bị khác không thể gửi tập tin đến thiết bị này.",
-      "solution": "Có vẻ như đây là một vấn đề với tường lửa (firewall). Bạn có thể khắc phục bằng cách chấp thuận các kết nối đến (UDP và TCP) trên port {port}.",
-      "openFirewall": "Mở tường lửa(Firewall)"
+      "symptom": "Thiết bị này gửi được tập tin nhưng không nhận được tập tin từ các thiết bị khác.",
+      "solution": "Có thể tường lửa đang chặn kết nối. Hãy cho phép các kết nối đến qua cổng {port} cho cả UDP và TCP.",
+      "openFirewall": "Mở cài đặt tường lửa"
     },
     "noDiscovery": {
-      "symptom": "Thiết bị này không thể tìm thấy thiết bị khác.",
-      "solution": "Hãy đảm bảo rằng các thiết bị được kết nối với cùng một mạng Wi-Fi và dùng chung thiết lập (port, multicast address, encryption). Bạn có thể thử nhập địa chỉ IP của thiết bị đích đến. Nếu nó hoạt động, cân nhắc thêm thiết bị đó vào mục yêu thích. Thiết bị sẽ được nhận tự động trong những lần tìm kiếm trong tương lai."
+      "symptom": "Thiết bị này không tìm thấy thiết bị nào khác.",
+      "solution": "Kiểm tra xem các thiết bị có dùng chung mạng Wi-Fi và cùng cài đặt về cổng, địa chỉ multicast và mã hóa không. Thử nhập thủ công địa chỉ IP của thiết bị đích. Nếu kết nối được, bạn có thể thêm thiết bị đó vào danh sách yêu thích để LocalSend tự tìm thấy thiết bị vào lần sau."
     },
     "noConnection": {
-      "symptom": "Cả hai thiết bị không thể nhận diện lẫn nhau cũng như không thể chia sẻ tập tin.",
-      "solution": "Vấn đề tồn tại ở cả 2 thiết bị? Nếu thế, bạn cần chắc chắn rằng cả hai thiết bị đang dùng chung một mạng wifi với cùng thiết lập (port, địa chỉ multicast, mã hoá). Wifi có thể không cho các thiết bị giao tiếp với nhau. Trong trường hợp đó, bạn cần tìm trong thiết lập của router."
+      "symptom": "Hai thiết bị không tìm thấy nhau và cũng không thể chia sẻ tập tin.",
+      "solution": "Nếu cả hai thiết bị đều gặp sự cố, hãy kiểm tra xem chúng có dùng chung mạng Wi-Fi và cùng cài đặt về cổng, địa chỉ multicast và mã hóa không. Nếu tính năng cô lập thiết bị (AP Isolation) chặn liên lạc giữa các thiết bị, hãy tắt tính năng này trên bộ định tuyến."
     }
   },
   "networkInterfacesPage": {
-    "title": "Card mạng",
-    "info": "LocalSend mặc định sử dụng tất cả các giao diện mạng có sẵn. Bạn có thể loại trừ các mạng không mong muốn tại đây. Bạn cần khởi động lại server để áp dụng các thay đổi.",
+    "title": "Giao diện mạng",
+    "info": "Mặc định, LocalSend dùng tất cả các giao diện mạng có sẵn. Bạn có thể loại trừ những mạng không muốn dùng tại đây. Hãy khởi động lại máy chủ để áp dụng thay đổi.",
     "preview": "Xem trước",
     "whitelist": "Cho phép",
     "blacklist": "Chặn"
@@ -192,23 +194,28 @@
   "receiveHistoryPage": {
     "title": "Lịch sử",
     "openFolder": "Mở thư mục",
-    "deleteHistory": "Xoá lịch sử",
-    "empty": "Lịch sử rỗng.",
+    "deleteHistory": "Xóa lịch sử",
+    "empty": "Chưa có tập tin nào trong lịch sử.",
     "entryActions": {
       "open": "Mở tập tin",
       "showInFolder": "Hiển thị trong thư mục",
       "info": "Thông tin",
-      "deleteFromHistory": "Xoá khỏi lịch sử"
+      "deleteFromHistory": "Xóa khỏi lịch sử"
     }
   },
   "apkPickerPage": {
     "title": "Ứng dụng (APK)",
-    "excludeSystemApps": "Mở ứng dụng hệ thống",
+    "excludeSystemApps": "Loại trừ ứng dụng hệ thống",
     "excludeAppsWithoutLaunchIntent": "Loại trừ các ứng dụng không thể khởi chạy",
-    "apps": "{n} Ứng dụng"
+    "apps": "{n} ứng dụng",
+    "selectMultiple": "Chọn nhiều ứng dụng",
+    "addApps": {
+      "one": "Thêm 1 ứng dụng",
+      "other": "Thêm {n} ứng dụng"
+    }
   },
   "selectedFilesPage": {
-    "deleteAll": "Xoá toàn bộ"
+    "deleteAll": "Bỏ chọn tất cả"
   },
   "deviceDetailsPage": {
     "title": "Chi tiết thiết bị",
@@ -220,29 +227,29 @@
       "protocol": "Giao thức v{version}"
     },
     "channels": {
-      "title": "Kênh",
+      "title": "Kênh kết nối",
       "you": "Bạn",
       "outgoing": "Chiều đi",
       "incoming": "Chiều đến",
       "works": "Hoạt động",
-      "notTested": "Chưa thử",
+      "notTested": "Chưa kiểm tra",
       "failed": "Thất bại",
-      "notSeen": "Chưa thấy"
+      "notSeen": "Chưa ghi nhận"
     },
     "logs": {
       "title": "Nhật ký",
-      "empty": "Không có nhật ký nào.",
-      "outbound": "Đã kết nối qua {protocol} ({host})",
-      "outboundFailed": "Không thể kết nối qua {protocol} ({host}): {error}",
-      "inbound": "Thiết bị kia đã kết nối qua {protocol} ({host})",
-      "multicastInbound": "Đã nhận thông báo ({host})"
+      "empty": "Chưa có mục nhật ký nào.",
+      "outbound": "Đã kết nối đến {host} qua {protocol}",
+      "outboundFailed": "Không thể kết nối đến {host} qua {protocol}: {error}",
+      "inbound": "Đã nhận kết nối từ {host} qua {protocol}",
+      "multicastInbound": "Đã nhận thông báo multicast từ {host}"
     }
   },
   "verifyPage": {
     "title": "Xác minh",
     "icons": "Biểu tượng",
     "text": "Văn bản",
-    "question": "Nó có giống nhau trên thiết bị kia không?"
+    "question": "Nội dung hiển thị trên hai thiết bị có giống nhau không?"
   },
   "receivePage": {
     "subTitle": {
@@ -251,35 +258,35 @@
     },
     "subTitleMessage": "đã gửi cho bạn một tin nhắn:",
     "subTitleLink": "đã gửi cho bạn một liên kết:",
-    "canceled": "Người gửi đã xoá yêu cầu."
+    "canceled": "Người gửi đã hủy yêu cầu."
   },
   "receiveOptionsPage": {
-    "title": "Tuỳ chọn",
+    "title": "Tùy chọn",
     "destination": "@:settingsTab.receive.destination",
     "appDirectory": "(Thư mục LocalSend)",
     "saveToGallery": "@:settingsTab.receive.saveToGallery",
-    "saveToGalleryOff": "Đã tự động tắt vì là thư mục."
+    "saveToGalleryOff": "Đã tự động tắt vì có thư mục trong danh sách nhận."
   },
   "sendPage": {
-    "calculatingChecksum": "Đang tính checksum ({curr} / {n})",
+    "calculatingChecksum": "Đang tính mã kiểm tra ({curr}/{n})",
     "waiting": "Đang chờ phản hồi…",
     "rejected": "Người nhận đã từ chối yêu cầu.",
     "tooManyAttempts": "@:web.tooManyAttempts",
-    "busy": "Người nhận đang bận xử lý một yêu cầu khác."
+    "busy": "Người nhận đang xử lý yêu cầu khác."
   },
   "progressPage": {
     "titleSending": "Đang gửi tập tin",
     "titleReceiving": "Đang nhận tập tin",
-    "savedToGallery": "Đã lưu vào Ảnh",
+    "savedToGallery": "Đã lưu vào thư viện ảnh",
     "total": {
       "title": {
-        "sending": "Tổng tiến độ ({time})",
-        "finishedError": "Kết thúc với lỗi",
-        "canceledSender": "Đã huỷ bởi người gửi",
-        "canceledReceiver": "Đã huỷ bởi người nhận"
+        "sending": "Tiến độ chung (còn {time})",
+        "finishedError": "Đã hoàn tất nhưng có lỗi",
+        "canceledSender": "Người gửi đã hủy",
+        "canceledReceiver": "Người nhận đã hủy"
       },
-      "count": "Tập tin: {curr} / {n}",
-      "size": "Kích thước: {curr} / {n}",
+      "count": "Tập tin: {curr}/{n}",
+      "size": "Dung lượng: {curr}/{n}",
       "speed": "Tốc độ: {speed}/s"
     },
     "remainingTime": {
@@ -295,54 +302,58 @@
   },
   "webSharePage": {
     "title": "Chia sẻ qua liên kết",
-    "loading": "Đang khởi tạo server…",
-    "stopping": "Đang dừng server…",
-    "error": "Một lỗi đã xảy ra khi khởi tạo server.",
+    "loading": "Đang khởi động máy chủ…",
+    "stopping": "Đang dừng máy chủ…",
+    "error": "Đã xảy ra lỗi khi khởi động máy chủ.",
     "openLink": {
-      "one": "Mở liên kết trong trình duyệt:",
-      "other": "Mở một trong các liên kết với trình duyệt:"
+      "one": "Mở liên kết này trong trình duyệt:",
+      "other": "Mở một trong các liên kết sau trong trình duyệt:"
     },
     "requests": "Yêu cầu",
-    "noRequests": "Hiện không có yêu cầu nào.",
+    "noRequests": "Chưa có yêu cầu nào.",
     "encryption": "@:settingsTab.network.encryption",
     "autoAccept": "Tự động chấp nhận yêu cầu",
-    "requirePin": "Cần cung cấp mã PIN",
-    "pinHint": "Mã PIN là \"{pin}\"",
-    "encryptionHint": "LocalSend dùng chứng chỉ tự tạo. Bạn cần chấp thuận trong trình duyệt.",
-    "pendingRequests": "Yêu cầu chờ: {n}"
+    "requirePin": "Yêu cầu mã PIN",
+    "pinHint": "Mã PIN: {pin}",
+    "encryptionHint": "LocalSend sử dụng chứng chỉ tự ký. Bạn cần chấp nhận chứng chỉ này trong trình duyệt.",
+    "pendingRequests": "Yêu cầu đang chờ: {n}"
   },
   "webReceivePage": {
     "title": "Nhận qua liên kết"
   },
   "aboutPage": {
-    "title": "Thông tin về LocalSend",
+    "title": "Giới thiệu LocalSend",
     "description": [
-      "LocalSend là một phần mềm miễn phí mã nguồn mở, giúp bạn chia sẻ tập tin cũng như tin nhắn đến các thiết bị phụ cận một cách bảo mật thông qua mạng nội bộ mà không cần kết nối mạng đến bên ngoài.",
-      "Ứng dụng có trên Android, iOS, macOS, Windows và Linux. Bạn có thể tìm thấy các tuỳ chọn tải ở trang chủ."
+      "LocalSend là ứng dụng miễn phí, có mã nguồn mở. Bạn có thể chia sẻ tập tin và tin nhắn một cách an toàn với các thiết bị ở gần qua mạng nội bộ mà không cần kết nối Internet.",
+      "LocalSend có sẵn trên Android, iOS, macOS, Windows và Linux. Bạn có thể xem tất cả các bản tải xuống trên trang chủ của ứng dụng."
     ],
     "author": "Tác giả",
     "contributors": "Người đóng góp",
     "packagers": "Người đóng gói",
-    "translators": "Người dịch"
+    "translators": "Người dịch",
+    "homepage": "Trang chủ",
+    "sourceCode": "Mã nguồn ({host})",
+    "license": "Giấy phép Apache 2.0",
+    "notices": "Thông báo giấy phép"
   },
   "donationPage": {
     "title": "Ủng hộ",
-    "info": "LocalSend là ứng dụng miễn phí, mã nguồn mở, không chứa quảng cáo. Nếu bạn yêu thích ứng dụng này, bạn có thể hỗ trợ việc phát triển bằng việc ủng hộ.",
+    "info": "LocalSend miễn phí, có mã nguồn mở và không có quảng cáo. Nếu thích ứng dụng, bạn có thể đóng góp để hỗ trợ nhóm phát triển.",
     "donate": "Ủng hộ {amount}",
     "thanks": "Xin chân thành cảm ơn!",
-    "restore": "Khôi phục lịch sử ủng hộ"
+    "restore": "Khôi phục giao dịch ủng hộ"
   },
   "changelogPage": {
     "title": "Lịch sử thay đổi"
   },
   "whatsNewPage": {
-    "title": "Có gì mới trong {version}",
+    "title": "Có gì mới trong phiên bản {version}?",
     "changes(interface=WhatsNewStrings)": {
       "v1_18_0": {
         "changes": [
-          "Mã hóa không còn làm chậm quá trình truyền tệp. Nó đã được bật lại trên thiết bị này nếu trước đây bạn đã tắt.",
-          "Yêu cầu từ các thiết bị yêu thích giờ được chấp nhận tự động. Tính năng này được bật mặc định và có thể tắt trong cài đặt.",
-          "Trên Android, quá trình truyền tệp tiếp tục khi ứng dụng ở chế độ nền hoặc màn hình tắt. Trên iOS, ứng dụng vẫn phải ở trên nền trước."
+          "Mã hóa không còn làm chậm quá trình truyền tập tin. Nếu trước đây bạn đã tắt mã hóa trên thiết bị này, LocalSend đã bật lại tính năng đó.",
+          "LocalSend tự động chấp nhận yêu cầu từ các thiết bị yêu thích. Tính năng này được bật theo mặc định. Bạn có thể tắt trong phần cài đặt.",
+          "Trên Android, LocalSend vẫn truyền tập tin khi ứng dụng chạy nền hoặc màn hình tắt. Trên iOS, bạn vẫn cần giữ LocalSend mở trên màn hình trong khi truyền."
         ]
       }
     }
@@ -352,71 +363,73 @@
   },
   "dialogs": {
     "addFile": {
-      "title": "Thêm vào lựa chọn",
+      "title": "Thêm mục vào danh sách gửi",
       "content": "Bạn muốn thêm mục nào?"
     },
     "openFile": {
-      "title": "Mở tệp tin",
+      "title": "Mở tập tin",
       "content": "Bạn có muốn mở tập tin vừa nhận được không?"
     },
     "addressInput": {
       "title": "Nhập địa chỉ",
-      "hashtag": "Hashtag",
+      "hashtag": "Số cuối IP (#)",
       "ip": "Địa chỉ IP",
-      "recentlyUsed": "Sử dụng gần đây: "
+      "recentlyUsed": "Đã dùng gần đây: "
     },
     "cancelSession": {
-      "title": "Dừng gửi tập tin",
-      "content": "Bạn có thực sự muống dừng quá trình gửi tập tin?"
+      "title": "Hủy truyền tập tin",
+      "content": "Bạn có chắc muốn hủy quá trình truyền tập tin không?"
     },
     "cannotOpenFile": {
       "title": "Không thể mở tập tin",
-      "content": "Không thể mở \"{file}\". Có thể tập tin có thể đã bị di chuyển, đổi tên hoặc xoá?"
+      "content": "Không thể mở \"{file}\". Tập tin này có thể đã bị di chuyển, đổi tên hoặc xóa."
     },
     "encryptionDisabledNotice": {
-      "title": "Mã hoá đã tắt",
-      "content": "Kết nối hiện đang hoạt động trên giao thức HTTP. Để dùng HTTPS, hãy bật mã hoá."
+      "title": "Đã tắt mã hóa",
+      "content": "Kết nối hiện dùng giao thức HTTP và không được mã hóa. Để sử dụng HTTPS, hãy bật lại tính năng mã hóa."
     },
     "errorDialog": {
       "title": "@:general.error"
     },
     "favoriteDialog": {
       "title": "Yêu thích",
-      "noFavorites": "Hiện không có thiết bị yêu thích.",
-      "addFavorite": "Thêm"
+      "noFavorites": "Chưa có thiết bị nào trong danh sách yêu thích.",
+      "addFavorite": "Thêm",
+      "mismatch": "Thiết bị tại {address} không khớp với thiết bị đã lưu trong danh sách yêu thích."
     },
     "favoriteDeleteDialog": {
-      "title": "Xoá khỏi yêu thích",
-      "content": "Bạn có chắc chắn muốn xoá \"{name}\" khỏi yêu thích?"
+      "title": "Xóa khỏi mục yêu thích",
+      "content": "Bạn có chắc muốn xóa “{name}” khỏi danh sách yêu thích không?"
     },
     "favoriteEditDialog": {
-      "titleAdd": "Thêm vào yêu thích",
-      "titleEdit": "Điều chỉnh",
-      "name": "Biệt danh",
+      "titleAdd": "Thêm vào mục yêu thích",
+      "titleEdit": "Cài đặt thiết bị yêu thích",
+      "name": "Tên thiết bị",
       "auto": "(tự động)",
       "ip": "Địa chỉ IP",
-      "port": "Port",
-      "invalidPort": "Nhập số nguyên từ 1 đến 65535."
+      "port": "Cổng",
+      "invalidPort": "Nhập số nguyên từ 1 đến 65535.",
+      "mismatch": "Thiết bị tại {address} không khớp với thiết bị đã chọn."
     },
     "fileInfo": {
       "title": "Thông tin tập tin",
-      "fileName": "Tên:",
+      "fileName": "Tên tập tin:",
       "path": "Đường dẫn:",
-      "size": "Kích thước:",
+      "size": "Dung lượng:",
       "sender": "Người gửi:",
       "time": "Thời gian:"
     },
     "fileNameInput": {
-      "title": "Nhập tên",
-      "original": "Ban đầu: {original}"
+      "title": "Nhập tên tập tin",
+      "original": "Tên gốc: {original}"
     },
     "historyClearDialog": {
-      "title": "Xoá lịch sử",
-      "content": "Bạn có chắc chắn muốn xoá toàn bộ lịch sử?"
+      "title": "Xóa lịch sử",
+      "content": "Bạn có chắc muốn xóa toàn bộ lịch sử không?"
     },
     "localNetworkUnauthorized": {
       "title": "@:dialogs.noPermission.title",
-      "description": "LocalSend không thể tìm kiếm thiết bị khác khi không được phép quét mạng nội bộ. Vui lòng trao quyền cho ứng dụng trong cài đặt.",
+      "description": "LocalSend cần quyền quét mạng nội bộ để tìm các thiết bị khác. Vui lòng cấp quyền này trong phần cài đặt.",
       "gotoSettings": "Cài đặt"
     },
     "messageInput": {
@@ -424,36 +437,36 @@
       "multiline": "Nhiều dòng"
     },
     "noFiles": {
-      "title": "Không có tập tin nào được chọn",
+      "title": "Chưa chọn tập tin",
       "content": "Vui lòng chọn ít nhất một tập tin."
     },
     "noPermission": {
-      "title": "Chưa được trao quyền.",
-      "content": "Bạn chưa được trao quyền. Vui lòng trao quyền cho ứng dụng trong cài đặt."
+      "title": "Ứng dụng chưa được cấp quyền",
+      "content": "Bạn chưa cấp các quyền cần thiết cho LocalSend. Vui lòng cấp quyền trong phần cài đặt."
     },
     "notAvailableOnPlatform": {
       "title": "Không khả dụng",
-      "content": "Tính năng chỉ có trên:"
+      "content": "Tính năng này chỉ có trên:"
     },
     "qr": {
       "title": "Mã QR"
     },
     "quickActions": {
-      "title": "Thao Tác Nhanh",
-      "counter": "Bộ đếm",
-      "prefix": "Tiếp đầu ngữ",
-      "padZero": "Pad with zeros",
-      "sortBeforeCount": "Sắp xếp theo bảng chữ cái",
+      "title": "Thao tác nhanh",
+      "counter": "Đánh số",
+      "prefix": "Tiền tố",
+      "padZero": "Thêm số 0 vào đầu số thứ tự",
+      "sortBeforeCount": "Sắp xếp từ A đến Z trước khi đánh số",
       "random": "Ngẫu nhiên"
     },
     "quickSaveNotice": {
       "title": "@:general.quickSave",
-      "content": "Yêu cầu tập tin đã được chấp thuận tự động. Chú ý rằng bất kỳ ai dùng chung mạng nội bộ với bạn đều có thể gửi tập tin cho bạn."
+      "content": "LocalSend sẽ tự động chấp nhận các yêu cầu gửi tập tin. Bất kỳ ai trong cùng mạng nội bộ cũng có thể gửi tập tin cho bạn."
     },
     "quickSaveFromFavoritesNotice": {
       "title": "@:general.quickSaveFromFavorites",
       "content": [
-        "Yêu cầu sẽ được chấp thuận tự động nếu thiết bị nằm trong danh sách yêu thích."
+        "LocalSend sẽ tự động chấp nhận yêu cầu gửi tập tin từ các thiết bị trong danh sách yêu thích."
       ]
     },
     "pin": {
@@ -461,12 +474,12 @@
     },
     "sendModeHelp": {
       "title": "Chế độ gửi",
-      "single": "Gửi tập tin tới một người nhận. Lựa chọn sẽ được xoá sau khi quá trình gửi hoàn thành.",
-      "multiple": "Gửi tập tin tới nhiều người nhận. Lựa chọn sẽ không bị xoá.",
-      "link": "Người nhận chưa cài đặt LocalSend có thể nhận tập tin bằng cách mở liên kết trong trình duyệt."
+      "single": "Gửi tập tin cho một người. Sau khi gửi thành công, LocalSend sẽ bỏ chọn tất cả các mục.",
+      "multiple": "Gửi tập tin cho nhiều người. LocalSend sẽ giữ nguyên các mục đã chọn sau khi gửi xong.",
+      "link": "Người nhận có thể mở liên kết trong trình duyệt để tải các tập tin đã chọn mà không cần cài đặt LocalSend."
     },
     "zoom": {
-      "title": "Đường dẫn"
+      "title": "Địa chỉ URL"
     }
   },
   "sanitization": {
@@ -476,48 +489,76 @@
   "tray": {
     "@info": "Apple Guidelines are very strict about the 'close' wording.",
     "open": "@:general.open",
-    "close": "Đóng LocalSend",
+    "close": "Thoát LocalSend",
     "closeWindows": "Thoát"
   },
   "web": {
     "waiting": "@:sendPage.waiting",
     "enterPin": "Nhập mã PIN",
     "invalidPin": "Sai mã PIN",
-    "tooManyAttempts": "Sai quá nhiều",
+    "tooManyAttempts": "Đã thử quá nhiều lần",
     "rejected": "Đã từ chối",
     "files": "Tập tin",
-    "fileName": "Tên",
-    "size": "Kích thước"
+    "fileName": "Tên tập tin",
+    "size": "Dung lượng"
   },
   "assetPicker": {
     "@info": "Translations for the Media selection tool for Android and Iphone",
     "confirm": "Xác nhận",
-    "cancel": "Thoát",
+    "cancel": "Hủy",
     "edit": "Sửa",
     "gifIndicator": "GIF",
-    "loadFailed": "Tải lỗi",
-    "original": "Gốc",
+    "loadFailed": "Không tải được",
+    "original": "Bản gốc",
     "preview": "Xem trước",
     "select": "Chọn",
     "emptyList": "Danh sách trống",
-    "unSupportedAssetType": "Định dạng tập tin không được hỗ trợ.",
-    "unableToAccessAll": "Không thể truy cập tới tất cả tập tin trong thiết bị",
+    "unSupportedAssetType": "Loại tập tin này không được hỗ trợ.",
+    "unableToAccessAll": "Không thể truy cập tất cả tập tin trên thiết bị",
     "viewingLimitedAssetsTip": "Chỉ hiển thị các tập tin và album mà ứng dụng có thể truy cập.",
-    "changeAccessibleLimitedAssets": "Ấn để cập nhận các tập tin có thể truy cập.",
-    "accessAllTip": "Ứng dụng chỉ có thể truy cập một số tập tin trong thiết bị. Hãy vào cài đặt hệ thống để chấp thuận ứng dụng có thể truy cập tất cả media trong thiết bị.",
-    "goToSystemSettings": "Truy cập cài đặt hệ thống",
-    "accessLimitedAssets": "Tiếp tục với truy cập bị giới hạn",
+    "changeAccessibleLimitedAssets": "Nhấn để cập nhật danh sách tập tin mà ứng dụng có thể truy cập.",
+    "accessAllTip": "Ứng dụng chỉ có thể truy cập một số tập tin trên thiết bị. Hãy vào phần cài đặt hệ thống và cho phép ứng dụng truy cập tất cả ảnh và video.",
+    "goToSystemSettings": "Mở cài đặt hệ thống",
+    "accessLimitedAssets": "Tiếp tục với quyền truy cập hạn chế",
     "accessiblePathName": "Các tập tin có thể truy cập",
-    "sTypeAudioLabel": "Audio",
+    "sTypeAudioLabel": "Âm thanh",
     "sTypeImageLabel": "Ảnh",
     "sTypeVideoLabel": "Video",
-    "sTypeOtherLabel": "Media khác",
-    "sActionPlayHint": "mở",
+    "sTypeOtherLabel": "Nội dung đa phương tiện khác",
+    "sActionPlayHint": "phát",
     "sActionPreviewHint": "xem trước",
     "sActionSelectHint": "chọn",
-    "sActionSwitchPathLabel": "đổi đường dẫn",
-    "sActionUseCameraHint": "dùng camera",
+    "sActionSwitchPathLabel": "đổi thư mục",
+    "sActionUseCameraHint": "dùng máy ảnh",
     "sNameDurationLabel": "thời lượng",
-    "sUnitAssetCountLabel": "đếm"
+    "sUnitAssetCountLabel": "số lượng"
+  },
+  "debugPage": {
+    "title": "Gỡ lỗi",
+    "debugMode": "Chế độ gỡ lỗi",
+    "portableMode": "Chế độ chạy không cần cài đặt",
+    "executablePath": "Đường dẫn tập tin thực thi",
+    "workingDir": "Thư mục làm việc",
+    "settingsPath": "Đường dẫn tập tin cài đặt",
+    "appArguments": "Tham số khởi chạy",
+    "more": "Mục khác",
+    "security": "Bảo mật",
+    "discovery": "Tìm thiết bị",
+    "httpLogs": "Nhật ký HTTP",
+    "tracing": "Theo dõi Refena",
+    "clearSettings": "Xóa cài đặt",
+    "securityTitle": "Gỡ lỗi bảo mật",
+    "reset": "Đặt lại",
+    "fingerprint": "Dấu vân tay SHA-256 của chứng chỉ",
+    "certificate": "Chứng chỉ",
+    "privateKey": "Khóa riêng",
+    "publicKey": "Khóa công khai",
+    "discoveryTitle": "Gỡ lỗi tìm thiết bị",
+    "copyLogs": "Sao chép toàn bộ nhật ký",
+    "copiedHttp": "Đã sao chép nhật ký HTTP vào bộ nhớ tạm.",
+    "copiedDiscovery": "Đã sao chép nhật ký tìm thiết bị vào bộ nhớ tạm.",
+    "copyFailed": "Không thể sao chép nhật ký: {error}",
+    "announce": "Thông báo",
+    "clear": "Xóa nhật ký"
   }
 }

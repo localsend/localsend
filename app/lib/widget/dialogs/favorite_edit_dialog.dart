@@ -210,7 +210,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
 
                       // Without encryption there is no certificate to pin, so the claimed fingerprint is all there is to compare.
                       if (knownFingerprint != null && response.fingerprint != knownFingerprint) {
-                        throw StateError('The device at $ip:$port is not the selected device.');
+                        throw StateError(t.dialogs.favoriteEditDialog.mismatch(address: '$ip:$port'));
                       }
 
                       final name = _aliasController.text.trim();

@@ -17,9 +17,10 @@ class LabeledCheckbox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: labelFirst
           ? [
-              Text(label),
+              Flexible(child: Text(label)),
               const SizedBox(width: 5),
               CustomCheckbox(
                 value: value,
@@ -32,7 +33,7 @@ class LabeledCheckbox extends StatelessWidget {
                 onChanged: onChanged,
               ),
               const SizedBox(width: 5),
-              Text(label),
+              Flexible(child: Text(label)),
             ],
     );
   }

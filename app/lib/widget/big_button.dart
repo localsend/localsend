@@ -25,9 +25,8 @@ class BigButton extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final sizingInformation = SizingInformation(MediaQuery.sizeOf(context).width);
     final buttonWidth = width ?? (sizingInformation.isDesktop ? desktopWidth : mobileWidth);
-    return SizedBox(
-      width: buttonWidth,
-      height: 65.0,
+    return ConstrainedBox(
+      constraints: BoxConstraints(minWidth: buttonWidth, maxWidth: buttonWidth, minHeight: 65),
       child: ElevatedButton(
         style: ElevatedButton.styleFrom(
           backgroundColor: filled ? colorScheme.primary : colorScheme.secondaryContainerIfDark,
@@ -39,7 +38,7 @@ class BigButton extends StatelessWidget {
         ),
         onPressed: onTap,
         child: Column(
-          mainAxisSize: MainAxisSize.max,
+          mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Icon(icon),

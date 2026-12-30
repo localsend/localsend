@@ -64,31 +64,23 @@ class _QuickActionsDialogState extends State<QuickActionsDialog> with Refena {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: Text(t.dialogs.quickActions.title),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ToggleButtons(
-            isSelected: [_action == _QuickAction.counter, _action == _QuickAction.random],
-            onPressed: (int index) {
-              setState(() {
-                if (index == 0) {
-                  _action = _QuickAction.counter;
-                } else {
-                  _action = _QuickAction.random;
-                }
-              });
-            },
-            borderRadius: BorderRadius.circular(10),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            constraints: const BoxConstraints(minWidth: 0, minHeight: 0),
-            children: _QuickAction.values.map((mode) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                child: Text(mode.label),
-              );
-            }).toList(),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final mode in _QuickAction.values)
+                ChoiceChip(
+                  label: Text(mode.label),
+                  selected: _action == mode,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => _action = mode),
+                ),
+            ],
           ),
           const SizedBox(height: 10),
           if (_action == _QuickAction.counter) ...[

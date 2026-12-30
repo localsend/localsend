@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/debug/discovery_debug_page.dart';
 import 'package:localsend_app/pages/debug/http_logs_page.dart';
 import 'package:localsend_app/pages/debug/security_debug_page.dart';
@@ -24,34 +25,34 @@ class DebugPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Debugging'),
+        title: Text(t.debugPage.title),
       ),
       body: ListView(
         padding: const EdgeInsets.only(left: 20, right: 20, top: 10, bottom: 30),
         children: [
           DebugEntry(
-            name: 'Debug Mode',
+            name: t.debugPage.debugMode,
             value: kDebugMode.toString(),
           ),
           DebugEntry(
-            name: 'Portable Mode',
+            name: t.debugPage.portableMode,
             value: portableMode ? 'true' : 'false',
           ),
           DebugEntry(
-            name: 'Executable Path',
+            name: t.debugPage.executablePath,
             value: Platform.resolvedExecutable,
           ),
           DebugEntry(
-            name: 'Working Directory',
+            name: t.debugPage.workingDir,
             value: Directory.current.path,
           ),
           if (store is SharedPreferencesFile)
             DebugEntry(
-              name: 'Settings Path',
+              name: t.debugPage.settingsPath,
               value: store.getPath(),
             ),
           DebugEntry(
-            name: 'App Arguments',
+            name: t.debugPage.appArguments,
             value: appArguments.isEmpty ? null : appArguments.map((e) => '"$e"').join(' '),
           ),
           DebugEntry(
@@ -59,7 +60,7 @@ class DebugPage extends StatelessWidget {
             value: Platform.version,
           ),
           const SizedBox(height: 20),
-          const Text('More', style: DebugEntry.headerStyle),
+          Text(t.debugPage.more, style: DebugEntry.headerStyle),
           const SizedBox(height: 5),
           Wrap(
             spacing: 10,
@@ -67,24 +68,24 @@ class DebugPage extends StatelessWidget {
             children: [
               FilledButton(
                 onPressed: () async => context.push(() => const SecurityDebugPage()),
-                child: const Text('Security'),
+                child: Text(t.debugPage.security),
               ),
               FilledButton(
                 onPressed: () async => context.push(() => const DiscoveryDebugPage()),
-                child: const Text('Discovery'),
+                child: Text(t.debugPage.discovery),
               ),
               FilledButton(
                 onPressed: () async => context.push(() => const HttpLogsPage()),
-                child: const Text('HTTP Logs'),
+                child: Text(t.debugPage.httpLogs),
               ),
               if (kDebugMode)
                 FilledButton(
                   onPressed: () async => context.push(() => const RefenaTracingPage()),
-                  child: const Text('Refena Tracing'),
+                  child: Text(t.debugPage.tracing),
                 ),
               FilledButton(
                 onPressed: () async => await context.ref.read(persistenceProvider).clear(),
-                child: const Text('Clear settings'),
+                child: Text(t.debugPage.clearSettings),
               ),
             ],
           ),

@@ -55,7 +55,7 @@ class _FavoritesDialogState extends State<FavoritesDialog> with Refena {
 
       // Without encryption there is no certificate to pin, so the claimed fingerprint is all there is to compare.
       if (response.fingerprint != favorite.fingerprint) {
-        throw StateError('The device at ${favorite.ip}:${favorite.port} is not the saved favorite.');
+        throw StateError(t.dialogs.favoriteDialog.mismatch(address: '${favorite.ip}:${favorite.port}'));
       }
 
       final device = response.toDevice(favorite.ip, favorite.port, https);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/logging/http_logs_provider.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/widget/copyable_text.dart';
@@ -17,10 +18,10 @@ class HttpLogsPage extends StatelessWidget {
     final logs = context.ref.watch(httpLogsProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('HTTP Logs'),
+        title: Text(t.debugPage.httpLogs),
         actions: [
           IconButton(
-            tooltip: 'Copy all logs',
+            tooltip: t.debugPage.copyLogs,
             icon: const Icon(Icons.copy),
             onPressed: logs.isEmpty
                 ? null
@@ -32,11 +33,11 @@ class HttpLogsPage extends StatelessWidget {
                         ),
                       );
                       if (context.mounted) {
-                        context.showSnackBar('Copied HTTP logs to clipboard');
+                        context.showSnackBar(t.debugPage.copiedHttp);
                       }
                     } catch (e) {
                       if (context.mounted) {
-                        context.showSnackBar('Failed to copy logs: $e');
+                        context.showSnackBar(t.debugPage.copyFailed(error: e));
                       }
                     }
                   },
@@ -50,7 +51,7 @@ class HttpLogsPage extends StatelessWidget {
             children: [
               ElevatedButton(
                 onPressed: () => context.ref.notifier(httpLogsProvider).clear(),
-                child: const Text('Clear'),
+                child: Text(t.debugPage.clear),
               ),
             ],
           ),

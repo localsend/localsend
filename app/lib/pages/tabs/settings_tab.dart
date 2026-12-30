@@ -600,7 +600,7 @@ class SettingsTab extends StatelessWidget {
                 .watch(versionProvider)
                 .maybeWhen(
                   data: (version) => Text(
-                    'Version: ${version.combinedString}',
+                    t.settingsTab.general.version(version: version.combinedString),
                     textAlign: TextAlign.center,
                   ),
                   orElse: () => Container(),

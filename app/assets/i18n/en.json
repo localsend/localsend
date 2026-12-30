@@ -38,7 +38,8 @@
     "save": "Save",
     "unchanged": "Unchanged",
     "unknown": "Unknown",
-    "noItemInClipboard": "No items in Clipboard."
+    "noItemInClipboard": "No items in Clipboard.",
+    "copiedItem": "Copied {name} to clipboard!"
   },
   "receiveTab": {
     "title": "Receive",
@@ -114,7 +115,8 @@
       "showInContextMenu": "Show LocalSend in context menu",
       "softwareRendering": "Software rendering",
       "softwareRenderingDescription": "Use if the window stays blank, glitches or closes on start. Takes effect after a restart.",
-      "animations": "Animations"
+      "animations": "Animations",
+      "version": "Version: {version}"
     },
     "receive": {
       "title": "Receive",
@@ -205,7 +207,12 @@
     "title": "Apps (APK)",
     "excludeSystemApps": "Exclude system apps",
     "excludeAppsWithoutLaunchIntent": "Exclude non-launchable apps",
-    "apps": "{n} Apps"
+    "apps": "{n} Apps",
+    "selectMultiple": "Select Multiple Apps",
+    "addApps": {
+      "one": "Add 1 App",
+      "other": "Add {n} Apps"
+    }
   },
   "selectedFilesPage": {
     "deleteAll": "Delete all"
@@ -323,7 +330,11 @@
     "author": "Author",
     "contributors": "Contributors",
     "packagers": "Packagers",
-    "translators": "Translators"
+    "translators": "Translators",
+    "homepage": "Homepage",
+    "sourceCode": "Source Code ({host})",
+    "license": "Apache License 2.0",
+    "notices": "License Notices"
   },
   "donationPage": {
     "title": "Donate",
@@ -453,7 +464,8 @@
     "favoriteDialog": {
       "title": "Favorites",
       "noFavorites": "No favorite devices yet.",
-      "addFavorite": "Add"
+      "addFavorite": "Add",
+      "mismatch": "The device at {address} is not the saved favorite."
     },
     "favoriteDeleteDialog": {
       "title": "Delete from favorites",
@@ -466,7 +478,8 @@
       "auto": "(auto)",
       "ip": "IP Address",
       "port": "Port",
-      "invalidPort": "Enter a whole number between 1 and 65535."
+      "invalidPort": "Enter a whole number between 1 and 65535.",
+      "mismatch": "The device at {address} is not the selected device."
     },
     "fileInfo": {
       "title": "File information",
@@ -589,5 +602,33 @@
     "sActionUseCameraHint": "use camera",
     "sNameDurationLabel": "duration",
     "sUnitAssetCountLabel": "count"
+  },
+  "debugPage": {
+    "title": "Debugging",
+    "debugMode": "Debug Mode",
+    "portableMode": "Portable Mode",
+    "executablePath": "Executable Path",
+    "workingDir": "Working Directory",
+    "settingsPath": "Settings Path",
+    "appArguments": "App Arguments",
+    "more": "More",
+    "security": "Security",
+    "discovery": "Discovery",
+    "httpLogs": "HTTP Logs",
+    "tracing": "Refena Tracing",
+    "clearSettings": "Clear settings",
+    "securityTitle": "Security Debugging",
+    "reset": "Reset",
+    "fingerprint": "Certificate SHA-256 (fingerprint)",
+    "certificate": "Certificate",
+    "privateKey": "Private Key",
+    "publicKey": "Public Key",
+    "discoveryTitle": "Discovery Debugging",
+    "copyLogs": "Copy all logs",
+    "copiedHttp": "Copied HTTP logs to clipboard",
+    "copiedDiscovery": "Copied discovery logs to clipboard",
+    "copyFailed": "Failed to copy logs: {error}",
+    "announce": "Announce",
+    "clear": "Clear"
   }
 }
