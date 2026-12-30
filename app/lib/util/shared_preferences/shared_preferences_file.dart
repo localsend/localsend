@@ -39,15 +39,18 @@ class SharedPreferencesFile extends SharedPreferencesStorePlatform {
   }
 
   Map<String, Object> _getAll() {
-    if (!_file.existsSync()) {
-      _file.createSync(recursive: true);
-    }
-
-    try {
-      return json.decode(_file.readAsStringSync()).cast<String, Object>();
-    } catch (e) {
+    // A directory at the settings path is an access error, not a new profile.
+    if (FileSystemEntity.typeSync(_file.path) == FileSystemEntityType.notFound) {
       return {};
     }
+
+    // Decode explicitly so malformed UTF-8 and JSON share the same recovery
+    // path, while file access errors still reach the caller.
+    final data = jsonDecode(utf8.decode(_file.readAsBytesSync()));
+    if (data is! Map<String, dynamic> || data.values.contains(null)) {
+      throw const FormatException('Expected a preferences object with non-null values');
+    }
+    return data.cast<String, Object>();
   }
 
   @override

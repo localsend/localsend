@@ -7,6 +7,7 @@ import 'package:localsend_app/util/shared_preferences/shared_preferences_file.da
 import 'package:mockito/mockito.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:test/test.dart';
 
@@ -93,12 +94,77 @@ void main() {
     expect(settings.existsSync(), isTrue);
   });
 
+  group('Windows preferences', () {
+    late File current;
+    late File legacy;
+    late SharedPreferencesStorePlatform previousStore;
+
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      current = File(path.join(tempDir.path, 'LocalSend', 'settings.json'));
+      legacy = File(path.join(tempDir.path, 'org.localsend', 'localsend_app', 'shared_preferences.json'));
+      previousStore = SharedPreferencesStorePlatform.instance;
+      addTearDown(() {
+        SharedPreferences.resetStatic();
+        SharedPreferencesStorePlatform.instance = previousStore;
+      });
+    });
+
+    Future<SharedPreferences> openSettings() async {
+      final store = await selectWindowsStore(currentPath: current.path, legacyPath: legacy.path);
+      SharedPreferencesStorePlatform.instance = store;
+      await readPreferences(store);
+      return SharedPreferences.getInstance();
+    }
+
+    test('recreates a corrupt current file on the first write', () async {
+      current.createSync(recursive: true);
+      current.writeAsStringSync('{invalid json');
+
+      final prefs = await openSettings();
+      expect(current.existsSync(), isFalse);
+      expect(prefs.getKeys(), isEmpty);
+      await prefs.setString('ls_alias', 'Desktop');
+      expect(jsonDecode(current.readAsStringSync()), {'flutter.ls_alias': 'Desktop'});
+    });
+
+    test('discards invalid UTF-8 in the legacy file and preserves the current profile', () async {
+      legacy.createSync(recursive: true);
+      legacy.writeAsBytesSync([0xff, 0xfe]);
+      current.createSync(recursive: true);
+      current.writeAsStringSync('{"flutter.ls_alias":"Desktop"}');
+
+      final prefs = await openSettings();
+      expect(legacy.existsSync(), isFalse);
+      expect(prefs.getString('ls_alias'), 'Desktop');
+      expect(current.readAsStringSync(), '{"flutter.ls_alias":"Desktop"}');
+    });
+
+    test('keeps a valid legacy profile available for migration', () async {
+      legacy.createSync(recursive: true);
+      legacy.writeAsStringSync('{"flutter.ls_alias":"Legacy"}');
+
+      final prefs = await openSettings();
+      expect(prefs.getString('ls_alias'), 'Legacy');
+      expect(legacy.existsSync(), isTrue);
+      expect(current.existsSync(), isFalse);
+    });
+
+    test('propagates file access failures', () async {
+      final blocked = Directory(current.path)..createSync(recursive: true);
+      final store = SharedPreferencesFile(filePath: current.path);
+      await expectLater(readPreferences(store), throwsA(isA<FileSystemException>()));
+      expect(blocked.existsSync(), isTrue);
+    });
+  });
+
   test('a corrupt portable file leaves the native preferences intact', () async {
     settings.writeAsStringSync('{}');
     final portable = File(path.join(tempDir.path, 'settings.json'))..writeAsStringSync('{invalid json');
     final store = SharedPreferencesFile(filePath: portable.path);
 
     expect(await readPreferences(store), isEmpty);
+    expect(portable.existsSync(), isFalse);
     expect(settings.existsSync(), isTrue);
   });
 }

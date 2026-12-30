@@ -45,6 +45,19 @@ String get _windowsLegacyFile {
 }
 
 @visibleForTesting
+Future<SharedPreferencesFile> selectWindowsStore({required String currentPath, required String legacyPath}) async {
+  final legacyStore = SharedPreferencesFile(filePath: legacyPath);
+  if (legacyStore.exists()) {
+    // Check the legacy file before migration can copy it over a healthy profile.
+    await readPreferences(legacyStore);
+    if (legacyStore.exists()) {
+      return legacyStore;
+    }
+  }
+  return SharedPreferencesFile(filePath: currentPath);
+}
+
+@visibleForTesting
 Future<Map<String, Object>> readPreferences(SharedPreferencesStorePlatform store) async {
   try {
     return await store.getAll();
@@ -54,14 +67,16 @@ Future<Map<String, Object>> readPreferences(SharedPreferencesStorePlatform store
     if (error is! FormatException && !decodeFailure) {
       rethrow;
     }
-    if (store is SharedPreferencesFile || !checkPlatform([TargetPlatform.linux, TargetPlatform.macOS])) {
+    final File file;
+    if (store is SharedPreferencesFile) {
+      // Windows and portable stores decode the active file directly.
+      file = File(store.getPath());
+    } else if (checkPlatform([TargetPlatform.linux, TargetPlatform.macOS])) {
+      final directory = await path_provider.getApplicationSupportDirectory();
+      file = File(path.join(directory.path, 'shared_preferences.json'));
+    } else {
       rethrow;
     }
-
-    // The Linux plugin reads shared_preferences.json from application support.
-    // Retry the same store so portable and legacy profiles stay independent.
-    final directory = await path_provider.getApplicationSupportDirectory();
-    final file = File(path.join(directory.path, 'shared_preferences.json'));
     if (!await file.exists()) {
       rethrow;
     }
@@ -159,13 +174,11 @@ class PersistenceService {
       _logger.info('Using portable settings.');
       SharedPreferencesStorePlatform.instance = portableStore;
     } else if (defaultTargetPlatform == TargetPlatform.windows) {
-      final legacyStore = SharedPreferencesFile(filePath: _windowsLegacyFile);
-      if (legacyStore.exists()) {
+      final store = await selectWindowsStore(currentPath: _windowsFile, legacyPath: _windowsLegacyFile);
+      SharedPreferencesStorePlatform.instance = store;
+      usingLegacyStore = store.getPath() == _windowsLegacyFile;
+      if (usingLegacyStore) {
         _logger.info('Using legacy settings. Will migrate in the next step.');
-        SharedPreferencesStorePlatform.instance = legacyStore;
-        usingLegacyStore = true;
-      } else {
-        SharedPreferencesStorePlatform.instance = SharedPreferencesFile(filePath: _windowsFile);
       }
     }
 
