@@ -5,7 +5,7 @@
     "accepted": "Đã đồng ý",
     "add": "Thêm",
     "advanced": "Nâng cao",
-    "cancel": "Thoát",
+    "cancel": "Hủy",
     "close": "Đóng",
     "confirm": "Xác nhận",
     "continueStr": "Tiếp tục",
@@ -111,7 +111,7 @@
       "minimizeToTray": "Thoát: Ẩn xuống thanh tác vụ",
       "launchAtStartup": "Tự khởi động sau khi đăng nhập",
       "launchMinimized": "Tự khởi động: Khởi động ẩn",
-      "showInContextMenu": "Hiển thị LocalSend ở danh mục",
+      "showInContextMenu": "Hiển thị LocalSend trong menu chuột phải",
       "softwareRendering": "Kết xuất bằng phần mềm",
       "softwareRenderingDescription": "Dùng nếu cửa sổ bị trắng, lỗi hiển thị hoặc tự đóng khi khởi động. Có hiệu lực sau khi khởi động lại.",
       "animations": "Hoạt ảnh"
@@ -146,12 +146,12 @@
         "all": "Tất cả",
         "filtered": "Đã lọc"
       },
-      "discoveryTimeout": "Hết thời gian tìm kiếm",
+      "discoveryTimeout": "Thời gian chờ tìm thiết bị",
       "useSystemName": "Dùng tên hệ thống",
       "generateRandomAlias": "Dùng bí danh ngẫu nhiên",
       "portWarning": "Các thiết bị khác có thể không nhận diện được thiết bị của bạn, vì bạn đang dùng port tuỳ chỉnh. (mặc định: {defaultPort})",
       "encryption": "Mã hoá",
-      "multicastGroup": "Đa phương tiện",
+      "multicastGroup": "Địa chỉ multicast",
       "multicastGroupWarning": "Các thiết bị khác có thể không nhận diện được thiết bị của bạn, vì bạn đang dùng địa chỉ multicast tuỳ chỉnh. (mặc định: {defaultMulticast})"
     },
     "other": {
@@ -203,7 +203,7 @@
   },
   "apkPickerPage": {
     "title": "Ứng dụng (APK)",
-    "excludeSystemApps": "Mở ứng dụng hệ thống",
+    "excludeSystemApps": "Loại trừ ứng dụng hệ thống",
     "excludeAppsWithoutLaunchIntent": "Loại trừ các ứng dụng không thể khởi chạy",
     "apps": "{n} Ứng dụng"
   },
@@ -251,7 +251,7 @@
     },
     "subTitleMessage": "đã gửi cho bạn một tin nhắn:",
     "subTitleLink": "đã gửi cho bạn một liên kết:",
-    "canceled": "Người gửi đã xoá yêu cầu."
+    "canceled": "Người gửi đã hủy yêu cầu."
   },
   "receiveOptionsPage": {
     "title": "Tuỳ chọn",
@@ -366,12 +366,12 @@
       "recentlyUsed": "Sử dụng gần đây: "
     },
     "cancelSession": {
-      "title": "Dừng gửi tập tin",
-      "content": "Bạn có thực sự muống dừng quá trình gửi tập tin?"
+      "title": "Hủy truyền tập tin",
+      "content": "Bạn có chắc muốn hủy quá trình truyền tập tin không?"
     },
     "cannotOpenFile": {
       "title": "Không thể mở tập tin",
-      "content": "Không thể mở \"{file}\". Có thể tập tin có thể đã bị di chuyển, đổi tên hoặc xoá?"
+      "content": "Không thể mở \"{file}\". Tập tin này có thể đã bị di chuyển, đổi tên hoặc xoá."
     },
     "encryptionDisabledNotice": {
       "title": "Mã hoá đã tắt",
@@ -442,7 +442,7 @@
       "title": "Thao Tác Nhanh",
       "counter": "Bộ đếm",
       "prefix": "Tiếp đầu ngữ",
-      "padZero": "Pad with zeros",
+      "padZero": "Thêm số 0 vào đầu số thứ tự",
       "sortBeforeCount": "Sắp xếp theo bảng chữ cái",
       "random": "Ngẫu nhiên"
     },
@@ -492,7 +492,7 @@
   "assetPicker": {
     "@info": "Translations for the Media selection tool for Android and Iphone",
     "confirm": "Xác nhận",
-    "cancel": "Thoát",
+    "cancel": "Hủy",
     "edit": "Sửa",
     "gifIndicator": "GIF",
     "loadFailed": "Tải lỗi",
@@ -503,7 +503,7 @@
     "unSupportedAssetType": "Định dạng tập tin không được hỗ trợ.",
     "unableToAccessAll": "Không thể truy cập tới tất cả tập tin trong thiết bị",
     "viewingLimitedAssetsTip": "Chỉ hiển thị các tập tin và album mà ứng dụng có thể truy cập.",
-    "changeAccessibleLimitedAssets": "Ấn để cập nhận các tập tin có thể truy cập.",
+    "changeAccessibleLimitedAssets": "Nhấn để cập nhật danh sách tập tin mà ứng dụng có thể truy cập.",
     "accessAllTip": "Ứng dụng chỉ có thể truy cập một số tập tin trong thiết bị. Hãy vào cài đặt hệ thống để chấp thuận ứng dụng có thể truy cập tất cả media trong thiết bị.",
     "goToSystemSettings": "Truy cập cài đặt hệ thống",
     "accessLimitedAssets": "Tiếp tục với truy cập bị giới hạn",
