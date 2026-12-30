@@ -23,6 +23,8 @@ import 'package:localsend_isolates/constants.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/stored_security_context.dart';
 import 'package:logging/logging.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart' as path_provider;
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
@@ -40,6 +42,61 @@ String get _windowsFile {
 String get _windowsLegacyFile {
   final appData = Platform.environment['APPDATA'];
   return '$appData\\org.localsend\\localsend_app\\shared_preferences.json';
+}
+
+@visibleForTesting
+Future<SharedPreferencesFile> selectWindowsStore({required String currentPath, required String legacyPath}) async {
+  final legacyStore = SharedPreferencesFile(filePath: legacyPath);
+  if (legacyStore.exists()) {
+    // Check the legacy file before migration can copy it over a healthy profile.
+    await readPreferences(legacyStore);
+    if (legacyStore.exists()) {
+      return legacyStore;
+    }
+  }
+  return SharedPreferencesFile(filePath: currentPath);
+}
+
+@visibleForTesting
+Future<Map<String, Object>> readPreferences(SharedPreferencesStorePlatform store) async {
+  try {
+    return await store.getAll();
+  } on Exception catch (error) {
+    // Dart reports invalid UTF-8 as a FileSystemException without an OS error.
+    final decodeFailure = error is FileSystemException && error.osError == null;
+    if (error is! FormatException && !decodeFailure) {
+      rethrow;
+    }
+    final File file;
+    if (store is SharedPreferencesFile) {
+      // Windows and portable stores decode the active file directly.
+      file = File(store.getPath());
+    } else if (checkPlatform([TargetPlatform.linux, TargetPlatform.macOS])) {
+      final directory = await path_provider.getApplicationSupportDirectory();
+      file = File(path.join(directory.path, 'shared_preferences.json'));
+    } else {
+      rethrow;
+    }
+    if (!await file.exists()) {
+      rethrow;
+    }
+    if (decodeFailure) {
+      // Confirm the file is still unreadable before deleting it.
+      final bytes = await file.readAsBytes();
+      bool validUtf8 = true;
+      try {
+        utf8.decode(bytes);
+      } on FormatException {
+        validUtf8 = false;
+      }
+      if (validUtf8) {
+        rethrow;
+      }
+    }
+    _logger.warning('Recovering corrupted preferences at ${file.path}', error);
+    await file.delete();
+    return store.getAll();
+  }
 }
 
 // Version of the storage
@@ -111,29 +168,25 @@ class PersistenceService {
   static Future<PersistenceService> initialize({
     required bool supportsDynamicColors,
   }) async {
-    SharedPreferences prefs;
-
     final portableStore = SharedPreferencesPortable();
     bool usingLegacyStore = false;
     if (checkPlatform(const [TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS]) && portableStore.exists()) {
       _logger.info('Using portable settings.');
       SharedPreferencesStorePlatform.instance = portableStore;
     } else if (defaultTargetPlatform == TargetPlatform.windows) {
-      final legacyStore = SharedPreferencesFile(filePath: _windowsLegacyFile);
-      if (legacyStore.exists()) {
+      final store = await selectWindowsStore(currentPath: _windowsFile, legacyPath: _windowsLegacyFile);
+      SharedPreferencesStorePlatform.instance = store;
+      usingLegacyStore = store.getPath() == _windowsLegacyFile;
+      if (usingLegacyStore) {
         _logger.info('Using legacy settings. Will migrate in the next step.');
-        SharedPreferencesStorePlatform.instance = legacyStore;
-        usingLegacyStore = true;
-      } else {
-        SharedPreferencesStorePlatform.instance = SharedPreferencesFile(filePath: _windowsFile);
       }
     }
 
-    final bool isFirstAppStart;
-    final existingPrefs = await SharedPreferencesStorePlatform.instance.getAll();
-    final existingVersion = existingPrefs['flutter.$_version'] as int?;
+    final existingPrefs = await readPreferences(SharedPreferencesStorePlatform.instance);
+    final version = existingPrefs['flutter.$_version'];
+    final existingVersion = version is int ? version : null;
     _logger.info('Existing version: $existingVersion');
-    isFirstAppStart = existingVersion == null && !usingLegacyStore && !existingPrefs.keys.any((key) => key.startsWith('flutter.ls_'));
+    final isFirstAppStart = existingVersion == null && !usingLegacyStore && !existingPrefs.keys.any((key) => key.startsWith('flutter.ls_'));
     if (isFirstAppStart) {
       await SharedPreferencesStorePlatform.instance.setValue('Int', 'flutter.$_version', _latestVersion);
     } else {
@@ -145,17 +198,7 @@ class PersistenceService {
       }
     }
 
-    try {
-      prefs = await SharedPreferences.getInstance();
-    } catch (e) {
-      if (checkPlatform([TargetPlatform.windows])) {
-        _logger.info('Could not initialize SharedPreferences, trying to delete corrupted settings file', e);
-        File(_windowsFile).deleteSync();
-        prefs = await SharedPreferences.getInstance();
-      } else {
-        throw Exception('Could not initialize SharedPreferences');
-      }
-    }
+    final prefs = await SharedPreferences.getInstance();
 
     // Locale configuration upon persistence initialisation to prevent unlocalised Alias generation
     final persistedLocale = prefs.getString(_localeKey);
