@@ -1552,7 +1552,7 @@ class _Translations$dialogs$quickSaveNotice$hi extends Translations$dialogs$quic
 
   // Translations
   @override
-  String get title => '@:सामान्य.जल्दी सहेजें';
+  String get title => _root.general.quickSave;
   @override
   String get content => 'फ़ाइल अनुरोध स्वचालित रूप से स्वीकार कर लिए जाते हैं। ध्यान दें कि स्थानीय नेटवर्क पर सभी लोग आपको फ़ाइलें भेज सकते हैं।';
 }

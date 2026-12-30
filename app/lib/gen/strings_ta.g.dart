@@ -416,11 +416,11 @@ class _Translations$receiveOptionsPage$ta extends Translations$receiveOptionsPag
   @override
   String get title => 'விருப்பங்கள்';
   @override
-  String get destination => '@: setsionStab.receive.destination';
+  String get destination => _root.settingsTab.receive.destination;
   @override
   String get appDirectory => '(LocalSend கோப்புறை)';
   @override
-  String get saveToGallery => '@: settionstab.receive.savetogallery';
+  String get saveToGallery => _root.settingsTab.receive.saveToGallery;
   @override
   String get saveToGalleryOff => 'கோப்புறைகள் இருப்பதால் தானாகவே முடக்கப்பட்டது.';
 }
@@ -439,7 +439,7 @@ class _Translations$sendPage$ta extends Translations$sendPage$en {
   @override
   String get rejected => 'பெறுநர் கோரிக்கையை நிராகரித்துள்ளார்.';
   @override
-  String get tooManyAttempts => '@: web.doomanyattempts';
+  String get tooManyAttempts => _root.web.tooManyAttempts;
   @override
   String get busy => 'பெறுநர் மற்றொரு கோரிக்கையுடன் ব্যস্তமாக உள்ளார்.';
 }
@@ -489,7 +489,7 @@ class _Translations$webSharePage$ta extends Translations$webSharePage$en {
   @override
   String get noRequests => 'இன்னும் கோரிக்கைகள் இல்லை.';
   @override
-  String get encryption => '@: settionstab.network.encryption';
+  String get encryption => _root.settingsTab.network.encryption;
   @override
   String get autoAccept => 'கோரிக்கைகளை தானாகவே ஏற்கவும்';
   @override
@@ -745,7 +745,7 @@ class _Translations$tray$ta extends Translations$tray$en {
 
   // Translations
   @override
-  String get open => '@: general.open';
+  String get open => _root.general.open;
   @override
   String get close => 'LocalSend-ஐ நிறுத்து';
   @override
@@ -760,7 +760,7 @@ class _Translations$web$ta extends Translations$web$en {
 
   // Translations
   @override
-  String get waiting => '@: sendPage.wainging';
+  String get waiting => _root.sendPage.waiting;
   @override
   String get enterPin => 'PIN-ஐ உள்ளிடவும்';
   @override
@@ -866,11 +866,11 @@ class _Translations$receiveTab$quickSave$ta extends Translations$receiveTab$quic
 
   // Translations
   @override
-  String get off => '@: செனரல்';
+  String get off => _root.general.off;
   @override
   String get favorites => 'பிடித்தவை';
   @override
-  String get on => '@: செனரல்';
+  String get on => _root.general.on;
 }
 
 // Path: sendTab.selection
@@ -982,11 +982,11 @@ class _Translations$settingsTab$receive$ta extends Translations$settingsTab$rece
   @override
   String get title => 'பெறு';
   @override
-  String get quickSave => '@: general.quicksave';
+  String get quickSave => _root.general.quickSave;
   @override
-  String get quickSaveFromFavorites => '@: general.quick பிடித்தவைகளிலிருந்து சேமிக்கவும்';
+  String get quickSaveFromFavorites => _root.general.quickSaveFromFavorites;
   @override
-  String get requirePin => '@: websharepage.requirepin';
+  String get requirePin => _root.webSharePage.requirePin;
   @override
   String get autoFinish => 'ஆட்டோ பினிஷ்';
   @override
@@ -1344,7 +1344,7 @@ class _Translations$dialogs$errorDialog$ta extends Translations$dialogs$errorDia
 
   // Translations
   @override
-  String get title => '@: general.error';
+  String get title => _root.general.error;
 }
 
 // Path: dialogs.favoriteDialog
@@ -1453,7 +1453,7 @@ class _Translations$dialogs$localNetworkUnauthorized$ta extends Translations$dia
 
   // Translations
   @override
-  String get title => '@: உரையாடல்.நோபர்மிசன்.டிடில்';
+  String get title => _root.dialogs.noPermission.title;
   @override
   String get description =>
       'LocalSend உள்நாட்டு நெட்வொர்க்கை ஸ்கேன் செய்ய அனுமதியின்றி சாதனங்களை கண்டறிய முடியாது. தயவுசெய்து அமைப்புகளில் இந்த அனுமதியை வழங்கவும்.';
@@ -1553,7 +1553,7 @@ class _Translations$dialogs$quickSaveNotice$ta extends Translations$dialogs$quic
 
   // Translations
   @override
-  String get title => '@: general.quicksave';
+  String get title => _root.general.quickSave;
   @override
   String get content =>
       'கோப்பு கோரிக்கைகள் இப்போது தானாகவே ஏற்கப்படும். உள்ளூர் நெட்வொர்க்கில் உள்ள அனைவரும் உங்களுக்கு கோப்புகளை அனுப்ப முடியும் என்பதை கவனிக்கவும்.';
@@ -1567,7 +1567,7 @@ class _Translations$dialogs$quickSaveFromFavoritesNotice$ta extends Translations
 
   // Translations
   @override
-  String get title => '@: general.quick பிடித்தவைகளிலிருந்து சேமிக்கவும்';
+  String get title => _root.general.quickSaveFromFavorites;
   @override
   List<String> get content => [
     'உங்கள் பிடிக்க பட்டியலில் உள்ள சாதனங்களில் இருந்து கோப்பு கோரிக்கைகள் இப்போது தானாகவே ஏற்கப்படும்.',
