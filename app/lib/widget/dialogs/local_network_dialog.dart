@@ -12,8 +12,9 @@ class LocalNetworkDialog extends StatelessWidget {
     return CustomBottomSheet(
       title: t.dialogs.localNetworkUnauthorized.title,
       description: t.dialogs.localNetworkUnauthorized.description,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      child: OverflowBar(
+        alignment: MainAxisAlignment.spaceEvenly,
+        overflowAlignment: OverflowBarAlignment.center,
         children: [
           TextButton(
             onPressed: () => context.pop(),

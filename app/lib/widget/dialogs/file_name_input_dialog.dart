@@ -71,6 +71,7 @@ class _FileNameInputDialogState extends State<FileNameInputDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: Text(t.dialogs.fileNameInput.title),
       content: Column(
         mainAxisSize: MainAxisSize.min,
