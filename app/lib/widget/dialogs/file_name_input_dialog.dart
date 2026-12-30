@@ -60,6 +60,10 @@ class _FileNameInputDialogState extends State<FileNameInputDialog> {
         return;
       }
 
+      if (input.isEmpty) {
+        return;
+      }
+
       if (!input.contains('.') && widget.originalName.contains('.')) {
         // user forgot extension, we fix it
         input = input.withExtension(widget.originalName.extension);
