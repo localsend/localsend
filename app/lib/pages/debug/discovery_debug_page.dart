@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
@@ -19,10 +20,10 @@ class DiscoveryDebugPage extends StatelessWidget {
     final logs = ref.watch(discoveryLoggerProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Discovery Debugging'),
+        title: Text(t.debugPage.discoveryTitle),
         actions: [
           IconButton(
-            tooltip: 'Copy all logs',
+            tooltip: t.debugPage.copyLogs,
             icon: const Icon(Icons.copy),
             onPressed: logs.isEmpty
                 ? null
@@ -34,11 +35,11 @@ class DiscoveryDebugPage extends StatelessWidget {
                         ),
                       );
                       if (context.mounted) {
-                        context.showSnackBar('Copied discovery logs to clipboard');
+                        context.showSnackBar(t.debugPage.copiedDiscovery);
                       }
                     } catch (e) {
                       if (context.mounted) {
-                        context.showSnackBar('Failed to copy logs: $e');
+                        context.showSnackBar(t.debugPage.copyFailed(error: e));
                       }
                     }
                   },
@@ -52,12 +53,12 @@ class DiscoveryDebugPage extends StatelessWidget {
             children: [
               ElevatedButton(
                 onPressed: () => ref.redux(nearbyDevicesProvider).dispatch(StartMulticastScan()),
-                child: const Text('Announce'),
+                child: Text(t.debugPage.announce),
               ),
               const SizedBox(width: 20),
               ElevatedButton(
                 onPressed: () => ref.notifier(discoveryLoggerProvider).clear(),
-                child: const Text('Clear'),
+                child: Text(t.debugPage.clear),
               ),
             ],
           ),

@@ -38,7 +38,8 @@
     "save": "Lưu",
     "unchanged": "Giữ nguyên",
     "unknown": "Không rõ",
-    "noItemInClipboard": "Bộ nhớ tạm trống."
+    "noItemInClipboard": "Bộ nhớ tạm trống.",
+    "copiedItem": "Đã sao chép {name} vào bộ nhớ tạm."
   },
   "receiveTab": {
     "title": "Nhận",
@@ -114,7 +115,8 @@
       "showInContextMenu": "Hiển thị LocalSend trong menu chuột phải",
       "softwareRendering": "Kết xuất bằng phần mềm",
       "softwareRenderingDescription": "Bật tùy chọn này nếu cửa sổ trống, hiển thị bất thường hoặc tự đóng khi khởi động. Thay đổi có hiệu lực sau khi khởi động lại ứng dụng.",
-      "animations": "Hoạt ảnh"
+      "animations": "Hoạt ảnh",
+      "version": "Phiên bản: {version}"
     },
     "receive": {
       "title": "Nhận",
@@ -205,7 +207,12 @@
     "title": "Ứng dụng (APK)",
     "excludeSystemApps": "Loại trừ ứng dụng hệ thống",
     "excludeAppsWithoutLaunchIntent": "Loại trừ các ứng dụng không thể khởi chạy",
-    "apps": "{n} ứng dụng"
+    "apps": "{n} ứng dụng",
+    "selectMultiple": "Chọn nhiều ứng dụng",
+    "addApps": {
+      "one": "Thêm 1 ứng dụng",
+      "other": "Thêm {n} ứng dụng"
+    }
   },
   "selectedFilesPage": {
     "deleteAll": "Bỏ chọn tất cả"
@@ -323,7 +330,11 @@
     "author": "Tác giả",
     "contributors": "Người đóng góp",
     "packagers": "Người đóng gói",
-    "translators": "Người dịch"
+    "translators": "Người dịch",
+    "homepage": "Trang chủ",
+    "sourceCode": "Mã nguồn ({host})",
+    "license": "Giấy phép Apache 2.0",
+    "notices": "Thông báo giấy phép"
   },
   "donationPage": {
     "title": "Ủng hộ",
@@ -383,7 +394,8 @@
     "favoriteDialog": {
       "title": "Yêu thích",
       "noFavorites": "Chưa có thiết bị nào trong danh sách yêu thích.",
-      "addFavorite": "Thêm"
+      "addFavorite": "Thêm",
+      "mismatch": "Thiết bị tại {address} không khớp với thiết bị đã lưu trong danh sách yêu thích."
     },
     "favoriteDeleteDialog": {
       "title": "Xóa khỏi mục yêu thích",
@@ -396,7 +408,8 @@
       "auto": "(tự động)",
       "ip": "Địa chỉ IP",
       "port": "Cổng",
-      "invalidPort": "Nhập số nguyên từ 1 đến 65535."
+      "invalidPort": "Nhập số nguyên từ 1 đến 65535.",
+      "mismatch": "Thiết bị tại {address} không khớp với thiết bị đã chọn."
     },
     "fileInfo": {
       "title": "Thông tin tập tin",
@@ -519,5 +532,33 @@
     "sActionUseCameraHint": "dùng máy ảnh",
     "sNameDurationLabel": "thời lượng",
     "sUnitAssetCountLabel": "số lượng"
+  },
+  "debugPage": {
+    "title": "Gỡ lỗi",
+    "debugMode": "Chế độ gỡ lỗi",
+    "portableMode": "Chế độ chạy không cần cài đặt",
+    "executablePath": "Đường dẫn tập tin thực thi",
+    "workingDir": "Thư mục làm việc",
+    "settingsPath": "Đường dẫn tập tin cài đặt",
+    "appArguments": "Tham số khởi chạy",
+    "more": "Mục khác",
+    "security": "Bảo mật",
+    "discovery": "Tìm thiết bị",
+    "httpLogs": "Nhật ký HTTP",
+    "tracing": "Theo dõi Refena",
+    "clearSettings": "Xóa cài đặt",
+    "securityTitle": "Gỡ lỗi bảo mật",
+    "reset": "Đặt lại",
+    "fingerprint": "Dấu vân tay SHA-256 của chứng chỉ",
+    "certificate": "Chứng chỉ",
+    "privateKey": "Khóa riêng",
+    "publicKey": "Khóa công khai",
+    "discoveryTitle": "Gỡ lỗi tìm thiết bị",
+    "copyLogs": "Sao chép toàn bộ nhật ký",
+    "copiedHttp": "Đã sao chép nhật ký HTTP vào bộ nhớ tạm.",
+    "copiedDiscovery": "Đã sao chép nhật ký tìm thiết bị vào bộ nhớ tạm.",
+    "copyFailed": "Không thể sao chép nhật ký: {error}",
+    "announce": "Thông báo",
+    "clear": "Xóa nhật ký"
   }
 }

@@ -120,7 +120,7 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
                 children: [
                   const Icon(Icons.add),
                   const SizedBox(width: 5),
-                  Text('Add ${_selectedApps.length} ${(_selectedApps.length == 1) ? "App" : "Apps"}'),
+                  Text(t.apkPickerPage.addApps(n: _selectedApps.length)),
                 ],
               ),
             ),
@@ -167,24 +167,20 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
               child: Row(
                 children: [
                   Text(t.apkPickerPage.apps(n: apkAsync.data?.length ?? 0)),
-                  const Spacer(),
-                  Row(
-                    children: [
-                      const Text('Select Multiple Apps'),
-                      const SizedBox(width: 5),
-                      Switch(
-                        value: apkParams.selectMultipleApps,
-                        onChanged: (bool newValue) {
-                          setState(() {
-                            apkParams.selectMultipleApps = !apkParams.selectMultipleApps;
-                          });
-                        },
-                        activeTrackColor: Theme.of(context).colorScheme.primary,
-                        activeThumbColor: Theme.of(context).colorScheme.onPrimary,
-                        inactiveThumbColor: Theme.of(context).colorScheme.outline,
-                        inactiveTrackColor: Theme.of(context).colorScheme.surface,
-                      ),
-                    ],
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(t.apkPickerPage.selectMultiple, textAlign: TextAlign.end)),
+                  const SizedBox(width: 5),
+                  Switch(
+                    value: apkParams.selectMultipleApps,
+                    onChanged: (bool newValue) {
+                      setState(() {
+                        apkParams.selectMultipleApps = !apkParams.selectMultipleApps;
+                      });
+                    },
+                    activeTrackColor: Theme.of(context).colorScheme.primary,
+                    activeThumbColor: Theme.of(context).colorScheme.onPrimary,
+                    inactiveThumbColor: Theme.of(context).colorScheme.outline,
+                    inactiveTrackColor: Theme.of(context).colorScheme.surface,
                   ),
                 ],
               ),
@@ -265,7 +261,7 @@ class _ApkPickerPageState extends State<ApkPickerPage> with Refena {
                 );
               },
               error: (e, st) {
-                return SliverToBoxAdapter(child: Text('Error: $e\n$st'));
+                return SliverToBoxAdapter(child: Text('${t.general.error}: $e\n$st'));
               },
               loading: () {
                 return const SliverToBoxAdapter(

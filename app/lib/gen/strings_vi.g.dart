@@ -93,6 +93,8 @@ class TranslationsVi extends Translations with BaseTranslations<AppLocale, Trans
   late final _Translations$web$vi web = _Translations$web$vi._(_root);
   @override
   late final _Translations$assetPicker$vi assetPicker = _Translations$assetPicker$vi._(_root);
+  @override
+  late final _Translations$debugPage$vi debugPage = _Translations$debugPage$vi._(_root);
 }
 
 // Path: general
@@ -178,6 +180,8 @@ class _Translations$general$vi extends Translations$general$en {
   String get unknown => 'Không rõ';
   @override
   String get noItemInClipboard => 'Bộ nhớ tạm trống.';
+  @override
+  String copiedItem({required Object name}) => 'Đã sao chép ${name} vào bộ nhớ tạm.';
 }
 
 // Path: receiveTab
@@ -332,6 +336,14 @@ class _Translations$apkPickerPage$vi extends Translations$apkPickerPage$en {
   String get excludeAppsWithoutLaunchIntent => 'Loại trừ các ứng dụng không thể khởi chạy';
   @override
   String apps({required Object n}) => '${n} ứng dụng';
+  @override
+  String get selectMultiple => 'Chọn nhiều ứng dụng';
+  @override
+  String addApps({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('vi'))(
+    n,
+    one: 'Thêm 1 ứng dụng',
+    other: 'Thêm ${n} ứng dụng',
+  );
 }
 
 // Path: selectedFilesPage
@@ -533,6 +545,14 @@ class _Translations$aboutPage$vi extends Translations$aboutPage$en {
   String get packagers => 'Người đóng gói';
   @override
   String get translators => 'Người dịch';
+  @override
+  String get homepage => 'Trang chủ';
+  @override
+  String sourceCode({required Object host}) => 'Mã nguồn (${host})';
+  @override
+  String get license => 'Giấy phép Apache 2.0';
+  @override
+  String get notices => 'Thông báo giấy phép';
 }
 
 // Path: donationPage
@@ -757,6 +777,67 @@ class _Translations$assetPicker$vi extends Translations$assetPicker$en {
   String get sUnitAssetCountLabel => 'số lượng';
 }
 
+// Path: debugPage
+class _Translations$debugPage$vi extends Translations$debugPage$en {
+  _Translations$debugPage$vi._(TranslationsVi root) : this._root = root, super.internal(root);
+
+  final TranslationsVi _root; // ignore: unused_field
+
+  // Translations
+  @override
+  String get title => 'Gỡ lỗi';
+  @override
+  String get debugMode => 'Chế độ gỡ lỗi';
+  @override
+  String get portableMode => 'Chế độ chạy không cần cài đặt';
+  @override
+  String get executablePath => 'Đường dẫn tập tin thực thi';
+  @override
+  String get workingDir => 'Thư mục làm việc';
+  @override
+  String get settingsPath => 'Đường dẫn tập tin cài đặt';
+  @override
+  String get appArguments => 'Tham số khởi chạy';
+  @override
+  String get more => 'Mục khác';
+  @override
+  String get security => 'Bảo mật';
+  @override
+  String get discovery => 'Tìm thiết bị';
+  @override
+  String get httpLogs => 'Nhật ký HTTP';
+  @override
+  String get tracing => 'Theo dõi Refena';
+  @override
+  String get clearSettings => 'Xóa cài đặt';
+  @override
+  String get securityTitle => 'Gỡ lỗi bảo mật';
+  @override
+  String get reset => 'Đặt lại';
+  @override
+  String get fingerprint => 'Dấu vân tay SHA-256 của chứng chỉ';
+  @override
+  String get certificate => 'Chứng chỉ';
+  @override
+  String get privateKey => 'Khóa riêng';
+  @override
+  String get publicKey => 'Khóa công khai';
+  @override
+  String get discoveryTitle => 'Gỡ lỗi tìm thiết bị';
+  @override
+  String get copyLogs => 'Sao chép toàn bộ nhật ký';
+  @override
+  String get copiedHttp => 'Đã sao chép nhật ký HTTP vào bộ nhớ tạm.';
+  @override
+  String get copiedDiscovery => 'Đã sao chép nhật ký tìm thiết bị vào bộ nhớ tạm.';
+  @override
+  String copyFailed({required Object error}) => 'Không thể sao chép nhật ký: ${error}';
+  @override
+  String get announce => 'Thông báo';
+  @override
+  String get clear => 'Xóa nhật ký';
+}
+
 // Path: receiveTab.infoBox
 class _Translations$receiveTab$infoBox$vi extends Translations$receiveTab$infoBox$en {
   _Translations$receiveTab$infoBox$vi._(TranslationsVi root) : this._root = root, super.internal(root);
@@ -884,6 +965,8 @@ class _Translations$settingsTab$general$vi extends Translations$settingsTab$gene
       'Bật tùy chọn này nếu cửa sổ trống, hiển thị bất thường hoặc tự đóng khi khởi động. Thay đổi có hiệu lực sau khi khởi động lại ứng dụng.';
   @override
   String get animations => 'Hoạt ảnh';
+  @override
+  String version({required Object version}) => 'Phiên bản: ${version}';
 }
 
 // Path: settingsTab.receive
@@ -1272,6 +1355,8 @@ class _Translations$dialogs$favoriteDialog$vi extends Translations$dialogs$favor
   String get noFavorites => 'Chưa có thiết bị nào trong danh sách yêu thích.';
   @override
   String get addFavorite => 'Thêm';
+  @override
+  String mismatch({required Object address}) => 'Thiết bị tại ${address} không khớp với thiết bị đã lưu trong danh sách yêu thích.';
 }
 
 // Path: dialogs.favoriteDeleteDialog
@@ -1308,6 +1393,8 @@ class _Translations$dialogs$favoriteEditDialog$vi extends Translations$dialogs$f
   String get port => 'Cổng';
   @override
   String get invalidPort => 'Nhập số nguyên từ 1 đến 65535.';
+  @override
+  String mismatch({required Object address}) => 'Thiết bị tại ${address} không khớp với thiết bị đã chọn.';
 }
 
 // Path: dialogs.fileInfo
