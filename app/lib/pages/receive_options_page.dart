@@ -175,7 +175,7 @@ class ReceiveOptionsPage extends StatelessWidget {
                                   initialName: selectState[file.id]!.split('/').last,
                                 ),
                               );
-                              if (result != null) {
+                              if (result != null && result.trim().isNotEmpty) {
                                 ref.notifier(selectedReceivingFilesProvider).rename(file.id, selectState[file.id]!.withLeafName(result));
                               }
                             },
