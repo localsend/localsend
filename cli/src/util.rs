@@ -3,6 +3,7 @@ use crossterm::{cursor, execute};
 use localsend::util::filename;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use unicode_width::UnicodeWidthChar;
 
 /// Enters the alternate screen for a modal widget (the file picker or the
 /// device list). The caller must suspend the log UI first and resume it
@@ -81,6 +82,13 @@ pub fn terminal_width() -> usize {
         .unwrap_or(120)
 }
 
+/// How many terminal columns to reserve for `c` in a line that must not wrap:
+/// two for CJK and emoji, one for everything else. Combining characters count
+/// as well, since the Windows console gives them a column of their own.
+pub fn char_columns(c: char) -> usize {
+    c.width().unwrap_or(0).max(1)
+}
+
 pub fn progress_bar(fraction: f64, width: usize) -> String {
     let filled = (fraction.clamp(0.0, 1.0) * width as f64).round() as usize;
     format!("{}{}", "#".repeat(filled), "-".repeat(width - filled))
@@ -151,8 +159,22 @@ impl SpeedMeter {
 
 #[cfg(test)]
 mod tests {
-    use super::create_unique;
+    use super::{char_columns, create_unique};
     use std::path::PathBuf;
+
+    #[test]
+    fn wide_characters_take_two_columns() {
+        for (c, columns) in [
+            ('a', 1),
+            ('é', 1),
+            ('果', 2),
+            ('사', 2),
+            ('🍅', 2),
+            ('\u{301}', 1),
+        ] {
+            assert_eq!(char_columns(c), columns, "{c:?}");
+        }
+    }
 
     fn temp_dir() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("localsend-{}", uuid::Uuid::new_v4()));

@@ -95,12 +95,30 @@ pub(super) fn transfer_status(
         util::format_speed(speed),
     );
     // Visible columns besides the bar: "T alias [" + "]" + tail, tag = 1 column.
+    let alias_width: usize = alias.chars().map(util::char_columns).sum();
     let bar_width = width
-        .saturating_sub(alias.chars().count() + 5 + tail.chars().count())
+        .saturating_sub(alias_width + 5 + tail.chars().count())
         .max(10);
     format!(
         "{} {alias} [{}]{tail}",
         category.colored_tag(),
         util::progress_bar(fraction, bar_width),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::transfer_status;
+    use crate::ui::Category;
+    use unicode_width::UnicodeWidthStr;
+
+    #[test]
+    fn occupies_the_given_width() {
+        for alias in ["Cute Tomato", "美丽的苹果", "빨간 토마토", "🍅 Tomato"] {
+            let status = transfer_status(Category::Send, alias, 500, 1000, 100.0, 79);
+
+            let visible = status.replace(&Category::Send.colored_tag(), Category::Send.tag());
+            assert_eq!(visible.width(), 79, "{visible}");
+        }
+    }
 }
