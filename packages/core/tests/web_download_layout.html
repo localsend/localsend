@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Web download layout test</title>
+<!-- Serve packages/core over HTTP and open /tests/web_download_layout.html in a browser. -->
+<pre id="result">Running…</pre>
+<script type="module">
+    const result = document.getElementById('result');
+    const longName = 'a'.repeat(180) + '.pdf';
+    const failures = [];
+
+    // Use the real renderer without starting a transfer or asking for a PIN.
+    const source = await (await fetch('../assets/web/download.html')).text();
+    const html = source.replace(/\binit\(\);/, '');
+    if (html === source) throw new Error('Could not isolate the download page from the server');
+    for (const names of [[longName], [longName, 'notes.txt', 'photo.jpg']]) {
+        const frame = document.createElement('iframe');
+        frame.height = '1200';
+        frame.srcdoc = html;
+        const loaded = new Promise(resolve => frame.onload = resolve);
+        document.body.appendChild(frame);
+        await loaded;
+        const files = names.map(fileName => ({ fileName, size: 2048 }));
+        frame.contentWindow.handleFilesDisplay(files, 'test');
+        const page = frame.contentDocument;
+        const items = [...page.querySelectorAll('a.file-item')];
+        if (items.length !== names.length) throw new Error('Missing download link');
+
+        for (const width of [320, 767, 768, 1024]) {
+            frame.width = width;
+            const check = (ok, message) => {
+                if (!ok) failures.push(width + 'px, ' + names.length + ' file(s): ' + message);
+            };
+            check(page.documentElement.scrollWidth <= width, 'horizontal scrolling');
+            items.forEach((item, i) => {
+                const size = item.querySelector('.file-size-cell').getBoundingClientRect();
+                check(item.querySelector('.file-name-cell').textContent === names[i], 'changed file name');
+                check(new URL(item.href).searchParams.get('fileId') === String(i), 'wrong file link');
+                check(size.width > 0 && size.right <= width, 'size off screen');
+            });
+            const [first, second, third] = items.map(item => item.getBoundingClientRect());
+            if (names.length === 1) {
+                check(first.width <= 400, 'single file too wide');
+            } else if (width < 768) {
+                check(second.top >= first.bottom, 'expected a single column');
+            } else {
+                check(first.top === second.top && second.left >= first.right, 'expected two columns');
+                check(third.top >= Math.max(first.bottom, second.bottom), 'overlapping rows');
+            }
+        }
+        frame.remove();
+    }
+    result.textContent = failures.length ? failures.join('\n') : 'PASS';
+</script>
