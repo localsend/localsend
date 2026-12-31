@@ -19,6 +19,8 @@ class FileNameInputDialog extends StatefulWidget {
 }
 
 class _FileNameInputDialogState extends State<FileNameInputDialog> {
+  final _focusNode = FocusNode();
+  final _fieldKey = GlobalKey();
   final _textController = TextEditingController();
   String _errorMessage = '';
 
@@ -26,6 +28,13 @@ class _FileNameInputDialogState extends State<FileNameInputDialog> {
   void initState() {
     super.initState();
     _textController.text = widget.initialName;
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    _textController.dispose();
+    super.dispose();
   }
 
   bool _validate(String input) {
@@ -70,7 +79,8 @@ class _FileNameInputDialogState extends State<FileNameInputDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    final dialog = AlertDialog(
+      scrollable: true,
       title: Text(t.dialogs.fileNameInput.title),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -79,6 +89,8 @@ class _FileNameInputDialogState extends State<FileNameInputDialog> {
           Text(t.dialogs.fileNameInput.original(original: widget.originalName)),
           const SizedBox(height: 10),
           TextFormField(
+            key: _fieldKey,
+            focusNode: _focusNode,
             controller: _textController,
             autofocus: true,
             onChanged: (value) => _validate(value.trim()),
@@ -110,6 +122,18 @@ class _FileNameInputDialogState extends State<FileNameInputDialog> {
           child: Text(t.general.confirm),
         ),
       ],
+    );
+
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) {
+        // The keyboard can shrink the dialog after autofocus has already run.
+        final field = _fieldKey.currentContext;
+        if (notification.depth == 0 && notification.metrics.axis == Axis.vertical && field != null && _focusNode.hasFocus) {
+          Scrollable.ensureVisible(field, alignment: 0.5);
+        }
+        return false;
+      },
+      child: dialog,
     );
   }
 }
