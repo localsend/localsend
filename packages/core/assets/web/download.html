@@ -33,7 +33,6 @@
             background-color: #00796B;
             border-radius: 0.5em;
             margin-bottom: 1em;
-            float: left;
             box-sizing: border-box;
         }
 
@@ -49,6 +48,7 @@
         .file-name-cell {
             width: 100%;
             padding: 0 0.5em;
+            overflow-wrap: anywhere;
         }
 
         .file-size-cell, .file-index-cell {
@@ -57,18 +57,14 @@
             color: #E0E0E0;
         }
 
-        /* Two columns layout */
-        .file-item {
-            width: 100%;
-        }
-
         @media screen and (min-width: 768px) {
-            #file-list.file-item {
-                width: 48%;
-                margin-right: 2%;
-            }
-            #file-list.file-item:nth-child(2n) {
-                margin-right: 0;
+            /* Keep a single column in browsers that cannot wrap long names. */
+            @supports (overflow-wrap: anywhere) {
+                #file-list {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    column-gap: 2%;
+                }
             }
         }
 
