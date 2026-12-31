@@ -173,12 +173,33 @@ fn truncate_visible(s: &str, max: usize) -> String {
     for segment in segments(s) {
         match segment {
             Segment::Escape(escape) => out.push_str(escape),
-            Segment::Visible(_) if visible == max => break,
             Segment::Visible(c) => {
-                visible += 1;
+                visible += util::char_columns(c);
+                if visible > max {
+                    break;
+                }
                 out.push(c);
             }
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::truncate_visible;
+
+    #[test]
+    fn truncates_to_terminal_columns() {
+        for (text, max, expected) in [
+            ("Tomato", 6, "Tomato"),
+            ("Tomato", 4, "Toma"),
+            ("美丽的苹果", 10, "美丽的苹果"),
+            ("美丽的苹果", 9, "美丽的苹"),
+            ("🍅 Tomato", 4, "🍅 T"),
+            ("\u{1b}[35mS\u{1b}[39m 苹果", 4, "\u{1b}[35mS\u{1b}[39m 苹"),
+        ] {
+            assert_eq!(truncate_visible(text, max), expected, "{text:?} to {max}");
+        }
+    }
 }
