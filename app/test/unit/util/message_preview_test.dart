@@ -22,6 +22,15 @@ void main() {
     expect(createMessagePreview([0xff, 0xfe]), isNull);
   });
 
+  test('message labels flatten line breaks without changing the preview', () {
+    for (final lineBreak in ['\u2028', '\u2029', '\v', '\f', '\r\n', '\r', '\n', '\u0085']) {
+      final text = 'one${lineBreak}two\tthree';
+      final bytes = utf8.encode(text);
+      expect(createMessageLabel(bytes), 'one two\tthree', reason: lineBreak.codeUnits.toString());
+      expect(createMessagePreview(bytes), text);
+    }
+  });
+
   test('message labels decode only the start of the text', () {
     expect(createMessageLabel(utf8.encode('Hello')), 'Hello');
     expect(createMessageLabel(utf8.encode('a' * 100000)), '${'a' * 256}…');
