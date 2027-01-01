@@ -25,13 +25,17 @@ String? createMessagePreview(List<int>? bytes) {
   }
 }
 
+// Match CRLF as one break and leave horizontal whitespace intact.
+final _lineBreak = RegExp(r'\r\n|[\r\n\v\f\u0085\u2028\u2029]');
+
 /// Decodes only the start of [bytes] for a single-line label,
 /// so large text never has to be decoded or laid out in full.
 String createMessageLabel(List<int> bytes) {
   final label = const Utf8Decoder(allowMalformed: true).convert(bytes, 0, min(bytes.length, _labelBytes));
   // A character cut off at the end decodes to a replacement character.
   final trimmed = bytes.length > _labelBytes && label.endsWith('�') ? label.substring(0, label.length - 1) : label;
-  return bytes.length > _labelBytes ? '$trimmed…' : trimmed;
+  final singleLine = trimmed.replaceAll(_lineBreak, ' ');
+  return bytes.length > _labelBytes ? '$singleLine…' : singleLine;
 }
 
 bool isMessagePreviewWithinLimit(String preview) {

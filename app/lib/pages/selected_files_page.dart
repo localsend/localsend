@@ -90,7 +90,7 @@ class SelectedFilesPage extends StatelessWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      messageBytes != null ? '"${createMessageLabel(messageBytes).replaceAll('\n', ' ')}"' : file.name,
+                                      messageBytes != null ? '"${createMessageLabel(messageBytes)}"' : file.name,
                                       maxLines: 1,
                                       overflow: TextOverflow.fade,
                                       softWrap: false,
