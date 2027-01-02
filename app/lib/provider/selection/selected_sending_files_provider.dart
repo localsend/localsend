@@ -119,7 +119,9 @@ class AddBinaryAction extends ReduxAction<SelectedSendingFilesNotifier, List<Cro
 /// Adds one or more files to the list.
 class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final Iterable<T> files;
-  final Future<CrossFile> Function(T) converter;
+
+  /// Return null to skip an item whose failure the picker has handled.
+  final Future<CrossFile?> Function(T) converter;
 
   AddFilesAction({
     required this.files,
@@ -134,6 +136,9 @@ class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, L
       //  https://github.com/fluttercandies/flutter_photo_manager/issues/589
 
       final crossFile = await converter(file);
+      if (crossFile == null) {
+        continue;
+      }
       final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: crossFile));
       if (!isAlreadySelect) {
         newFiles.add(crossFile);

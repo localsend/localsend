@@ -59,7 +59,8 @@
     "selection": {
       "title": "Selection",
       "files": "Files: {files}",
-      "size": "Size: {size}"
+      "size": "Size: {size}",
+      "unreadable": "LocalSend couldn’t read the following media."
     },
     "picker": {
       "file": "File",

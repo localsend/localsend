@@ -13,11 +13,14 @@ import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 
 /// Utility functions to convert third party models to common [CrossFile] model.
 class CrossFileConverters {
-  static Future<CrossFile> convertAssetEntity(AssetEntity asset) async {
-    final file = (await asset.originFile)!;
+  static Future<CrossFile> convertAssetEntity(AssetEntity asset, {required String name}) async {
+    final file = await asset.originFile;
+    if (file == null) {
+      throw const FileSystemException('Original media file is unavailable');
+    }
     final metadata = await readFileMetadata(path: file.path);
     return CrossFile(
-      name: await asset.titleAsync,
+      name: name,
       fileType: asset.type == AssetType.video ? FileType.video : FileType.image,
       size: await file.length(),
       thumbnail: null,

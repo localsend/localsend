@@ -1000,6 +1000,9 @@ class Translations$sendTab$selection$en {
 
   /// en: 'Size: {size}'
   String size({required Object size}) => 'Size: ${size}';
+
+  /// en: 'LocalSend couldn’t read the following media.'
+  String get unreadable => 'LocalSend couldn’t read the following media.';
 }
 
 // Path: sendTab.picker

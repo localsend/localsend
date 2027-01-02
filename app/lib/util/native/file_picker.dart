@@ -270,15 +270,44 @@ Future<void> _pickMedia(BuildContext context, Ref ref) async {
     }
   });
 
-  if (result != null) {
-    await ref
-        .redux(selectedSendingFilesProvider)
-        .dispatchAsync(
-          AddFilesAction(
-            files: result,
-            converter: CrossFileConverters.convertAssetEntity,
-          ),
-        );
+  if (result == null) {
+    return;
+  }
+
+  final skipped = <String>[];
+  await ref
+      .redux(selectedSendingFilesProvider)
+      .dispatchAsync(
+        AddFilesAction(
+          files: result.indexed,
+          converter: (entry) async {
+            final (index, asset) = entry;
+            // On iOS the name may only be available through titleAsync, even if the original can't be loaded.
+            String? name = asset.title;
+            try {
+              name = await asset.titleAsync;
+              return await CrossFileConverters.convertAssetEntity(asset, name: name);
+            } on Exception catch (e, stack) {
+              _logger.warning('Failed to load selected media', e, stack);
+              skipped.add(name == null || name.isEmpty ? '${t.sendTab.picker.media} #${index + 1}' : name);
+              return null;
+            }
+          },
+        ),
+      );
+
+  if (skipped.isNotEmpty && context.mounted) {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text('${t.general.skipped} (${skipped.length})'),
+        content: Text('${t.sendTab.selection.unreadable}\n\n${skipped.join('\n')}'),
+        actions: [
+          TextButton(onPressed: () => context.pop(), child: Text(t.general.close)),
+        ],
+      ),
+    );
   }
 }
 
