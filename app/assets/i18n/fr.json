@@ -348,7 +348,22 @@
     }
   },
   "aliasGenerator(ignoreMissing, ignoreGpt)": {
-    "@info": "Inherits from the English version"
+    "adjectives": [
+      "Adorable", "Admirable", "Agile", "Aimable", "Brave", "Calme",
+      "Célèbre", "Comique", "Dynamique", "Efficace", "Énergique",
+      "Fantastique", "Fiable", "Formidable", "Habile", "Honnête",
+      "Imbattable", "Incroyable", "Intrépide", "Juste", "Logique", "Magique",
+      "Magnifique", "Moderne", "Mystique", "Noble", "Optimiste", "Pratique",
+      "Rapide", "Robuste", "Sage", "Sensible", "Serviable", "Solide",
+      "Splendide", "Stratégique", "Sympathique", "Unique"
+    ],
+    "fruits": [
+      "Pomme", "Avocat", "Banane", "Mûre", "Myrtille", "Brocoli", "Carotte",
+      "Cerise", "Coco", "Raisin", "Citron", "Laitue", "Mangue", "Melon",
+      "Champignon", "Oignon", "Orange", "Papaye", "Pêche", "Poire", "Ananas",
+      "Patate", "Citrouille", "Framboise", "Fraise", "Tomate"
+    ],
+    "combination": "{fruit} {adjective}"
   },
   "dialogs": {
     "addFile": {
