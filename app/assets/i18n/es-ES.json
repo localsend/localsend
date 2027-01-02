@@ -348,7 +348,22 @@
     }
   },
   "aliasGenerator(ignoreMissing, ignoreGpt)": {
-    "@info": "Uses English version"
+    "adjectives": [
+      "Adorable", "Ágil", "Alegre", "Amable", "Audaz", "Brillante", "Capaz",
+      "Cortés", "Diferente", "Eficaz", "Eficiente", "Elegante", "Especial",
+      "Excelente", "Feliz", "Fiable", "Flexible", "Formidable", "Fuerte",
+      "Genial", "Grande", "Humilde", "Importante", "Increíble",
+      "Independiente", "Inteligente", "Invencible", "Leal", "Noble",
+      "Paciente", "Potente", "Prudente", "Radiante", "Sensible",
+      "Sorprendente", "Tenaz", "Valiente", "Veloz"
+    ],
+    "fruits": [
+      "Manzana", "Aguacate", "Plátano", "Mora", "Arándano", "Brócoli",
+      "Zanahoria", "Cereza", "Coco", "Uva", "Limón", "Lechuga", "Mango",
+      "Melón", "Champiñón", "Cebolla", "Naranja", "Papaya", "Melocotón",
+      "Pera", "Piña", "Patata", "Calabaza", "Frambuesa", "Fresa", "Tomate"
+    ],
+    "combination": "{fruit} {adjective}"
   },
   "dialogs": {
     "addFile": {
