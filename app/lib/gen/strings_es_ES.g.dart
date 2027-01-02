@@ -84,6 +84,8 @@ class TranslationsEsEs extends Translations with BaseTranslations<AppLocale, Tra
   @override
   late final _Translations$whatsNewPage$es_ES whatsNewPage = _Translations$whatsNewPage$es_ES._(_root);
   @override
+  late final _Translations$aliasGenerator$es_ES aliasGenerator = _Translations$aliasGenerator$es_ES._(_root);
+  @override
   late final _Translations$dialogs$es_ES dialogs = _Translations$dialogs$es_ES._(_root);
   @override
   late final _Translations$sanitization$es_ES sanitization = _Translations$sanitization$es_ES._(_root);
@@ -577,6 +579,87 @@ class _Translations$whatsNewPage$es_ES extends Translations$whatsNewPage$en {
   String title({required Object version}) => 'Novedades de la ${version}';
   @override
   late final _Translations$whatsNewPage$changes$es_ES changes = _Translations$whatsNewPage$changes$es_ES._(_root);
+}
+
+// Path: aliasGenerator
+class _Translations$aliasGenerator$es_ES extends Translations$aliasGenerator$en {
+  _Translations$aliasGenerator$es_ES._(TranslationsEsEs root) : this._root = root, super.internal(root);
+
+  final TranslationsEsEs _root; // ignore: unused_field
+
+  // Translations
+  @override
+  List<String> get adjectives => [
+    'Adorable',
+    'Ágil',
+    'Alegre',
+    'Amable',
+    'Audaz',
+    'Brillante',
+    'Capaz',
+    'Cortés',
+    'Diferente',
+    'Eficaz',
+    'Eficiente',
+    'Elegante',
+    'Especial',
+    'Excelente',
+    'Feliz',
+    'Fiable',
+    'Flexible',
+    'Formidable',
+    'Fuerte',
+    'Genial',
+    'Grande',
+    'Humilde',
+    'Importante',
+    'Increíble',
+    'Independiente',
+    'Inteligente',
+    'Invencible',
+    'Leal',
+    'Noble',
+    'Paciente',
+    'Potente',
+    'Prudente',
+    'Radiante',
+    'Sensible',
+    'Sorprendente',
+    'Tenaz',
+    'Valiente',
+    'Veloz',
+  ];
+  @override
+  List<String> get fruits => [
+    'Manzana',
+    'Aguacate',
+    'Plátano',
+    'Mora',
+    'Arándano',
+    'Brócoli',
+    'Zanahoria',
+    'Cereza',
+    'Coco',
+    'Uva',
+    'Limón',
+    'Lechuga',
+    'Mango',
+    'Melón',
+    'Champiñón',
+    'Cebolla',
+    'Naranja',
+    'Papaya',
+    'Melocotón',
+    'Pera',
+    'Piña',
+    'Patata',
+    'Calabaza',
+    'Frambuesa',
+    'Fresa',
+    'Tomate',
+  ];
+  @override
+  String combination({required Object fruit, required Object adjective}) => '${fruit} ${adjective}';
 }
 
 // Path: dialogs
